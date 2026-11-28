@@ -1,0 +1,11 @@
+[configuration]
+entry_symbol = "gdext_rust_init"
+compatibility_minimum = 4.7
+reloadable = true
+
+; shortcut: release Rust build used for both Godot debug/release, split when debug asserts matter.
+[libraries]
+macos.debug = "res://bin/libelementweaver.macos.dylib"
+macos.release = "res://bin/libelementweaver.macos.dylib"
+ios.debug = "res://bin/elementweaver.ios.xcframework"
+ios.release = "res://bin/elementweaver.ios.xcframework"

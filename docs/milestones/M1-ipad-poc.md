@@ -1,4 +1,4 @@
-# M1 — iPad feasibility PoC — GATE (Rust/gdext on iOS)
+# M1 — iPad feasibility PoC — GATE (Rust/gdext on iOS) — IN PROGRESS (blocked on Godot install)
 Scope:
 - Godot 4 project `godot/` loads the bridge on macOS and iOS (static lib / .xcframework, `ios` entries in .gdextension).
 - 60 Hz core tick with N movers; the bridge returns a packed snapshot; a debug MultiMesh renders it with one buffer call per frame.

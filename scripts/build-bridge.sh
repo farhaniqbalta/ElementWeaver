@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Build the Rust GDExtension for macOS (dev) and iOS (device + simulator xcframework)
+# into godot/bin/. Usage: scripts/build-bridge.sh [macos|ios|all]  (default: all)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+WHAT="${1:-all}"
+LIB=libelementweaver.dylib
+OUT=godot/bin
+mkdir -p "$OUT"
+
+build() { cargo build -p godot-bridge --release --target "$1"; }
+
+if [[ "$WHAT" == macos || "$WHAT" == all ]]; then
+  build aarch64-apple-darwin
+  cp "target/aarch64-apple-darwin/release/$LIB" "$OUT/libelementweaver.macos.dylib"
+fi
+
+if [[ "$WHAT" == ios || "$WHAT" == all ]]; then
+  build aarch64-apple-ios
+  build aarch64-apple-ios-sim
+  TMP=$(mktemp -d)
+  for t in aarch64-apple-ios aarch64-apple-ios-sim; do
+    mkdir -p "$TMP/$t"
+    cp "target/$t/release/$LIB" "$TMP/$t/$LIB"
+    # Cargo leaves an absolute build path as install name; iOS needs @rpath.
+    install_name_tool -id "@rpath/$LIB" "$TMP/$t/$LIB"
+  done
+  rm -rf "$OUT/elementweaver.ios.xcframework"
+  xcodebuild -create-xcframework \
+    -library "$TMP/aarch64-apple-ios/$LIB" \
+    -library "$TMP/aarch64-apple-ios-sim/$LIB" \
+    -output "$OUT/elementweaver.ios.xcframework" >/dev/null
+  rm -rf "$TMP"
+fi
+echo "bridge built: $WHAT"

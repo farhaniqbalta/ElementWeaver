@@ -3,6 +3,7 @@
 # Godot
 .godot/
 /godot/export/
+/godot/bin/
 # Xcode / iOS builds
 *.xcframework
 /build/

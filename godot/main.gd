@@ -31,6 +31,18 @@ var joy_vec := Vector2.ZERO
 
 var label := Label.new()
 
+# Startup benchmark sweep; results go to stdout (device console).
+# shortcut: always runs at launch, make it opt-in once a settings menu exists.
+const BENCH_PHASES := [[false, 300], [true, 300], [false, 1000], [true, 1000], [false, 3000], [true, 3000], [false, 10000], [true, 10000]]
+const BENCH_WARMUP := 1.0
+const BENCH_SECONDS := 5.0
+var bench_i := -1
+var bench_t := 0.0
+var bench_sim_sum := 0.0
+var bench_buf_sum := 0.0
+var bench_n := 0
+var bench_lines := PackedStringArray()
+
 
 func _ready() -> void:
 	if not ClassDB.class_exists("Sim"):
@@ -52,6 +64,47 @@ func _ready() -> void:
 
 	_build_ui()
 	_set_count(mover_count)
+	_next_bench_phase()
+
+
+func _next_bench_phase() -> void:
+	bench_i += 1
+	if bench_i >= BENCH_PHASES.size():
+		bench_lines.append("BENCH done")
+		# iOS doesn't route Godot stdout to the devicectl console; pull this file instead.
+		var f := FileAccess.open("user://bench.txt", FileAccess.WRITE)
+		f.store_string("\n".join(bench_lines) + "\n")
+		print("BENCH written to ", ProjectSettings.globalize_path("user://bench.txt"))
+		use_gdscript = false
+		_set_count(300)
+		return
+	use_gdscript = BENCH_PHASES[bench_i][0]
+	_set_count(BENCH_PHASES[bench_i][1])
+	bench_t = 0.0
+
+
+func _bench_tick(delta: float) -> void:
+	if bench_i < 0 or bench_i >= BENCH_PHASES.size():
+		return
+	bench_t += delta
+	if bench_t < BENCH_WARMUP:
+		frame_ms.clear()
+		bench_sim_sum = 0.0
+		bench_buf_sum = 0.0
+		bench_n = 0
+		return
+	bench_sim_sum += sim_usec
+	bench_buf_sum += bridge_usec
+	bench_n += 1
+	if bench_t >= BENCH_WARMUP + BENCH_SECONDS:
+		var s := frame_ms.duplicate()
+		s.sort()
+		bench_lines.append("BENCH %s %s movers=%d frames=%d frame_p50=%.2fms frame_p99=%.2fms sim_avg=%.0fus buffer_avg=%.0fus" % [
+			OS.get_model_name(), "gdscript" if use_gdscript else "rust", mover_count, bench_n,
+			s[s.size() / 2], s[mini(s.size() - 1, int(s.size() * 0.99))],
+			bench_sim_sum / bench_n, bench_buf_sum / bench_n])
+		print(bench_lines[-1])
+		_next_bench_phase()
 
 
 func _build_ui() -> void:
@@ -133,6 +186,7 @@ func _process(delta: float) -> void:
 		mm.buffer = sim.transform_buffer()
 		bridge_usec = Time.get_ticks_usec() - t0
 
+	_bench_tick(delta)
 	queue_redraw()
 	label.text = "%s | movers %d | FPS %d\nframe p50 %.2f ms  p99 %.2f ms\nsim %.0f us  buffer %.0f us  tick %d" % [
 		"GDScript" if use_gdscript else "Rust", mover_count, Engine.get_frames_per_second(),

@@ -1,0 +1,8 @@
+/target
+.DS_Store
+# Godot
+.godot/
+/godot/export/
+# Xcode / iOS builds
+*.xcframework
+/build/

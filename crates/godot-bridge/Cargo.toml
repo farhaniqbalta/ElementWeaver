@@ -1,0 +1,8 @@
+[package]
+name = "godot-bridge"
+edition.workspace = true
+version.workspace = true
+
+# gdext dependency is added in M1 after version validation.
+[dependencies]
+game-core = { path = "../game-core" }

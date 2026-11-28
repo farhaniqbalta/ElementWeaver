@@ -1,0 +1,7 @@
+[package]
+name = "game-core"
+edition.workspace = true
+version.workspace = true
+
+# Must never depend on Godot (architecture rule 1).
+[dependencies]

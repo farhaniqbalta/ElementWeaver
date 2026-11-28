@@ -1,4 +1,4 @@
-# 0002 — M1 iPad feasibility PoC (in progress)
+# 0002 — M1 iPad feasibility PoC (done; device steps completed in work/0003)
 
 ## Done
 - `game-core`: a fixed 60 Hz `World` with bouncing movers and an input-driven player (index 0).
@@ -24,7 +24,7 @@
 - `scripts/check.sh` passes.
 - iOS device and simulator dylibs build and use the `@rpath` install name.
 
-## Blocked: needs Godot 4.7.2 + iOS export templates installed
+## Remaining steps at the time (all completed in 0003)
 1. Open `godot/` in the editor and confirm `Sim` loads on macOS (F5).
 2. Create an "iOS" export preset: your Apple team ID, bundle id. Commit `export_presets.cfg`.
 3. Run `scripts/build-ios.sh <device-id>`. Confirm the app runs, the joystick works, and overlay numbers appear.

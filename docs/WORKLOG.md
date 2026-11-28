@@ -6,3 +6,4 @@ Format: `- YYYY-MM-DD · M<n> · <title> — <status> → [work/NNNN](work/NNNN-
 Milestones: [M0](milestones/M0-repo-foundation.md) · [M1](milestones/M1-ipad-poc.md) · [M2](milestones/M2-core-sim.md) · [M3](milestones/M3-combat.md) · [M4](milestones/M4-elements-reactions.md) · [M5](milestones/M5-loadout.md) · [M6](milestones/M6-hordes.md) · [M7](milestones/M7-arena.md) · [M8](milestones/M8-run-progression.md)
 
 - 2026-11-29 · M0 · Repo scaffold, docs/worklog convention — done → [work/0001](work/0001-repo-scaffold.md)
+- 2026-11-29 · M0 · Published public repo github.com/farhaniqbalta/ElementWeaver — done → [work/0001](work/0001-repo-scaffold.md)

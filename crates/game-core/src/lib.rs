@@ -11,6 +11,7 @@ pub mod loadout;
 pub mod map;
 pub mod nav;
 pub mod pack;
+pub mod phenomena;
 pub mod rng;
 pub mod snapshot;
 pub mod spatial;

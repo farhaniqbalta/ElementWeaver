@@ -1,5 +1,5 @@
 //! Gameplay pack loader: versioned declarative JSON, validated at load.
-//! Schema: docs/contracts/gameplay-pack-v3.md. Bump SCHEMA_VERSION on breaking change.
+//! Schema: docs/contracts/gameplay-pack-v4.md. Bump SCHEMA_VERSION on breaking change.
 
 use crate::action::{build_actions, Action, ActionId, RawAction, SlotId, MAX_SLOTS};
 use crate::ai::{
@@ -8,12 +8,16 @@ use crate::ai::{
 use crate::encounter::{build_encounters, Encounter, RawEncounter};
 use crate::entity::Motion;
 use crate::map::{build_map, Map, RawMap};
+use crate::phenomena::{
+    build_phenomena, build_statuses, tag_mask, PhenomenonDef, PhenomenonId, RawPhenomenon,
+    RawStatus, StatusDef, StatusId, Tags, MAX_TAGS,
+};
 use crate::stats::StatId;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ArchetypeId(pub u16);
@@ -41,6 +45,13 @@ pub struct Rules {
     /// default: manual overrides assistance). Point aim is never assisted. Provisional.
     pub aim_assist_cone_deg: f32,
     pub aim_assist_strength: f32,
+    /// M5 bounds: live phenomena, reaction candidates and executions per tick, deferred
+    /// reactions (FIFO), and reaction lineage depth (cascade limit).
+    pub max_phenomena: u32,
+    pub max_reaction_candidates: u32,
+    pub max_reactions_per_tick: u32,
+    pub max_deferred_reactions: u32,
+    pub max_lineage_depth: u32,
 }
 
 impl Default for Rules {
@@ -54,6 +65,11 @@ impl Default for Rules {
             auto_aim_cone_deg: 120.0,
             aim_assist_cone_deg: 30.0,
             aim_assist_strength: 0.0,
+            max_phenomena: 256,
+            max_reaction_candidates: 256,
+            max_reactions_per_tick: 64,
+            max_deferred_reactions: 64,
+            max_lineage_depth: 4,
         }
     }
 }
@@ -78,6 +94,10 @@ pub struct Pack {
     rules: Rules,
     teams: Vec<String>,
     elements: Vec<String>,
+    element_tags: Vec<Tags>,
+    tags: Vec<String>,
+    statuses: Vec<StatusDef>,
+    phenomena: Vec<PhenomenonDef>,
     slots: Vec<String>,
     actions: Vec<Action>,
     archetypes: Vec<Archetype>,
@@ -109,7 +129,13 @@ struct RawPack {
     rules: Rules,
     teams: Vec<String>,
     #[serde(default)]
-    elements: Vec<String>,
+    tags: Vec<String>,
+    #[serde(default)]
+    elements: Vec<RawElement>,
+    #[serde(default)]
+    statuses: Vec<RawStatus>,
+    #[serde(default)]
+    phenomena: Vec<RawPhenomenon>,
     #[serde(default)]
     slots: Vec<String>,
     #[serde(default)]
@@ -123,6 +149,15 @@ struct RawPack {
     pressure: Vec<RawPressure>,
     #[serde(default)]
     encounters: Vec<RawEncounter>,
+}
+
+/// Element: opaque id plus property tags (v4). Core code never matches element names.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawElement {
+    id: String,
+    #[serde(default)]
+    tags: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -157,7 +192,28 @@ impl Pack {
         }
         let mut errors = Vec::new();
         check_names("teams", &raw.teams, 255, &mut errors);
-        check_names("elements", &raw.elements, u16::MAX as usize, &mut errors);
+        let element_names: Vec<String> = raw.elements.iter().map(|e| e.id.clone()).collect();
+        check_names("elements", &element_names, u16::MAX as usize, &mut errors);
+        check_names("tags", &raw.tags, MAX_TAGS, &mut errors);
+        let element_tags: Vec<Tags> = raw
+            .elements
+            .iter()
+            .enumerate()
+            .map(|(i, e)| {
+                tag_mask(
+                    &e.tags,
+                    &raw.tags,
+                    &format!("elements[{i}] ({:?})", e.id),
+                    &mut errors,
+                )
+            })
+            .collect();
+        let status_names: Vec<String> = raw.statuses.iter().map(|s| s.id.clone()).collect();
+        check_names("statuses", &status_names, u16::MAX as usize, &mut errors);
+        let statuses = build_statuses(&raw.statuses, &mut errors);
+        let pheno_names: Vec<String> = raw.phenomena.iter().map(|p| p.id.clone()).collect();
+        check_names("phenomena", &pheno_names, u16::MAX as usize, &mut errors);
+        let phenomena = build_phenomena(&raw.phenomena, &raw.tags, &statuses, &mut errors);
         if raw.teams.is_empty() {
             errors.push("teams: at least one team required".into());
         }
@@ -169,11 +225,19 @@ impl Pack {
             || !(r.auto_aim_cone_deg > 0.0 && r.auto_aim_cone_deg <= 360.0)
             || !(0.0..=360.0).contains(&r.aim_assist_cone_deg)
             || !(0.0..=1.0).contains(&r.aim_assist_strength)
+            || !(1..=4096).contains(&r.max_phenomena)
+            || !(1..=4096).contains(&r.max_reaction_candidates)
+            || !(1..=1024).contains(&r.max_reactions_per_tick)
+            || r.max_deferred_reactions > 1024
+            || !(1..=16).contains(&r.max_lineage_depth)
         {
             errors.push(
                 "rules: input_buffer_ticks <= 120, meter_max in (0, 1e6], meter_per_damage in \
                  [0, 1000], auto_aim_range in [0, 4096], auto_aim_cone_deg in (0, 360], \
-                 aim_assist_cone_deg in [0, 360], aim_assist_strength in [0, 1]"
+                 aim_assist_cone_deg in [0, 360], aim_assist_strength in [0, 1], \
+                 max_phenomena in [1, 4096], max_reaction_candidates in [1, 4096], \
+                 max_reactions_per_tick in [1, 1024], max_deferred_reactions <= 1024, \
+                 max_lineage_depth in [1, 16]"
                     .into(),
             );
         }
@@ -206,6 +270,11 @@ impl Pack {
                 errors.push(format!("{at}: unknown team {:?}", a.team));
             }
             let mut base = [0.0; StatId::COUNT];
+            for st in StatId::ALL {
+                if let Some(d) = st.default_value() {
+                    base[st as usize] = d;
+                }
+            }
             for (name, &v) in &a.stats {
                 match StatId::from_name(name) {
                     None => errors.push(format!("{at}: unknown stat {name:?}")),
@@ -219,7 +288,7 @@ impl Pack {
                 }
             }
             for s in StatId::ALL {
-                if !a.stats.contains_key(s.name()) {
+                if !a.stats.contains_key(s.name()) && s.default_value().is_none() {
                     errors.push(format!("{at}: missing stat {}", s.name()));
                 }
             }
@@ -316,7 +385,11 @@ impl Pack {
         Ok(Pack {
             rules: raw.rules,
             teams: raw.teams,
-            elements: raw.elements,
+            elements: element_names,
+            element_tags,
+            tags: raw.tags,
+            statuses,
+            phenomena,
             slots: raw.slots,
             actions,
             archetypes,
@@ -339,6 +412,44 @@ impl Pack {
     }
     pub fn elements(&self) -> &[String] {
         &self.elements
+    }
+    /// Property tags of an element (index = ElementId).
+    pub fn element_tags(&self, e: ElementId) -> Tags {
+        self.element_tags
+            .get(e.0 as usize)
+            .copied()
+            .unwrap_or_default()
+    }
+    pub fn tags(&self) -> &[String] {
+        &self.tags
+    }
+    /// Mask for a tag name (empty if unknown).
+    pub fn tag(&self, name: &str) -> Tags {
+        self.tags
+            .iter()
+            .position(|t| t == name)
+            .map_or(Tags(0), |i| Tags(1 << i))
+    }
+    pub fn statuses(&self) -> &[StatusDef] {
+        &self.statuses
+    }
+    pub fn status(&self, name: &str) -> Option<StatusId> {
+        self.statuses
+            .iter()
+            .position(|s| s.name == name)
+            .map(|i| StatusId(i as u16))
+    }
+    pub fn phenomena(&self) -> &[PhenomenonDef] {
+        &self.phenomena
+    }
+    pub fn phenomenon(&self, name: &str) -> Option<PhenomenonId> {
+        self.phenomena
+            .iter()
+            .position(|p| p.name == name)
+            .map(|i| PhenomenonId(i as u16))
+    }
+    pub fn phenomenon_def(&self, id: PhenomenonId) -> Option<&PhenomenonDef> {
+        self.phenomena.get(id.0 as usize)
     }
     pub fn slots(&self) -> &[String] {
         &self.slots
@@ -435,6 +546,7 @@ fn check_names(what: &str, names: &[String], max: usize, errors: &mut Vec<String
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::phenomena::Tags;
     use crate::testing::TEST_PACK_JSON;
 
     fn errors_for(json: &str) -> Vec<String> {
@@ -452,7 +564,7 @@ mod tests {
     #[test]
     fn rejects_bad_refs_values_and_unknown_ids() {
         let json = r#"{
-          "schema_version": 3,
+          "schema_version": 4,
           "teams": ["player", "player"],
           "archetypes": [
             {"id": "a", "team": "monsters", "motion": "static",
@@ -480,10 +592,10 @@ mod tests {
     #[test]
     fn rejects_unknown_fields_motion_and_version() {
         assert!(
-            errors_for(r#"{"schema_version":3,"teams":["t"],"archetypes":[],"typo":1}"#)[0]
+            errors_for(r#"{"schema_version":4,"teams":["t"],"archetypes":[],"typo":1}"#)[0]
                 .contains("unknown field")
         );
-        let bad_motion = r#"{"schema_version":3,"teams":["t"],"archetypes":[
+        let bad_motion = r#"{"schema_version":4,"teams":["t"],"archetypes":[
             {"id":"a","team":"t","motion":"teleport","stats":{}}]}"#;
         assert!(errors_for(bad_motion)[0].contains("unknown variant"));
         assert!(
@@ -495,7 +607,7 @@ mod tests {
     #[test]
     fn action_refs_and_ranges_validated() {
         let json = r#"{
-          "schema_version": 3,
+          "schema_version": 4,
           "teams": ["t"],
           "slots": ["strike", "dodge"],
           "actions": [
@@ -547,7 +659,7 @@ mod tests {
     #[test]
     fn map_validation_collects_errors() {
         let json = r#"{
-          "schema_version": 3, "teams": ["t"], "archetypes": [],
+          "schema_version": 4, "teams": ["t"], "archetypes": [],
           "maps": [
             { "id": "m", "width": 10, "height": 500, "nav_cell": 4, "player_start": [50, 50],
               "colliders": [ { "shape": "aabb", "min": [10, 10], "max": [5, 20] },
@@ -581,6 +693,57 @@ mod tests {
         assert!(errors_for(&bad)
             .join("\n")
             .contains("radius 14 exceeds ai.nav_class \"large\" clearance 10"));
+    }
+
+    #[test]
+    fn v4_elements_tags_statuses_and_phenomena_load() {
+        let p = Pack::from_json(TEST_PACK_JSON).unwrap();
+        let (hot, wet) = (p.tag("hot"), p.tag("wet"));
+        assert_eq!(p.element_tags(p.element("fire").unwrap()), hot);
+        assert_eq!(p.element_tags(p.element("water").unwrap()), wet);
+        let steam = p.phenomenon_def(p.phenomenon("steam").unwrap()).unwrap();
+        assert!(steam.tags.contains_all(Tags(hot.0 | wet.0)));
+        assert_eq!(steam.on_vent.unwrap().residue, p.phenomenon("wet_ground"));
+        assert_eq!(steam.tick.unwrap().status, p.status("scalded"));
+        assert!(p
+            .phenomenon_def(p.phenomenon("heat_patch").unwrap())
+            .unwrap()
+            .on_draw
+            .is_none());
+        // Mass defaults to 1 when omitted (M3b/M4 behaviour unchanged).
+        let player = p.archetype_def(p.archetype("player").unwrap()).unwrap();
+        assert_eq!(player.base_stats[StatId::Mass as usize], 1.0);
+    }
+
+    #[test]
+    fn v4_validation_collects_errors() {
+        let json = r#"{
+          "schema_version": 4, "teams": ["t"], "archetypes": [],
+          "tags": ["hot", "hot"],
+          "elements": [ { "id": "fire", "tags": ["lava"] } ],
+          "statuses": [ { "id": "slow", "max_speed_mul": 0 } ],
+          "phenomena": [
+            { "id": "p", "shape": { "circle": { "radius": 0 } }, "lifetime": 0, "tags": ["cold"],
+              "tick": { "every": 0, "status": "nope" },
+              "on_vent": { "radius": 10, "residue": "ghost" },
+              "on_draw": { "speed": 0 } }
+          ]
+        }"#;
+        let e = errors_for(json).join("\n");
+        for want in [
+            "tags[1]: duplicate id \"hot\"",
+            "elements[0] (\"fire\"): unknown tag \"lava\"",
+            "statuses[0] (\"slow\"): max_speed_mul in (0, 1]",
+            "phenomena[0] (\"p\"): shape radius",
+            "lifetime in [1, 36000]",
+            "unknown tag \"cold\"",
+            "tick.status \"nope\" unknown",
+            "tick.every in [1, 600]",
+            "on_vent.residue \"ghost\" unknown",
+            "on_draw speed",
+        ] {
+            assert!(e.contains(want), "missing error {want:?} in:\n{e}");
+        }
     }
 
     #[test]

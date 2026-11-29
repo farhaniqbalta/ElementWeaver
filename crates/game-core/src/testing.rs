@@ -8,11 +8,30 @@ use crate::world::{World, WorldConfig};
 use std::sync::Arc;
 
 pub const TEST_PACK_JSON: &str = r#"{
-  "schema_version": 3,
+  "schema_version": 4,
   "rules": { "friendly_fire": false, "input_buffer_ticks": 8, "meter_max": 100,
              "meter_per_damage": 1.0, "auto_aim_range": 300, "auto_aim_cone_deg": 120 },
   "teams": ["player", "enemy"],
-  "elements": ["fire", "water"],
+  "tags": ["hot", "wet", "mobile", "ground"],
+  "elements": [ { "id": "fire", "tags": ["hot"] }, { "id": "water", "tags": ["wet"] } ],
+  "statuses": [
+    { "id": "scalded", "damage": 2, "every": 30 },
+    { "id": "soaked", "max_speed_mul": 0.6 }
+  ],
+  "phenomena": [
+    { "id": "heat_patch", "shape": { "circle": { "radius": 50 } }, "lifetime": 300, "tags": ["hot"],
+      "tick": { "every": 20, "damage": 2 },
+      "on_vent": { "damage": 12, "impulse": 300, "radius": 90 } },
+    { "id": "wake", "shape": { "circle": { "radius": 45 } }, "lifetime": 300, "tags": ["wet", "mobile"],
+      "tick": { "every": 10, "status": "soaked", "status_ticks": 30 },
+      "on_draw": { "speed": 240, "push": 40 } },
+    { "id": "steam", "shape": { "circle": { "radius": 70 } }, "lifetime": 360, "tags": ["hot", "wet", "mobile"],
+      "tick": { "every": 20, "damage": 3, "status": "scalded", "status_ticks": 60 },
+      "on_vent": { "damage": 10, "impulse": 520, "radius": 120, "residue": "wet_ground" },
+      "on_draw": { "speed": 260, "push": 30 } },
+    { "id": "wet_ground", "shape": { "circle": { "radius": 80 } }, "lifetime": 240, "tags": ["wet"],
+      "tick": { "every": 10, "status": "soaked", "status_ticks": 30 } }
+  ],
   "slots": ["strike", "control", "manipulate", "dodge", "ultimate"],
   "actions": [
     { "id": "strike_1", "windup": 4, "active": 3, "recovery": 10,

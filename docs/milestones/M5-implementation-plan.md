@@ -1,6 +1,6 @@
 # M5 implementation plan (for review)
 
-**Status:** **Review questions answered (all A, 2026-11-30). Implementation is not yet authorized.** Scope: [M5 spec](M5-elements-reactions.md). Content: [R51-D01–D07, R51-R01](../design-decisions.md#r51-workshop-review-2026-11-30).
+**Status:** review questions answered (all A); **implementation authorized by the owner on 2026-11-30**. M5a in progress. Scope: [M5 spec](M5-elements-reactions.md). Content: [R51-D01–D07, R51-R01](../design-decisions.md#r51-workshop-review-2026-11-30).
 
 **Constraints carried forward:**
 - deterministic replay;

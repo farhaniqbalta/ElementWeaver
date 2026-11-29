@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "rules": {
     "friendly_fire": false,
     "input_buffer_ticks": 8,
@@ -11,7 +11,11 @@
     "aim_assist_strength": 0.0
   },
   "teams": ["player", "enemy"],
-  "elements": ["fire", "water", "earth", "air"],
+  "tags": ["hot", "wet", "mobile", "ground"],
+  "elements": [
+    { "id": "fire", "tags": ["hot"] }, { "id": "water", "tags": ["wet"] },
+    { "id": "earth", "tags": ["ground"] }, { "id": "air", "tags": ["mobile"] }
+  ],
   "slots": ["strike", "control", "manipulate", "dodge", "ultimate"],
   "actions": [
     { "id": "strike_1", "windup": 4, "active": 3, "recovery": 10,

@@ -657,7 +657,8 @@ impl World {
                     t.hitstop = t.hitstop.max(on_hit.hitstop);
                     if t.motion != Motion::Static && on_hit.knockback > 0.0 {
                         let dir = (t.pos - apos).normalize_or(Vec2::new(1.0, 0.0));
-                        t.vel += dir * on_hit.knockback;
+                        // Heavier targets move less (M5 mass stat; default 1 = unchanged).
+                        t.vel += dir * (on_hit.knockback / t.stats.get(StatId::Mass));
                     }
                 }
                 // The attacker freezes once per action instance (its first landed hit; hits on

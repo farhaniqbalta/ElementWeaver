@@ -1,18 +1,20 @@
-# Snapshot / event contract v2
+# Snapshot / event contract v3
 
-**Source of truth:** `crates/game-core/src/snapshot.rs`. `CONTRACT_VERSION = 2`, exposed to GDScript as `Sim.CONTRACT_VERSION`. Bump it on any layout change.
+**Source of truth:** `crates/game-core/src/snapshot.rs`. `CONTRACT_VERSION = 3`, exposed to GDScript as `Sim.CONTRACT_VERSION`. Bump it on any layout change.
 
-**Changes from v1:**
-- the int record adds team, health and max_health, and `kind` becomes `archetype`;
-- events grow to 8 ints and add `damaged` and `died`;
-- commands carry an actor.
+**Changes from v2 (M3b):**
+- the int record adds action state (5 ints) and the float record adds the aim (2 floats);
+- new events `action_started` and `action_ended`;
+- new slot commands.
+
+**v2 (M3a):** team, health and attribution; 8-int events; actor-carrying commands.
 
 Every per-entity buffer lists live entities in the **same stable slot order**. Order can change when entities spawn or despawn, so use `(index, generation)` as identity. The contract is **renderer-independent**.
 
 | Buffer | Bridge call | Type | Stride | Record |
 | --- | --- | --- | --- | --- |
-| Entity ints | `entity_ints()` | PackedInt32Array | 6 | `index, generation, archetype, team, health, max_health` |
-| Entity floats | `entity_floats()` | PackedFloat32Array | 8 | `x, y, prev_x, prev_y, vx, vy, facing(rad), radius` |
+| Entity ints | `entity_ints()` | PackedInt32Array | 11 | `index, generation, archetype, team, health, max_health, action(-1), phase(0 none/1 windup/2 active/3 recovery), action_tick, element(-1), meter` |
+| Entity floats | `entity_floats()` | PackedFloat32Array | 10 | `x, y, prev_x, prev_y, vx, vy, facing(rad), radius, aim_x, aim_y` (aim is 0,0 when idle) |
 | Events | `drain_events()` | PackedInt32Array | 8 | `type, a.index, a.gen, b.index, b.gen, c.index, c.gen, value`; absent id = `-1, -1` |
 
 - **`archetype` / `team`** are indexes into the gameplay pack. Resolve names with `Sim.archetype_name(i)` and `Sim.team_name(i)`.
@@ -23,6 +25,11 @@ Every per-entity buffer lists live entities in the **same stable slot order**. O
 | 1 despawned | entity | – | – | archetype |
 | 2 damaged | target | owner (caused it) | credited (gets credit) | amount |
 | 3 died | entity | credited (killer) | – | 0 |
+| 4 action_started | actor | **ints:** slot, bound element (-1 = none) | – | action |
+| 5 action_ended | actor | **ints:** interrupted (0/1), -1 | – | action |
+
+- `action`, `slot` and `element` are pack indexes. Resolve them with `Sim.action_name`, `Sim.slot_name`, or the pack. `Sim.action_hitbox(action)` returns hitbox geometry for debug views.
+- **Animation must follow these phases:** the core owns timing (requirements §5.4).
 
 - **Damage semantics:**
   - **Zero or negative** requested damage is a no-op: no state change and **no event**. A future "blocked/immune" feedback event would be a new event type.
@@ -39,6 +46,9 @@ Every command has a `tick`, an `actor` and a `kind`. Touch input and AI controll
 | Kind | Bridge entry | Notes |
 | --- | --- | --- |
 | `Move{x,y}` | `submit_move(dir)` (actor = the player) | Clamped to unit length; ignored for non-steered or dead actors; persists until replaced. |
+| `SlotPress{slot,aim}` | `submit_slot_press(slot, aim)` | Aim (0,0) means contextual auto-aim; non-zero means manual direction with aim assist (ADR 0007). Buffered for `rules.input_buffer_ticks`. Invalid slot or non-finite aim is ignored. |
+| `SlotRelease{slot}` | `submit_slot_release(slot)` | Ends hold upgrades for that slot. |
+| `ClearInput` | `submit_clear_input()`; also sent by `set_paused` | Clears held slots, the input buffer and the move intent. |
 | `Spawn{archetype,x,y}` | `debug_spawn(name, pos)` | Dev only. Validated (unknown archetype ignored). |
 | `Damage{target,amount}` | `debug_pulse(radius, amount)` | Dev only. The actor must be alive; it is owner and credited. The team filter applies; amounts ≤ 0 are no-ops. |
 | `AddModifier` / `RemoveModifiers` | `debug_add_modifier(stat, mul, value, source)` | Dev only now; upgrades use the same path in M10b. Validated when executed: the value must be finite, Add needs \|v\| ≤ 1e6 and Mul needs 0–100, or the modifier is rejected with no state change. |
@@ -48,8 +58,11 @@ Dev entries exist **only in builds with the `debug-commands` Cargo feature** (`s
 
 Their return values mean **the submission was accepted** (well-formed and queued), not that it executed. The core may still reject or no-op the command when it runs.
 
+## UI queries (not per-entity contract)
+`slot_count()`, `slot_name(i)`, `action_name(i)`, `action_hitbox(i)`, `player_slot_cooldown(slot)` (ticks until ready), `player_meter_fraction()`.
+
 ## Time
-`advance(delta)` runs 0–5 fixed 60 Hz ticks; a backlog beyond 5 is dropped. `set_paused` stops ticks and clears the backlog.
+`advance(delta)` runs 0–5 fixed 60 Hz ticks; a backlog beyond 5 is dropped. `set_paused` stops ticks, clears the backlog, and clears the player's transient input.
 
 ## Godot adapter (not part of the core contract)
 `transform_buffer()` (bridge `multimesh.rs`) returns a MultiMesh 2D buffer, stride 8: `xx, yx, 0, ox, xy, yy, 0, oy`.

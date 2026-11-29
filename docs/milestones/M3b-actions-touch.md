@@ -1,4 +1,4 @@
-# M3b — Actions, combos & touch
+# M3b — Actions, combos & touch — IMPLEMENTED (iPad playtest pending)
 Scope:
 - **Input semantics ADR before coding:**
   - press, release and hold (heavy Strike charge);

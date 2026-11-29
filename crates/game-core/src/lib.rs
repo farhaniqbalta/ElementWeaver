@@ -1,5 +1,6 @@
 //! Authoritative gameplay simulation. No Godot or asset dependencies.
 
+pub mod action;
 pub mod clock;
 pub mod command;
 pub mod entity;
@@ -13,6 +14,7 @@ pub mod testing;
 pub mod vec2;
 pub mod world;
 
+pub use action::{ActionId, Phase, SlotId};
 pub use clock::{Clock, DT, TICK_HZ};
 pub use command::{Command, CommandKind};
 pub use entity::{Entity, EntityId, Motion};

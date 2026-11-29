@@ -4,11 +4,13 @@ extends SceneTree
 ## debug commands are absent from production builds (--mode=production) and work through
 ## the core in dev builds (--mode=dev).
 
-const EXPECTED_CONTRACT := 2
-const INT_STRIDE := 6
+const EXPECTED_CONTRACT := 3
+const INT_STRIDE := 11
+const FLOAT_STRIDE := 10
 const EVENT_STRIDE := 8
 const EV_DAMAGED := 2
 const EV_DIED := 3
+const EV_ACTION_STARTED := 4
 const DT := 1.0 / 60.0
 
 
@@ -31,10 +33,29 @@ func _init() -> void:
 	var ints: PackedInt32Array = sim.entity_ints()
 	ok = _expect(ints.size() == n * INT_STRIDE, "entity_ints size") and ok
 	ok = _expect(sim.archetype_name(ints[2]) == "player" and sim.team_name(ints[3]) == "player", "player record first") and ok
-	ok = _expect(sim.entity_floats().size() == n * 8, "entity_floats size") and ok
+	ok = _expect(sim.entity_floats().size() == n * FLOAT_STRIDE, "entity_floats size") and ok
 	ok = _expect(sim.drain_events().size() == n * EVENT_STRIDE, "spawn events for all entities") and ok
 	ok = _expect(sim.drain_events().is_empty(), "events drained") and ok
 	ok = _expect(sim.player_position().x > 500.0, "player moved right") and ok
+
+	# Slots and actions (both build flavors): tap strike -> action_started for the player.
+	ok = _expect(sim.slot_count() == 5 and sim.slot_name(0) == "strike", "pack slots") and ok
+	sim.submit_slot_press(0, Vector2.ZERO)
+	sim.submit_slot_release(0)
+	sim.advance(DT + 0.001)
+	var started := false
+	var aev: PackedInt32Array = sim.drain_events()
+	for i in range(0, aev.size(), EVENT_STRIDE):
+		started = started or (aev[i] == EV_ACTION_STARTED and sim.action_name(aev[i + 7]) == "strike_1")
+	ok = _expect(started, "strike_1 started from slot press") and ok
+	var pints: PackedInt32Array = sim.entity_ints()
+	ok = _expect(pints[6] >= 0 and pints[7] == 1, "player record shows action in windup") and ok
+	ok = _expect(not sim.action_hitbox(pints[6]).is_empty(), "hitbox geometry exposed") and ok
+	sim.submit_slot_press(99, Vector2.ZERO) # invalid slot: ignored by the core
+	sim.set_paused(true) # also clears input
+	sim.set_paused(false)
+	sim.advance(DT * 30.0)
+	sim.drain_events()
 
 	var production := "--mode=production" in OS.get_cmdline_user_args()
 	if production:

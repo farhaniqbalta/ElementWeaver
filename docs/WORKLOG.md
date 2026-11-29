@@ -16,3 +16,4 @@ Milestones: [M0](milestones/M0-repo-foundation.md) · [M1](milestones/M1-ipad-po
 - 2026-11-29 · plan · Milestone review (6 reviewers) + re-plan M3a–M11 + companion requirement — done → [reviews/2026-11-29](reviews/2026-11-29-milestone-review.md) · [ADR 0005](decisions/0005-replan-after-review.md) · [addendum 001](requirements-addendum-001-companion.md)
 - 2026-11-29 · M3a · Actor-agnostic commands, teams + attribution, health/death, pack loader, stat modifiers, stub loadout, contract v2, debug commands — done → [work/0007](work/0007-m3a-actors-data.md)
 - 2026-11-29 · M3a · PR #4 review fixes: dead-actor damage, bounded stats, broad-phase radius, compile-time debug feature, damage semantics — done → [work/0008](work/0008-pr4-review-fixes.md)
+- 2026-11-29 · M3b · Data-defined actions/slots, buffer, cancels, combos, hold, dodge i-frames, meter, hybrid aim, contract v3, touch pad — implemented, iPad playtest pending → [work/0009](work/0009-m3b-actions-touch.md)

@@ -1,0 +1,493 @@
+//! Action system: data definitions (pack schema v2) and per-actor runtime state.
+//! All durations are ticks. Semantics: docs/decisions/0007-input-action-semantics.md.
+
+use crate::entity::EntityId;
+use crate::pack::ElementId;
+use crate::vec2::Vec2;
+use serde::Deserialize;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ActionId(pub u16);
+/// Index into the pack's slot list (strike, control, ... by default; data-defined).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct SlotId(pub u8);
+
+/// Slot sets are bitmasks, so at most 32 slots.
+pub const MAX_SLOTS: usize = 32;
+pub const MAX_PHASE_TICKS: u32 = 600;
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(tag = "shape", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Hitbox {
+    /// Circle centred `offset` along the aim.
+    Circle {
+        offset: f32,
+        radius: f32,
+        damage: i32,
+    },
+    /// Sector of `range` and total `angle_deg`, centred on the aim.
+    Arc {
+        range: f32,
+        angle_deg: f32,
+        damage: i32,
+    },
+}
+
+impl Hitbox {
+    pub fn damage(&self) -> i32 {
+        match *self {
+            Hitbox::Circle { damage, .. } | Hitbox::Arc { damage, .. } => damage,
+        }
+    }
+
+    /// Distance from the actor beyond which nothing can be hit (before target radius).
+    pub fn reach(&self) -> f32 {
+        match *self {
+            Hitbox::Circle { offset, radius, .. } => offset.abs() + radius,
+            Hitbox::Arc { range, .. } => range,
+        }
+    }
+
+    /// `aim` must be a unit vector.
+    pub fn hits(&self, origin: Vec2, aim: Vec2, target: Vec2, target_r: f32) -> bool {
+        match *self {
+            Hitbox::Circle { offset, radius, .. } => {
+                let c = origin + aim * offset;
+                (target - c).length_squared() <= (radius + target_r) * (radius + target_r)
+            }
+            Hitbox::Arc {
+                range, angle_deg, ..
+            } => {
+                let d = target - origin;
+                let dist = d.length();
+                if dist > range + target_r {
+                    return false;
+                }
+                if dist < 1e-6 {
+                    return true;
+                }
+                let half = (angle_deg * 0.5).to_radians();
+                aim.dot(d) / dist >= half.cos() - 1e-6
+            }
+        }
+    }
+}
+
+/// Movement while the action runs. `speed_mul` scales steering (0 = rooted, 1 = full);
+/// a lunge overrides velocity along the aim for `lunge_ticks` from `lunge_from`.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Movement {
+    pub speed_mul: f32,
+    pub lunge_speed: f32,
+    pub lunge_from: u32,
+    pub lunge_ticks: u32,
+}
+
+impl Default for Movement {
+    fn default() -> Self {
+        Self {
+            speed_mul: 1.0,
+            lunge_speed: 0.0,
+            lunge_from: 0,
+            lunge_ticks: 0,
+        }
+    }
+}
+
+/// During action-local ticks `from..=to`, pressing a slot in `into` may cancel into it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cancel {
+    pub from: u32,
+    pub to: u32,
+    pub into: u32,
+}
+
+/// Still holding the slot `ticks` after the press cancels into `into` (heavy/charged).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hold {
+    pub ticks: u32,
+    pub into: ActionId,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Phase {
+    Windup = 1,
+    Active = 2,
+    Recovery = 3,
+}
+
+#[derive(Clone, Debug)]
+pub struct Action {
+    pub name: String,
+    pub windup: u32,
+    pub active: u32,
+    pub recovery: u32,
+    pub hitbox: Option<Hitbox>,
+    pub movement: Movement,
+    pub cancels: Vec<Cancel>,
+    pub combo_next: Option<ActionId>,
+    /// Ticks after the action ends during which the same slot continues the combo.
+    pub combo_window: u32,
+    pub hold: Option<Hold>,
+    pub invulnerable: Option<(u32, u32)>,
+    pub cooldown: u32,
+    pub meter_cost: f32,
+}
+
+impl Action {
+    pub fn total(&self) -> u32 {
+        self.windup + self.active + self.recovery
+    }
+
+    pub fn phase_at(&self, t: u32) -> Option<Phase> {
+        if t < self.windup {
+            Some(Phase::Windup)
+        } else if t < self.windup + self.active {
+            Some(Phase::Active)
+        } else if t < self.total() {
+            Some(Phase::Recovery)
+        } else {
+            None
+        }
+    }
+
+    pub fn can_cancel_into(&self, t: u32, slot: SlotId) -> bool {
+        self.cancels
+            .iter()
+            .any(|c| c.from <= t && t <= c.to && c.into & (1 << slot.0) != 0)
+    }
+
+    pub fn invulnerable_at(&self, t: u32) -> bool {
+        self.invulnerable.is_some_and(|(a, b)| a <= t && t <= b)
+    }
+
+    pub fn lunging_at(&self, t: u32) -> bool {
+        let m = &self.movement;
+        m.lunge_ticks > 0 && t >= m.lunge_from && t < m.lunge_from + m.lunge_ticks
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawAction {
+    id: String,
+    windup: u32,
+    active: u32,
+    recovery: u32,
+    #[serde(default)]
+    hitbox: Option<Hitbox>,
+    #[serde(default)]
+    movement: Movement,
+    #[serde(default)]
+    cancels: Vec<RawCancel>,
+    #[serde(default)]
+    combo_next: Option<String>,
+    #[serde(default)]
+    combo_window: u32,
+    #[serde(default)]
+    hold: Option<RawHold>,
+    #[serde(default)]
+    invulnerable: Option<[u32; 2]>,
+    #[serde(default)]
+    cooldown: u32,
+    #[serde(default)]
+    meter_cost: f32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawCancel {
+    from: u32,
+    to: u32,
+    into: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawHold {
+    ticks: u32,
+    into: String,
+}
+
+impl RawAction {
+    pub(crate) fn id(&self) -> &str {
+        &self.id
+    }
+}
+
+/// Validate raw actions against slot names, action names and the meter cap.
+pub(crate) fn build_actions(
+    raw: &[RawAction],
+    slots: &[String],
+    meter_max: f32,
+    errors: &mut Vec<String>,
+) -> Vec<Action> {
+    let action_id = |name: &str| {
+        raw.iter()
+            .position(|a| a.id == name)
+            .map(|i| ActionId(i as u16))
+    };
+    let mut out = Vec::with_capacity(raw.len());
+    for (i, a) in raw.iter().enumerate() {
+        let at = format!("actions[{i}] ({:?})", a.id);
+        let mut err = |m: String| errors.push(format!("{at}: {m}"));
+        let total = a.windup as u64 + a.active as u64 + a.recovery as u64;
+        if total == 0 {
+            err("windup + active + recovery must be >= 1".into());
+        }
+        for (n, v) in [
+            ("windup", a.windup),
+            ("active", a.active),
+            ("recovery", a.recovery),
+        ] {
+            if v > MAX_PHASE_TICKS {
+                err(format!("{n} {v} exceeds {MAX_PHASE_TICKS} ticks"));
+            }
+        }
+        if let Some(h) = &a.hitbox {
+            if a.active == 0 {
+                err("hitbox requires active > 0".into());
+            }
+            let (geom_ok, dmg) = match *h {
+                Hitbox::Circle {
+                    offset,
+                    radius,
+                    damage,
+                } => (
+                    offset.is_finite() && offset.abs() <= 512.0 && radius > 0.0 && radius <= 512.0,
+                    damage,
+                ),
+                Hitbox::Arc {
+                    range,
+                    angle_deg,
+                    damage,
+                } => (
+                    range > 0.0 && range <= 1024.0 && angle_deg > 0.0 && angle_deg <= 360.0,
+                    damage,
+                ),
+            };
+            if !geom_ok {
+                err("hitbox geometry out of range".into());
+            }
+            if !(0..=1_000_000).contains(&dmg) {
+                err(format!("hitbox damage {dmg} out of range [0, 1000000]"));
+            }
+        }
+        let m = &a.movement;
+        if !(0.0..=4.0).contains(&m.speed_mul) || !(0.0..=10_000.0).contains(&m.lunge_speed) {
+            err("movement speed_mul must be in [0, 4] and lunge_speed in [0, 10000]".into());
+        }
+        let mut cancels = Vec::new();
+        for (ci, c) in a.cancels.iter().enumerate() {
+            if c.from > c.to || c.to as u64 >= total.max(1) {
+                err(format!(
+                    "cancels[{ci}]: window {}..={} outside action",
+                    c.from, c.to
+                ));
+            }
+            let mut mask = 0u32;
+            for s in &c.into {
+                match slots.iter().position(|x| x == s) {
+                    Some(si) => mask |= 1 << si,
+                    None => err(format!("cancels[{ci}]: unknown slot {s:?}")),
+                }
+            }
+            cancels.push(Cancel {
+                from: c.from,
+                to: c.to,
+                into: mask,
+            });
+        }
+        let combo_next = a.combo_next.as_deref().and_then(|n| {
+            let id = action_id(n);
+            if id.is_none() {
+                errors.push(format!("{at}: unknown combo_next {n:?}"));
+            }
+            id
+        });
+        let hold = a.hold.as_ref().and_then(|h| {
+            let id = action_id(&h.into);
+            match id {
+                None => errors.push(format!("{at}: unknown hold.into {:?}", h.into)),
+                Some(_) if h.ticks == 0 => errors.push(format!("{at}: hold.ticks must be >= 1")),
+                _ => {}
+            }
+            id.map(|into| Hold {
+                ticks: h.ticks,
+                into,
+            })
+        });
+        if let Some([x, y]) = a.invulnerable {
+            if x > y || y as u64 >= total.max(1) {
+                errors.push(format!("{at}: invulnerable {x}..={y} outside action"));
+            }
+        }
+        if !(0.0..=meter_max).contains(&a.meter_cost) {
+            errors.push(format!(
+                "{at}: meter_cost {} out of range [0, {meter_max}]",
+                a.meter_cost
+            ));
+        }
+        out.push(Action {
+            name: a.id.clone(),
+            windup: a.windup,
+            active: a.active,
+            recovery: a.recovery,
+            hitbox: a.hitbox,
+            movement: a.movement,
+            cancels,
+            combo_next,
+            combo_window: a.combo_window,
+            hold,
+            invulnerable: a.invulnerable.map(|[x, y]| (x, y)),
+            cooldown: a.cooldown,
+            meter_cost: a.meter_cost,
+        });
+    }
+    out
+}
+
+// --- runtime state (per actor) ---
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ActionInstance {
+    pub action: ActionId,
+    pub slot: SlotId,
+    /// Ticks elapsed since the action started (0 on its first tick).
+    pub t: u32,
+    /// Unit vector, resolved at start (auto-aim or manual).
+    pub aim: Vec2,
+    /// Element bound at wind-up start; later swaps never change it.
+    pub element: Option<ElementId>,
+    /// The slot that started it is still held (drives hold upgrades).
+    pub held: bool,
+    /// Targets already hit by this instance (each at most once).
+    pub hit: Vec<EntityId>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Buffered {
+    pub slot: SlotId,
+    pub aim: Vec2,
+    pub ticks_left: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Combo {
+    pub slot: SlotId,
+    pub next: ActionId,
+    /// Last tick (inclusive) the combo can continue.
+    pub until: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ActionState {
+    pub current: Option<ActionInstance>,
+    pub buffer: Option<Buffered>,
+    /// Bitmask of held slots.
+    pub held: u32,
+    /// (action, first tick it is ready again), sorted by action id.
+    pub cooldowns: Vec<(ActionId, u64)>,
+    pub combo: Option<Combo>,
+    pub meter: f32,
+}
+
+impl ActionState {
+    pub fn ready_at(&self, action: ActionId) -> u64 {
+        self.cooldowns
+            .iter()
+            .find(|(a, _)| *a == action)
+            .map_or(0, |&(_, t)| t)
+    }
+
+    pub fn set_ready_at(&mut self, action: ActionId, tick: u64) {
+        match self.cooldowns.binary_search_by_key(&action, |&(a, _)| a) {
+            Ok(i) => self.cooldowns[i].1 = tick,
+            Err(i) => self.cooldowns.insert(i, (action, tick)),
+        }
+    }
+
+    pub fn is_held(&self, slot: SlotId) -> bool {
+        self.held & (1 << slot.0) != 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arc_hits_inside_angle_and_range_only() {
+        let h = Hitbox::Arc {
+            range: 50.0,
+            angle_deg: 90.0,
+            damage: 1,
+        };
+        let o = Vec2::ZERO;
+        let aim = Vec2::new(1.0, 0.0);
+        assert!(h.hits(o, aim, Vec2::new(40.0, 0.0), 1.0));
+        assert!(h.hits(o, aim, Vec2::new(30.0, 29.0), 1.0)); // ~44 deg
+        assert!(!h.hits(o, aim, Vec2::new(10.0, 30.0), 1.0)); // ~72 deg
+        assert!(!h.hits(o, aim, Vec2::new(60.0, 0.0), 5.0));
+        assert!(h.hits(o, aim, Vec2::new(54.0, 0.0), 5.0)); // target radius counts
+        assert!(!h.hits(o, aim, Vec2::new(-20.0, 0.0), 1.0));
+    }
+
+    #[test]
+    fn circle_offset_along_aim() {
+        let h = Hitbox::Circle {
+            offset: 30.0,
+            radius: 10.0,
+            damage: 1,
+        };
+        let aim = Vec2::new(0.0, 1.0);
+        assert!(h.hits(Vec2::ZERO, aim, Vec2::new(0.0, 35.0), 0.0));
+        assert!(!h.hits(Vec2::ZERO, aim, Vec2::new(0.0, -30.0), 0.0));
+    }
+
+    #[test]
+    fn phases_and_windows() {
+        let a = Action {
+            name: "x".into(),
+            windup: 2,
+            active: 3,
+            recovery: 4,
+            hitbox: None,
+            movement: Movement::default(),
+            cancels: vec![Cancel {
+                from: 5,
+                to: 7,
+                into: 0b10,
+            }],
+            combo_next: None,
+            combo_window: 0,
+            hold: None,
+            invulnerable: Some((1, 2)),
+            cooldown: 0,
+            meter_cost: 0.0,
+        };
+        let phases: Vec<_> = (0..10).map(|t| a.phase_at(t)).collect();
+        use Phase::*;
+        assert_eq!(
+            phases,
+            vec![
+                Some(Windup),
+                Some(Windup),
+                Some(Active),
+                Some(Active),
+                Some(Active),
+                Some(Recovery),
+                Some(Recovery),
+                Some(Recovery),
+                Some(Recovery),
+                None
+            ]
+        );
+        assert!(!a.can_cancel_into(4, SlotId(1)));
+        assert!(a.can_cancel_into(5, SlotId(1)));
+        assert!(!a.can_cancel_into(6, SlotId(0)));
+        assert!(a.invulnerable_at(2) && !a.invulnerable_at(3));
+    }
+}

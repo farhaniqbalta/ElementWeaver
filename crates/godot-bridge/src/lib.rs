@@ -1,10 +1,12 @@
 //! Godot integration layer (GDExtension). Thin, batched wrapper over game-core.
-//! Snapshot layout: docs/contracts/snapshot-v2.md. Pack schema: docs/contracts/gameplay-pack-v1.md.
+//! Snapshot layout: docs/contracts/snapshot-v3.md. Pack schema: docs/contracts/gameplay-pack-v2.md.
 
 mod multimesh;
 
 use game_core::snapshot;
-use game_core::{Clock, Command, CommandKind, EntityId, Event, Pack, Vec2, World, WorldConfig};
+use game_core::{
+    Clock, Command, CommandKind, EntityId, Event, Pack, SlotId, Vec2, World, WorldConfig,
+};
 use godot::prelude::*;
 use std::sync::Arc;
 use std::time::Instant;
@@ -128,6 +130,111 @@ impl Sim {
         self.submit(self.player, CommandKind::Move { x: dir.x, y: dir.y });
     }
 
+    /// Press an action slot for the player. `aim` zero = contextual auto-aim; non-zero =
+    /// manual direction (the core applies aim assist). Invalid slots are ignored by the core.
+    #[func]
+    fn submit_slot_press(&mut self, slot: i64, aim: Vector2) {
+        let Ok(slot) = u8::try_from(slot) else {
+            return;
+        };
+        self.submit(
+            self.player,
+            CommandKind::SlotPress {
+                slot: SlotId(slot),
+                aim_x: aim.x,
+                aim_y: aim.y,
+            },
+        );
+    }
+
+    #[func]
+    fn submit_slot_release(&mut self, slot: i64) {
+        let Ok(slot) = u8::try_from(slot) else {
+            return;
+        };
+        self.submit(self.player, CommandKind::SlotRelease { slot: SlotId(slot) });
+    }
+
+    /// Drop held slots, the input buffer and move intent (app pause/resume, focus loss).
+    #[func]
+    fn submit_clear_input(&mut self) {
+        self.submit(self.player, CommandKind::ClearInput);
+    }
+
+    #[func]
+    fn slot_count(&self) -> i64 {
+        self.pack.slots().len() as i64
+    }
+
+    #[func]
+    fn slot_name(&self, slot: i64) -> GString {
+        self.pack
+            .slots()
+            .get(slot as usize)
+            .map_or(GString::new(), |s| GString::from(s.as_str()))
+    }
+
+    #[func]
+    fn action_name(&self, action: i64) -> GString {
+        self.pack
+            .actions()
+            .get(action as usize)
+            .map_or(GString::new(), |a| GString::from(a.name.as_str()))
+    }
+
+    /// Debug-view geometry for an action's hitbox: {shape, offset, radius, range, angle_deg}
+    /// or an empty dictionary when it has none.
+    #[func]
+    fn action_hitbox(&self, action: i64) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let hb = u16::try_from(action)
+            .ok()
+            .and_then(|a| self.pack.action_def(game_core::ActionId(a)))
+            .and_then(|a| a.hitbox);
+        match hb {
+            Some(game_core::action::Hitbox::Circle { offset, radius, .. }) => {
+                d.set("shape", "circle");
+                d.set("offset", offset);
+                d.set("radius", radius);
+            }
+            Some(game_core::action::Hitbox::Arc {
+                range, angle_deg, ..
+            }) => {
+                d.set("shape", "arc");
+                d.set("range", range);
+                d.set("angle_deg", angle_deg);
+            }
+            None => {}
+        }
+        d
+    }
+
+    /// UI: ticks until the player's base action for `slot` is off cooldown (0 = ready).
+    #[func]
+    fn player_slot_cooldown(&self, slot: i64) -> i64 {
+        let Some(e) = self.world.entity(self.player) else {
+            return 0;
+        };
+        let base = self
+            .pack
+            .archetype_def(e.archetype)
+            .and_then(|a| a.slots.get(slot as usize).copied().flatten());
+        match (base, e.actions.as_ref()) {
+            (Some(a), Some(st)) => st.ready_at(a).saturating_sub(self.world.tick()) as i64,
+            _ => 0,
+        }
+    }
+
+    /// UI: player's ultimate meter fraction (0..1).
+    #[func]
+    fn player_meter_fraction(&self) -> f64 {
+        let max = self.pack.rules().meter_max as f64;
+        self.world
+            .entity(self.player)
+            .and_then(|e| e.actions.as_ref())
+            .map_or(0.0, |st| st.meter as f64 / max)
+    }
+
     /// Feed real frame time; runs 0..=max_catchup fixed ticks. Returns ticks run.
     #[func]
     fn advance(&mut self, delta: f64) -> i64 {
@@ -140,9 +247,12 @@ impl Sim {
         n as i64
     }
 
+    /// Pausing or resuming also clears the player's transient input (held slots, input
+    /// buffer, move intent) so nothing fires or keeps moving from before the pause.
     #[func]
     fn set_paused(&mut self, paused: bool) {
         self.clock.set_paused(paused);
+        self.submit(self.player, CommandKind::ClearInput);
     }
 
     /// Interpolated MultiMesh 2D transforms for all live entities (stable slot order).
@@ -158,21 +268,21 @@ impl Sim {
         self.transforms.clone()
     }
 
-    /// Contract v2 int record per entity: [index, generation, archetype, team, health, max_health].
+    /// Contract v3 int record per entity (11 ints); see docs/contracts/snapshot-v3.md.
     #[func]
     fn entity_ints(&mut self) -> PackedInt32Array {
         snapshot::write_entities(&self.world, &mut self.ints, &mut self.floats);
         PackedInt32Array::from(self.ints.as_slice())
     }
 
-    /// Contract v2 float record per entity: [x, y, prev_x, prev_y, vx, vy, facing, radius].
+    /// Contract v3 float record per entity (10 floats); see docs/contracts/snapshot-v3.md.
     #[func]
     fn entity_floats(&mut self) -> PackedFloat32Array {
         snapshot::write_entities(&self.world, &mut self.ints, &mut self.floats);
         PackedFloat32Array::from(self.floats.as_slice())
     }
 
-    /// Events since the last call, contract v2: 8 ints per event.
+    /// Events since the last call, contract v3: 8 ints per event.
     #[func]
     fn drain_events(&mut self) -> PackedInt32Array {
         self.world.drain_events(&mut self.events);

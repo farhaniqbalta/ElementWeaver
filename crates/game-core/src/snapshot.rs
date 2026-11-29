@@ -1,16 +1,17 @@
-//! Snapshot/event contract v2: flat, batched buffers for presentation consumers.
-//! Layout is documented in docs/contracts/snapshot-v2.md; bump CONTRACT_VERSION on change.
+//! Snapshot/event contract v3: flat, batched buffers for presentation consumers.
+//! Layout is documented in docs/contracts/snapshot-v3.md; bump CONTRACT_VERSION on change.
 //! All per-entity buffers list live entities in the same stable slot order.
 //! Renderer-independent: renderer-specific layouts (e.g. Godot MultiMesh) live in the bridge.
 
 use crate::entity::EntityId;
 use crate::world::{Event, World};
 
-pub const CONTRACT_VERSION: u32 = 2;
-/// [index, generation, archetype, team, health, max_health]
-pub const INT_STRIDE: usize = 6;
-/// [x, y, prev_x, prev_y, vx, vy, facing, radius]
-pub const FLOAT_STRIDE: usize = 8;
+pub const CONTRACT_VERSION: u32 = 3;
+/// [index, generation, archetype, team, health, max_health,
+///  action(-1), phase(0 none, 1 windup, 2 active, 3 recovery), action_tick, element(-1), meter]
+pub const INT_STRIDE: usize = 11;
+/// [x, y, prev_x, prev_y, vx, vy, facing, radius, aim_x, aim_y]  (aim = 0,0 when idle)
+pub const FLOAT_STRIDE: usize = 10;
 /// [type, a.index, a.generation, b.index, b.generation, c.index, c.generation, value]
 /// Absent ids are encoded as (-1, -1).
 pub const EVENT_STRIDE: usize = 8;
@@ -19,11 +20,21 @@ pub const EV_SPAWNED: i32 = 0;
 pub const EV_DESPAWNED: i32 = 1;
 pub const EV_DAMAGED: i32 = 2;
 pub const EV_DIED: i32 = 3;
+/// a = actor, b = (slot, element or -1), value = action
+pub const EV_ACTION_STARTED: i32 = 4;
+/// a = actor, b = (interrupted 0/1, -1), value = action
+pub const EV_ACTION_ENDED: i32 = 5;
 
 pub fn write_entities(world: &World, ints: &mut Vec<i32>, floats: &mut Vec<f32>) {
     ints.clear();
     floats.clear();
+    let pack = world.pack();
     for (id, e) in world.entities().iter() {
+        let st = e.actions.as_ref();
+        let cur = st.and_then(|a| a.current.as_ref());
+        let phase = cur
+            .and_then(|c| pack.action_def(c.action).and_then(|d| d.phase_at(c.t)))
+            .map_or(0, |p| p as i32);
         ints.extend_from_slice(&[
             id.index as i32,
             id.generation as i32,
@@ -31,7 +42,13 @@ pub fn write_entities(world: &World, ints: &mut Vec<i32>, floats: &mut Vec<f32>)
             e.team.0 as i32,
             e.health,
             e.max_health(),
+            cur.map_or(-1, |c| c.action.0 as i32),
+            phase,
+            cur.map_or(0, |c| c.t as i32),
+            cur.and_then(|c| c.element).map_or(-1, |el| el.0 as i32),
+            st.map_or(0, |a| a.meter.round() as i32),
         ]);
+        let aim = cur.map_or(crate::vec2::Vec2::ZERO, |c| c.aim);
         floats.extend_from_slice(&[
             e.pos.x,
             e.pos.y,
@@ -41,6 +58,8 @@ pub fn write_entities(world: &World, ints: &mut Vec<i32>, floats: &mut Vec<f32>)
             e.vel.y,
             e.facing,
             e.radius(),
+            aim.x,
+            aim.y,
         ]);
     }
 }
@@ -57,6 +76,14 @@ pub fn encode_events(events: &[Event], out: &mut Vec<i32>) {
     out.clear();
     let none = EntityId::NONE;
     for ev in events {
+        // Action events carry two plain ints in the `b` pair instead of an id.
+        let raw_b = match *ev {
+            Event::ActionStarted { slot, element, .. } => {
+                Some([slot.0 as i32, element.map_or(-1, |e| e.0 as i32)])
+            }
+            Event::ActionEnded { interrupted, .. } => Some([interrupted as i32, -1]),
+            _ => None,
+        };
         let (t, a, b, c, value) = match *ev {
             Event::Spawned { id, archetype } => (EV_SPAWNED, id, none, none, archetype.0 as i32),
             Event::Despawned { id, archetype } => {
@@ -69,10 +96,16 @@ pub fn encode_events(events: &[Event], out: &mut Vec<i32>) {
                 amount,
             } => (EV_DAMAGED, target, owner, credited, amount),
             Event::Died { id, credited } => (EV_DIED, id, credited, none, 0),
+            Event::ActionStarted { actor, action, .. } => {
+                (EV_ACTION_STARTED, actor, none, none, action.0 as i32)
+            }
+            Event::ActionEnded { actor, action, .. } => {
+                (EV_ACTION_ENDED, actor, none, none, action.0 as i32)
+            }
         };
         out.push(t);
         out.extend_from_slice(&id_pair(a));
-        out.extend_from_slice(&id_pair(b));
+        out.extend_from_slice(&raw_b.unwrap_or(id_pair(b)));
         out.extend_from_slice(&id_pair(c));
         out.push(value);
     }
@@ -103,7 +136,19 @@ mod tests {
         let e = w.entity(p).unwrap();
         assert_eq!(
             &ints[o * INT_STRIDE..(o + 1) * INT_STRIDE],
-            &[p.index as i32, p.generation as i32, 0, 0, 100, 100]
+            &[
+                p.index as i32,
+                p.generation as i32,
+                0,
+                0,
+                100,
+                100,
+                -1,
+                0,
+                0,
+                -1,
+                0
+            ]
         );
         assert_eq!(floats[o * FLOAT_STRIDE + 7], e.radius());
     }

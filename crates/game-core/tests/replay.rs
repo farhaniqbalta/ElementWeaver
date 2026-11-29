@@ -2,7 +2,7 @@
 
 use game_core::rng::Rng;
 use game_core::testing::{test_config, test_pack};
-use game_core::{Command, CommandKind, EntityId, Vec2, World, WorldConfig};
+use game_core::{Command, CommandKind, EntityId, SlotId, Vec2, World, WorldConfig};
 
 /// World with a player and 300 bouncers; returns (world, player).
 fn setup(cfg: WorldConfig) -> (World, EntityId) {
@@ -86,6 +86,30 @@ fn different_input_diverges() {
     assert_ne!(run(SCRIPT), run(&other));
 }
 
+/// Movement and action input mixed: moves, slot presses (auto and manual aim),
+/// releases and input clears, over all five slots.
+fn random_kind(input: &mut Rng) -> CommandKind {
+    let slot = SlotId((input.next_u32() % 5) as u8);
+    match input.next_u32() % 10 {
+        0..=4 => CommandKind::Move {
+            x: input.range(-1.5, 1.5),
+            y: input.range(-1.5, 1.5),
+        },
+        5 | 6 => CommandKind::SlotPress {
+            slot,
+            aim_x: 0.0,
+            aim_y: 0.0,
+        },
+        7 => CommandKind::SlotPress {
+            slot,
+            aim_x: input.range(-1.0, 1.0),
+            aim_y: input.range(-1.0, 1.0),
+        },
+        8 => CommandKind::SlotRelease { slot },
+        _ => CommandKind::ClearInput,
+    }
+}
+
 /// Live session with irregular random input (multiple commands per tick, gaps, late
 /// commands) is recorded as (submitted-before-step, command); replaying only the log must
 /// match the live hash on every tick.
@@ -99,23 +123,31 @@ fn recorded_log_replays_tick_for_tick() {
     let mut input = Rng::new(5);
     let mut log: Vec<(u64, Command)> = Vec::new();
     let mut live_hashes = Vec::new();
+    let mut actions_started = 0;
     for _ in 0..900 {
         for _ in 0..(input.next_u32() % 3) {
             let late = input.next_u32().is_multiple_of(4) as u64; // sometimes stamped one tick in the past
             let cmd = Command {
                 tick: live.tick().saturating_sub(late),
                 actor: player,
-                kind: CommandKind::Move {
-                    x: input.range(-1.5, 1.5),
-                    y: input.range(-1.5, 1.5),
-                },
+                kind: random_kind(&mut input),
             };
             live.submit(cmd);
             log.push((live.tick(), cmd));
         }
         live.step();
+        let mut ev = Vec::new();
+        live.drain_events(&mut ev);
+        actions_started += ev
+            .iter()
+            .filter(|e| matches!(e, game_core::Event::ActionStarted { .. }))
+            .count();
         live_hashes.push(live.state_hash());
     }
+    assert!(
+        actions_started > 20,
+        "replay must exercise actions: {actions_started}"
+    );
 
     let (mut replay, _) = setup(cfg);
     let mut log = log.into_iter().peekable();

@@ -8,19 +8,49 @@ use crate::world::{World, WorldConfig};
 use std::sync::Arc;
 
 pub const TEST_PACK_JSON: &str = r#"{
-  "schema_version": 1,
-  "rules": { "friendly_fire": false },
+  "schema_version": 2,
+  "rules": { "friendly_fire": false, "input_buffer_ticks": 8, "meter_max": 100,
+             "meter_per_damage": 1.0, "auto_aim_range": 300, "auto_aim_cone_deg": 120 },
   "teams": ["player", "enemy"],
   "elements": ["fire", "water"],
+  "slots": ["strike", "control", "manipulate", "dodge", "ultimate"],
+  "actions": [
+    { "id": "strike_1", "windup": 4, "active": 3, "recovery": 10,
+      "hitbox": { "shape": "arc", "range": 40, "angle_deg": 120, "damage": 10 },
+      "movement": { "speed_mul": 0.4, "lunge_speed": 240, "lunge_from": 4, "lunge_ticks": 3 },
+      "cancels": [ { "from": 7, "to": 16, "into": ["strike", "dodge"] } ],
+      "combo_next": "strike_2", "combo_window": 10,
+      "hold": { "ticks": 12, "into": "strike_heavy" } },
+    { "id": "strike_2", "windup": 4, "active": 3, "recovery": 12,
+      "hitbox": { "shape": "arc", "range": 44, "angle_deg": 140, "damage": 14 },
+      "movement": { "speed_mul": 0.4 },
+      "cancels": [ { "from": 7, "to": 18, "into": ["dodge"] } ] },
+    { "id": "strike_heavy", "windup": 8, "active": 4, "recovery": 14,
+      "hitbox": { "shape": "circle", "offset": 20, "radius": 40, "damage": 30 },
+      "movement": { "speed_mul": 0.0 } },
+    { "id": "dodge", "windup": 0, "active": 0, "recovery": 16,
+      "movement": { "speed_mul": 0.0, "lunge_speed": 600, "lunge_from": 0, "lunge_ticks": 8 },
+      "invulnerable": [2, 12], "cooldown": 30 },
+    { "id": "control_placeholder", "windup": 6, "active": 2, "recovery": 12,
+      "hitbox": { "shape": "circle", "offset": 0, "radius": 90, "damage": 3 }, "cooldown": 60 },
+    { "id": "manipulate_placeholder", "windup": 5, "active": 3, "recovery": 10,
+      "hitbox": { "shape": "circle", "offset": 60, "radius": 40, "damage": 5 } },
+    { "id": "ultimate", "windup": 12, "active": 4, "recovery": 20,
+      "hitbox": { "shape": "circle", "offset": 0, "radius": 200, "damage": 80 },
+      "movement": { "speed_mul": 0.0 }, "meter_cost": 100 }
+  ],
   "archetypes": [
     { "id": "player", "team": "player", "motion": "steered", "loadout_capacity": 2,
-      "stats": { "max_health": 100, "max_speed": 300, "accel": 3000, "radius": 14 } },
+      "stats": { "max_health": 100, "max_speed": 300, "accel": 3000, "radius": 14 },
+      "slots": { "strike": "strike_1", "control": "control_placeholder",
+                 "manipulate": "manipulate_placeholder", "dodge": "dodge", "ultimate": "ultimate" } },
     { "id": "bouncer", "team": "enemy", "motion": "ballistic",
       "stats": { "max_health": 10, "max_speed": 200, "accel": 0, "radius": 4 } },
     { "id": "dummy", "team": "enemy", "motion": "static",
       "stats": { "max_health": 50, "max_speed": 0, "accel": 0, "radius": 16 } },
     { "id": "ally", "team": "player", "motion": "steered",
-      "stats": { "max_health": 80, "max_speed": 250, "accel": 2500, "radius": 12 } }
+      "stats": { "max_health": 80, "max_speed": 250, "accel": 2500, "radius": 12 },
+      "slots": { "strike": "strike_1" } }
   ]
 }"#;
 

@@ -28,6 +28,21 @@ impl Vec2 {
             self
         }
     }
+    pub fn dot(self, o: Vec2) -> f32 {
+        self.x * o.x + self.y * o.y
+    }
+    /// Unit vector, or `fallback` when (near) zero or non-finite.
+    pub fn normalize_or(self, fallback: Vec2) -> Self {
+        let l = self.length();
+        if l > 1e-6 && l.is_finite() {
+            self * (1.0 / l)
+        } else {
+            fallback
+        }
+    }
+    pub fn from_angle(a: f32) -> Self {
+        Vec2::new(a.cos(), a.sin())
+    }
     pub fn lerp(self, to: Vec2, t: f32) -> Self {
         self + (to - self) * t
     }

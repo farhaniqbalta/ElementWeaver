@@ -1,6 +1,12 @@
-# Horde workload spec v0 (M4)
+# Horde workload spec v1 (M4)
 
-**Version:** `WORKLOAD_SPEC_VERSION = 0` in `crates/game-core/src/workload.rs`. Bump it on any change to the workloads, their encounters, the input script, or measurement windows.
+**Version:** `WORKLOAD_SPEC_VERSION = 1` in `crates/game-core/src/workload.rs`.
+- **v1 (PR #7 review):** workloads, input script and windows are unchanged. AI behaviour was corrected (admission reservations, clear-path attacks, encounter teardown, spawn validation), and device measurement was corrected:
+  - true per-tick samples;
+  - frame statistics over the whole window;
+  - frames over 8.33 ms;
+  - dropped ticks.
+- **v0 results are historical** ([bench/m4](m4-horde.md#corrections-to-the-v0-device-metrics)). Bump it on any change to the workloads, their encounters, the input script, or measurement windows.
 
 The headless Rust runner (`cargo run --release -p game-core --example horde_bench -- all 60`) and the Godot app (`--bench --bench-mode=horde`; on device, `scripts/bench-ios.sh <udid> 280 horde`) replay the **same** deterministic workload code against the shipped pack.
 
@@ -35,8 +41,9 @@ Every press is a tap (press and release on the same tick) with zero aim, so Stri
 ## Measurement
 - **Headless (sim only, any machine):** 600 warm-up ticks, then the window (default 60 s = 3,600 ticks). Reports per-tick step time, live count, nav rebuild count and cost, events per tick, deaths, the realized-pressure maxima (`near60`: enemies within 60 units of the player; `enclosure`: blocked directions of 8), and the final state hash (determinism check). **Mac numbers are relative only** (ADR 0003).
 - **Godot / device:** each workload runs three times, with health bars `damaged` (default: damaged actors only), `off` and `all` (worst case: a bar per actor): 3 s warm-up, then a 20 s window. Header fields: run id, mode, device model, OS, Godot version, build type, contract, renderer, screen Hz, windows, seed, overlay (`hud`: the debug label is visible). Per phase it records:
-  - frame ms p50/p99/max and frames over 16.7 ms;
-  - sim µs per tick (avg/p99);
+  - frame ms p50/p99/max and frames over 8.33 ms (120 Hz budget) and over 16.7 ms, all over the **whole** window (v0 used a rolling 600-frame buffer, about the last 5 s of 20);
+  - **`tick_us` p50/p99/max:** individual `World::step` durations measured in the bridge (Rust), plus ticks over 4 ms and ticks dropped by the clock's catch-up cap;
+  - `sim_frame_us_per_tick` (avg/p99): the v0 metric renamed. It is a frame's total sim time divided by the ticks run that frame, so it averages ticks within a frame and is not an individual tick sample;
   - MultiMesh buffer capture (`buffer_us`);
   - snapshot reads (`entity_ints` + `entity_floats`, `snapshot_us`);
   - presentation cost (`feedback_us` = `feedback.gd` update plus `_draw`, which includes health bars);

@@ -103,7 +103,7 @@ All of these fields are optional and default to empty. Validation collects every
 Walkability is derived per `nav_classes` entry: a cell is walkable when an actor of that clearance centred there stays inside the map and clear of every enabled collider.
 
 ### Archetype `ai`
-`{nav_class, role, attack_slot, attack_range}`. It requires `motion: "steered"` and an action for `attack_slot` on that archetype. `role` is a free label, used by pressure `role_caps`. `attack_range` is the edge-to-edge distance in [0, 1024] at which the actor may request its attack. Behaviour is defined in [ADR 0010](../decisions/0010-horde-ai-navigation.md).
+`{nav_class, role, attack_slot, attack_range, attack_needs_clear_path}`. It requires `motion: "steered"`, an action for `attack_slot` on that archetype, and a `nav_class` whose clearance is at least the archetype's base radius. `attack_needs_clear_path` defaults to true: the attack is only requested when the segment to the target is obstacle-free, and otherwise the actor navigates. False is reserved for abilities that intentionally pass obstacles. `role` is a free label, used by pressure `role_caps`. `attack_range` is the edge-to-edge distance in [0, 1024] at which the actor may request its attack. Behaviour is defined in [ADR 0010](../decisions/0010-horde-ai-navigation.md).
 
 ### Pressure
 | Field | Meaning |
@@ -126,4 +126,4 @@ A pressure profile is selected when an encounter starts. Worlds without a select
 | `groups[].jitter` | Seeded random offset radius in [0, 1024]. |
 | `groups[].max_alive` | Skip a wave while that many of the group's actors are alive or pending (0 = no limit). |
 
-The pending spawn queue is bounded at 2 × `live_cap`. Requests beyond it are dropped and counted (`dropped` in the encounter status). Encounters whose ids start with `bench_` are benchmark workloads ([workload spec](../bench/horde-workload.md)) and are hidden from the fixture menu.
+The pending spawn queue is bounded at 2 × `live_cap`. Requests beyond it are dropped and counted (`dropped` in the encounter status). A due request whose position is still blocked after collision correction is rejected and counted (`rejected`). Starting an encounter tears down the previous encounter's actors first; a rejected start changes nothing. Encounters whose ids start with `bench_` are benchmark workloads ([workload spec](../bench/horde-workload.md)) and are hidden from the fixture menu.

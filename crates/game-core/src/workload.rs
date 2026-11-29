@@ -1,4 +1,4 @@
-//! Horde benchmark workloads, spec v0 (docs/bench/horde-workload.md). Shared by the
+//! Horde benchmark workloads, spec v1 (docs/bench/horde-workload.md). Shared by the
 //! headless Rust runner (`examples/horde_bench.rs`) and the Godot `--bench horde` scene,
 //! so both replay the same deterministic player inputs against the same encounters.
 
@@ -8,7 +8,10 @@ use crate::pack::Pack;
 use crate::world::World;
 use std::sync::Arc;
 
-pub const WORKLOAD_SPEC_VERSION: u32 = 0;
+/// v1 (PR #7 review): same workloads and windows; AI behaviour corrected (reservations,
+/// clear-path attacks, encounter teardown) and device metrics corrected (per-tick samples,
+/// whole-window frame stats). v0 results are historical.
+pub const WORKLOAD_SPEC_VERSION: u32 = 1;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Workload {

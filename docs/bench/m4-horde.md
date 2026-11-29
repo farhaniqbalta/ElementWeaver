@@ -5,7 +5,14 @@
 - **Device:** iPad13,4, iOS. Godot 4.7.2 Mobile renderer. Screen 120 Hz (ProMotion). Debug HUD label visible (`overlay=hud`).
 - **Thermal:** not instrumented and not recorded. There were two consecutive ~4-minute runs, then the legacy sweep. These are early characterization results, not the [M7 sustained gate](../milestones/M7-hordes-full.md).
 
-## Results (run 2; run 1 matches within a few µs, raw logs below)
+## Corrections to the v0 device metrics
+The PR #7 engineering review and its follow-up found two measurement defects in the v0 device runs below (runs 1–3). The numbers are kept unchanged as **historical v0 measurements**:
+1. **`sim_us/tick` is frame-averaged, not per tick.** It is the frame's total sim time divided by the ticks run that frame. Its p99 is a p99 over frames, so a slow tick sharing a frame with a fast one is averaged down. v1 records individual tick durations (`tick_us`) in the bridge.
+2. **Horde frame statistics covered only the last ~5 s of each 20 s window.** `frame_ms` p50/p99/max and the over-16.7 ms counts were computed from the HUD's rolling 600-frame buffer, which holds 5 s at 120 Hz. The legacy bouncer sweep (5 s windows) was unaffected. v1 collects every frame of the window and also reports frames over 8.33 ms.
+
+The v1 device rerun is listed under [v1 results](#v1-results-pr-7-review-corrections). Mac headless results are not affected: `horde_bench` always timed individual ticks over the whole window.
+
+## v0 results (run 2; run 1 matches within a few µs, raw logs below)
 | Workload | Health bars | Live avg | Frame ms p50 / p99 / max | > 16.7 ms | Sim µs/tick avg / p99 | Buffer µs avg | Snapshot µs avg | Feedback µs avg / p99 | Events/frame max | Nav rebuilds (µs avg / max) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | horde300 | on | 300 | 8.33 / 8.33 / 8.33 | 0 | 366 / 946 | 41 | 18 | 755 / 1760 | 330 | 200 (245 / 353)¹ |
@@ -19,7 +26,7 @@
 
 ¹ From run 1. Rebuild counts and costs per window are identical between the bars-on and bars-off phases, because the workload is deterministic.
 
-## Findings
+## v0 findings (historical; see corrections above)
 - **120 Hz held in every workload, including 500 enemies with defeat bursts of up to 471 events in one frame.** No frame exceeded the 16.7 ms (60 Hz) budget across three runs. The worst single frame was 15.45 ms (run 1, dense); otherwise the maximum was ≤ 14.1 ms.
 - **Sim:** p99 0.95 ms at 300 and 1.22 ms at 500, within the M7 sim tick budget of 4 ms. p99 spikes coincide with flow-field rebuilds (~0.25 ms each on device, two movement classes) and same-tick mass defeats.
 - **Presentation:** `feedback.gd` (GDScript) is the largest per-frame CPU cost: ~0.75 ms average at 300 and ~1.0 ms at 500, p99 up to 2.3 ms. It is the first optimization target if production presentation adds load. Bridge buffer capture (~40 µs) and snapshot reads (~20–27 µs) are small.
@@ -94,3 +101,30 @@ BENCH bouncers=3000 frames=600 ticks=300 frame_ms p50=8.33 p99=8.33 max=8.33 | s
 BENCH bouncers=10000 frames=600 ticks=300 frame_ms p50=8.33 p99=8.33 max=8.33 | sim_us/tick avg=3700 p99=3757 | buffer_us/frame avg=242 p99=259
 BENCH done run_id=20261129T154807Z-44D2A784
 ```
+
+## v1 results (PR #7 review corrections)
+
+### Headless simulation (Mac, relative only), spec v1, after the corrections
+```
+horde_bench spec=v0 seed=42 warmup=600 ticks window=60s (sim only)
+horde300         live avg=299 min=190 | tick_us p50=100 p99=258 max=285 | nav rebuilds=444 (7.4/s) avg=76us max=342us | events/tick avg=2.3 max=330 | deaths=1926 | near60 max=33 enclosure max=8/8 | hash=09e3441dd8aa9ddd
+horde500         live avg=499 min=310 | tick_us p50=174 p99=392 max=1389 | nav rebuilds=640 (10.7/s) avg=79us max=411us | events/tick avg=3.6 max=570 | deaths=3119 | near60 max=52 enclosure max=8/8 | hash=a0d7ac2a958aa68c
+concentrated300  live avg=300 min=171 | tick_us p50=105 p99=179 max=258 | nav rebuilds=33 (0.6/s) avg=73us max=200us | events/tick avg=1.4 max=387 | deaths=1141 | near60 max=33 enclosure max=5/8 | hash=5c1ea99154fb0f85
+dense            live avg=69 min=0 | tick_us p50=40 p99=200 max=294 | nav rebuilds=565 (9.4/s) avg=72us max=145us | events/tick avg=0.8 max=129 | deaths=570 | near60 max=29 enclosure max=8/8 | hash=f45a1d7d988d2e42
+```
+
+Compared with the v0 headless run above (same machine, same workloads):
+
+| Workload | tick µs p50 v0 → v1 | p99 v0 → v1 | max v0 → v1 |
+| --- | --- | --- | --- |
+| horde300 | 87 → 100 | 295 → 258 | 1312 → 285 |
+| horde500 | 158 → 174 | 417 → 392 | 1748 → 1389 |
+| concentrated300 | 92 → 105 | 188 → 179 | 463 → 258 |
+| dense | 29 → 40 | 239 → 200 | 561 → 294 |
+
+- **p50 rose ~10–15 µs per tick.** The clear-path segment test (P1.2) now runs for in-range enemies too, and admission bookkeeping is slightly larger. p99 and max did not regress; the lower maxima are within Mac scheduling noise.
+- **Defeat counts are essentially unchanged.** State hashes changed, as expected from the behaviour corrections.
+- **Not material** against the 4 ms sim tick budget.
+
+### Device (reference iPad)
+**Pending.** The corrected build installed, but the launch was refused because the iPad was locked ("Unable to launch … because the device was not, or could not be, unlocked"). No v1 device numbers have been produced. Rerun: `scripts/bench-ios.sh <udid> 420 horde`, with the iPad unlocked.

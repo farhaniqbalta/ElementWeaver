@@ -9,7 +9,10 @@
   - `start_workload(name, seed)` (benchmark);
   - `start_bouncer_world(seed)` (historical 1366×1024 baseline).
 - **Commands.** New `SetObstacle{index, enabled}` (system).
-- **Bridge queries.** `world_size`, `map_colliders`, `map_spawn_points`, `encounter_names`, `pressure_names`, `encounter_status`, `debug_flow_field(class)`, `player_pressure(radius)`, `player_id`, `diagnostics`, `archetype_count`.
+- **Bridge queries.** `world_size`, `map_colliders`, `map_spawn_points`, `encounter_names`, `pressure_names`, `encounter_status` (adds `rejected`), `debug_flow_field(class)`, `player_pressure(radius)`, `player_id`, `diagnostics`, `archetype_count`.
+- **Diagnostics (PR #7 review).** None of these feed back into the simulation or the state hash.
+  - `tick_stats()`: individual `World::step` durations since `reset_tick_stats()` or world start, bounded at 4,096 samples. Returns `{samples, p50_us, p99_us, max_us, over_4ms, dropped_ticks}`, where `dropped_ticks` counts ticks dropped by the clock's catch-up cap since the world started.
+  - `run_stats()`: tick-sampled maxima for playtest telemetry: `{max_near60, max_enclosure, max_committed}`. Not sampled during benchmark workloads.
 - **`action_hitbox`** adds `lunge_dist` and `lunge_from`.
 - **MultiMesh transform buffer** (bridge-only, not part of the core contract): stride 12 (2D transform plus per-archetype colour from `set_archetype_colors`).
 

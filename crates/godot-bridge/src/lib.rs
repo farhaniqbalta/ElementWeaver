@@ -213,7 +213,8 @@ impl Sim {
         out
     }
 
-    /// {running, encounter, pressure, live, pending, spawned, dropped, waves_done, cleared}.
+    /// {running, encounter, pressure, live, pending, spawned, dropped, rejected, waves_done,
+    /// cleared}.
     #[func]
     fn encounter_status(&self) -> VarDictionary {
         let mut d = VarDictionary::new();
@@ -251,6 +252,7 @@ impl Sim {
             d.set("pending", st.pending as i64);
             d.set("spawned", st.spawned as i64);
             d.set("dropped", st.dropped as i64);
+            d.set("rejected", st.rejected as i64);
             d.set("waves_done", st.waves_done);
             d.set("cleared", st.cleared);
         }

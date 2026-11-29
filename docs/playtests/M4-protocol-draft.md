@@ -16,10 +16,10 @@
   - fixture, pressure, seed, outcome, duration;
   - kills and damage taken;
   - player actions, hits and hits-per-action max;
-  - actions that hit 3 or more enemies;
+  - `multi_hit_actions` (actions that hit 3 or more enemies) and `multi_kill_actions` (actions credited with 3 or more defeats);
   - rusher lunges started and rusher hits on the player;
   - dodges;
-  - max enemies within 60 units, max blocked directions of 8, max committed enemy attacks.
+  - max enemies within 60 units, max blocked directions of 8, max committed enemy attacks. These are sampled from the core after **every simulation tick** (bridge `run_stats`), not per frame.
 
   Pull it with `xcrun devicectl device copy from ... --source Documents/playtest_runs.txt`.
 
@@ -48,8 +48,8 @@
 | # | Criterion | Observe | Telemetry support |
 | --- | --- | --- | --- |
 | 1 | Ordinary attacks feel satisfying | Reactions to single strikes and combos; requests to change them | hits/action |
-| 2 | Destroying multiple enemies is a satisfying sequence | Reactions to multi-kills and cluster clears | max hits/action, multi-kill actions |
-| 3 | Rusher tells give readable reasons to dodge or reposition | Visible response to the lunge lane; near misses; hits "out of nowhere" | rusher lunges vs hits, dodges |
+| 2 | Destroying multiple enemies is a satisfying sequence | Reactions to multi-kills and cluster clears | max hits/action, multi_hit_actions, multi_kill_actions |
+| 3 | Rusher tells give readable reasons to dodge or reposition | Visible response to the lunge lane; near misses; hits "out of nowhere". Rushers no longer lunge at targets behind walls (PR #7 fix) | rusher lunges vs hits, dodges |
 | 4 | Approach patterns create positional choices | Movement toward walls and lanes, grouping, flanking; "attacked from off-screen" moments (offscreen entries are not instrumented) | max near / enclosure |
 | 5 | Dense crowd gives a visibly larger payoff | Dense versus Small swarm clears | max hits/action per fixture |
 | 6 | Forgiving default is enjoyable and low stress | Self-report; defeats on default | outcome, damage taken |

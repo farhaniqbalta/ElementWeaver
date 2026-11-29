@@ -1,4 +1,4 @@
-//! Headless horde benchmark (workload spec v0, docs/bench/horde-workload.md).
+//! Headless horde benchmark (workload spec v1, docs/bench/horde-workload.md).
 //! Simulation only: no rendering, bridge or presentation. Mac numbers are relative
 //! indicators, never device results (ADR 0003).
 //!

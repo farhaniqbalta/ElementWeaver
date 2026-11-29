@@ -3,19 +3,37 @@
 
 use game_core::World;
 
-/// Godot MultiMesh TRANSFORM_2D layout: [xx, yx, 0, ox, xy, yy, 0, oy].
-pub const STRIDE: usize = 8;
+/// Godot MultiMesh TRANSFORM_2D + colors layout: [xx, yx, 0, ox, xy, yy, 0, oy, r, g, b, a].
+pub const STRIDE: usize = 12;
 
 /// Interpolated transforms in stable slot order (matches contract buffers), rotated by
-/// facing and scaled so a 1x1 quad spans the entity diameter. `out.len()` must be live * STRIDE.
-pub fn write_transforms(world: &World, alpha: f32, out: &mut [f32]) {
+/// facing and scaled so a 1x1 quad spans the entity diameter, plus a per-archetype colour
+/// from the presentation's table (white when missing). `out.len()` must be live * STRIDE.
+pub fn write_transforms(world: &World, alpha: f32, colors: &[[f32; 4]], out: &mut [f32]) {
     assert_eq!(out.len(), world.entities().len() * STRIDE);
     let (chunks, _) = out.as_chunks_mut::<STRIDE>();
     for (chunk, (_, e)) in chunks.iter_mut().zip(world.entities().iter()) {
         let p = e.render_pos(alpha);
         let s = e.radius() * 2.0;
         let (sin, cos) = e.facing.sin_cos();
-        *chunk = [cos * s, -sin * s, 0.0, p.x, sin * s, cos * s, 0.0, p.y];
+        let [r, g, b, a] = colors
+            .get(e.archetype.0 as usize)
+            .copied()
+            .unwrap_or([1.0; 4]);
+        *chunk = [
+            cos * s,
+            -sin * s,
+            0.0,
+            p.x,
+            sin * s,
+            cos * s,
+            0.0,
+            p.y,
+            r,
+            g,
+            b,
+            a,
+        ];
     }
 }
 
@@ -37,9 +55,12 @@ mod tests {
         let (_, e) = w.entities().iter().nth(2).unwrap();
         let o = 2 * STRIDE;
 
-        write_transforms(&w, 0.0, &mut t);
+        write_transforms(&w, 0.0, &[], &mut t);
         assert_eq!((t[o + 3], t[o + 7]), (e.prev_pos.x, e.prev_pos.y));
-        write_transforms(&w, 1.0, &mut t);
+        assert_eq!(&t[o + 8..o + 12], &[1.0; 4], "default colour");
+        let colors = [[0.5, 0.25, 0.125, 1.0]; 8];
+        write_transforms(&w, 1.0, &colors, &mut t);
+        assert_eq!(t[o + 9], 0.25);
         assert_eq!((t[o + 3], t[o + 7]), (e.pos.x, e.pos.y));
         // Basis columns are the facing direction scaled to the diameter.
         let s = e.radius() * 2.0;

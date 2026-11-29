@@ -8,4 +8,4 @@ Element Weaver is a single-player, offline, top-down elemental action game for i
 - [Decision register](docs/design-decisions.md) tracks approvals, prototypes and open decisions.
 - [Worklog](docs/WORKLOG.md) records completed work. [Research](docs/research/README.md) preserves the supporting evidence.
 
-M0–M3b are complete. M4 is the next milestone and awaits explicit implementation authorization.
+M0–M3b are complete. M4 is implemented on the `m4-horde-slice` branch (PR #7), and its engineering is approved. Gameplay acceptance is pending the device pilot and playtest ([work/0013](docs/work/0013-m4-horde-slice.md)).

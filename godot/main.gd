@@ -1,61 +1,125 @@
 extends Node2D
-## Debug sandbox: Rust sim owns time and state; this script only feeds input,
-## draws the interpolated transform buffer (one MultiMesh upload per frame) and shows stats.
+## M4 horde slice (debug presentation). The Rust sim owns time and state; this script feeds
+## input, follows the player with a camera over the map world, draws the interpolated
+## transform buffer (one MultiMesh upload per frame), and offers fixture selection, quick
+## repeat and an unpressured end panel. Placeholder visuals only.
 
 const SAMPLE_FRAMES := 600
 const JOY_RADIUS := 120.0
-# Contract v4 strides (docs/contracts/snapshot-v4.md).
+# Contract v5 strides (docs/contracts/snapshot-v5.md); MultiMesh 2D transform + colour.
 const INT_STRIDE := 12
 const FLOAT_STRIDE := 11
 const EVENT_STRIDE := 8
+const MM_STRIDE := 12
+const PHASE_WINDUP := 1
 const PHASE_ACTIVE := 2
-# Desktop keys per slot name (touch uses the action pad).
+const EV_SPAWNED := 0
+const EV_DESPAWNED := 1
+const EV_DAMAGED := 2
+const EV_DIED := 3
+const EV_ACTION_STARTED := 4
+const MAP := "graybox"
 const SLOT_KEYS := {"strike": KEY_J, "control": KEY_K, "manipulate": KEY_L, "dodge": KEY_SPACE, "ultimate": KEY_U}
+# Placeholder visual table (presentation data, not gameplay): archetype name -> colour.
+const ARCHETYPE_COLORS := {
+	"player": Color(0.3, 0.8, 1.0), "bench_player": Color(0.3, 0.8, 1.0),
+	"swarm": Color(1.0, 0.58, 0.2), "rusher": Color(0.95, 0.15, 0.4),
+	"dummy": Color(0.6, 0.6, 0.6), "bouncer": Color(1.0, 0.45, 0.2)}
+
+
+## Joystick drawn in screen space (the world camera moves).
+class Joy extends Node2D:
+	var active := false
+	var origin := Vector2.ZERO
+	var vec := Vector2.ZERO
+
+	func _draw() -> void:
+		if active:
+			draw_arc(origin, 120.0, 0, TAU, 48, Color(1, 1, 1, 0.3), 3.0)
+			draw_circle(origin + vec * 120.0, 30.0, Color(1, 1, 1, 0.4))
+
 
 var sim # Sim (Rust); untyped so a missing extension gives a clear error, not a parse failure.
 var mm := MultiMesh.new()
-var bouncer_count := 300
 var event_count := 0
 
 var frame_ms: PackedFloat32Array = []
 var sim_usec := 0.0
 var bridge_usec := 0.0
+var snapshot_usec := 0.0
 var p50 := 0.0
 var p99 := 0.0
 
 var joy_touch := -1
 var joy_origin := Vector2.ZERO
 var joy_vec := Vector2.ZERO
+var joy := Joy.new()
 
 var label := Label.new()
 var pad := preload("res://action_pad.gd").new()
 var feedback := preload("res://feedback.gd").new()
 var camera := Camera2D.new()
 var key_slots := {} # keycode -> slot index
+var colliders: Array = []
+var spawn_points := {}
 
-# Touch diagnostics for the iPad check: active touch count and peak.
-var touches := {} # index -> true
+# Session state: fixture/pressure choice, run outcome and the unpressured end panel.
+var fixtures := PackedStringArray()
+var pressures := PackedStringArray()
+var fixture := ""
+var pressure := "default"
+var seed := 42
+var mode := "encounter" # encounter | sandbox | bouncers | bench
+var run_start_tick := 0
+var run_over := false
+var end_panel := PanelContainer.new()
+var end_label := Label.new()
+var pressure_button: Button
+var show_nav := false
+var show_spawns := false
+var bouncer_count := 0
+
+# Per-run playtest telemetry (appended to user://playtest_runs.txt at run end).
+var tele := {}
+var player_key := Vector2i(-1, -1)
+var rusher_arch := -1
+var lunge_action := -1
+var dodge_action := -1
+var player_action_hits := -1 # hits by the player's current action; -1 = none running
+var player_action_kills := 0 # defeats credited to the player during that action
+var rusher_keys := {} # Vector2i -> true for live rushers, from spawn/despawn events
+
+# Touch diagnostics and input-to-active latency (ADR 0004 revisit trigger).
+var touches := {}
 var touch_peak := 0
-
-# Input-to-active-frame latency (ADR 0004 revisit trigger): press time -> first rendered
-# frame whose player record shows the new action in its active phase.
 var lat_pending_usec := -1
 var lat_samples := PackedFloat32Array()
 
-# Opt-in benchmark sweep (Bench button). Results -> stdout and user://bench.txt
-# (iOS does not route Godot stdout to the devicectl console).
+# Benchmarks. Legacy bouncer sweep (M1-M3b baseline) or horde workloads (spec v0).
 const BENCH_COUNTS := [300, 1000, 3000, 10000]
 const BENCH_WARMUP := 1.0
 const BENCH_SECONDS := 5.0
+const HORDE_WORKLOADS := ["horde300", "horde500", "concentrated300", "dense", "dense_designed"]
+const HORDE_WARMUP := 3.0
+const HORDE_SECONDS := 20.0
+var bench_mode := "legacy"
+var bench_phases: Array = [] # legacy: counts; horde: [workload, health_bars]
 var bench_i := -1
 var bench_t := 0.0
-var bench_sim_per_tick := PackedFloat32Array() # only frames that ran >= 1 tick
+var bench_sim_per_tick := PackedFloat32Array()
 var bench_buf := PackedFloat32Array()
+var bench_snap := PackedFloat32Array()
+var bench_fb := PackedFloat32Array()
+var bench_events := PackedFloat32Array()
+var bench_live := PackedFloat32Array()
+var bench_frame_ms := PackedFloat32Array() # whole window (frame_ms is a rolling 600-frame HUD buffer)
+var bench_dropped0 := 0
 var bench_frames := 0
 var bench_ticks := 0
+var bench_nav0 := {}
 var last_ticks := 0
 var bench_lines := PackedStringArray()
-var bench_run_id := "manual" # set via --bench-id=<id> so scripts can reject stale result files
+var bench_run_id := "manual"
 
 
 func _ready() -> void:
@@ -64,18 +128,37 @@ func _ready() -> void:
 		set_process(false)
 		return
 	sim = ClassDB.instantiate("Sim")
-	sim.setup(get_viewport_rect().size, 42)
+	RenderingServer.set_default_clear_color(Color(0.09, 0.1, 0.12))
+	var colors := PackedColorArray()
+	for i in sim.archetype_count():
+		colors.append(ARCHETYPE_COLORS.get(sim.archetype_name(i), Color.WHITE))
+		if sim.archetype_name(i) == "rusher":
+			rusher_arch = i
+	sim.set_archetype_colors(colors)
+	for a in 64:
+		var n: String = sim.action_name(a)
+		if n == "":
+			break
+		if n == "rusher_lunge":
+			lunge_action = a
+		elif n == "dodge":
+			dodge_action = a
 
 	var quad := QuadMesh.new()
 	quad.size = Vector2(1, 1) # core transforms scale the unit quad to entity diameter
 	mm.mesh = quad
 	mm.transform_format = MultiMesh.TRANSFORM_2D
+	mm.use_colors = true # per-archetype colour (set before instance_count)
 	var mmi := MultiMeshInstance2D.new()
 	mmi.multimesh = mm
-	mmi.modulate = Color(1.0, 0.45, 0.2)
-	mmi.show_behind_parent = true # player ring (drawn in _draw) stays on top
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://disc.gdshader") # disc + facing notch, still one draw call
+	mmi.material = mat
+	mmi.show_behind_parent = true # world overlays drawn in _draw stay on top
 	add_child(mmi)
 
+	fixtures = sim.encounter_names()
+	pressures = sim.pressure_names()
 	_build_ui()
 	var names := PackedStringArray()
 	for i in sim.slot_count():
@@ -88,58 +171,151 @@ func _ready() -> void:
 	pad.slot_released.connect(_on_slot_released)
 	pad.element_selected.connect(func(i: int) -> void: sim.submit_select_element(i))
 	$UI.add_child(pad)
-	camera.position = get_viewport_rect().size / 2.0
+	$UI.add_child(joy)
 	add_child(camera)
 	add_child(feedback)
 	feedback.setup(sim, camera, pad)
-	# Switching prototype: dev builds start with two stub elements to switch between.
-	if sim.has_debug_commands():
-		sim.call("debug_grant_element", "fire")
-		sim.call("debug_grant_element", "water")
-	_set_count(bouncer_count)
-	for arg in OS.get_cmdline_user_args():
+
+	var args := OS.get_cmdline_user_args()
+	var first := fixtures[0] if not fixtures.is_empty() else ""
+	for arg in args:
+		if arg.begins_with("--fixture="): # playtest/dev convenience: start on a fixture
+			first = arg.trim_prefix("--fixture=")
 		if arg.begins_with("--bench-id="):
 			bench_run_id = arg.trim_prefix("--bench-id=")
-	if "--bench" in OS.get_cmdline_user_args():
+		elif arg.begins_with("--bench-mode="):
+			bench_mode = arg.trim_prefix("--bench-mode=")
+	if "--bench" in args:
 		_start_bench()
+	else:
+		_start_fixture(first)
 
 
 func _build_ui() -> void:
 	var ui := CanvasLayer.new()
 	ui.name = "UI"
 	add_child(ui)
-	label.position = Vector2(16, 16)
-	label.add_theme_font_size_override("font_size", 22)
+	label.position = Vector2(16, 96)
+	label.add_theme_font_size_override("font_size", 18)
 	ui.add_child(label)
 	var box := HBoxContainer.new()
-	box.anchor_left = 1.0
-	box.anchor_right = 1.0
-	box.offset_left = -760
-	box.offset_top = 16
+	box.position = Vector2(16, 12)
 	ui.add_child(box)
-	for spec in [["-100", -100], ["+100", 100], ["+500", 500]]:
-		var b := Button.new()
-		b.text = spec[0]
-		b.custom_minimum_size = Vector2(110, 70)
-		b.pressed.connect(_set_count.bind(spec[1], true))
-		box.add_child(b)
+	for f in fixtures:
+		_button(box, f.capitalize(), _start_fixture.bind(f))
+	pressure_button = _button(box, "Pressure: default", _cycle_pressure)
+	_button(box, "Restart", _restart)
+	_button(box, "Sandbox", _stop)
+	_button(box, "Nav", func() -> void: show_nav = not show_nav)
+	_button(box, "Spawns", func() -> void: show_spawns = not show_spawns)
+	_button(box, "Bench", _start_bench)
 	for spec in [["Dummy", _spawn_dummy], ["Pulse", _pulse]]:
-		var d := Button.new()
-		d.text = spec[0]
-		d.custom_minimum_size = Vector2(120, 70)
-		d.disabled = not sim.has_debug_commands() # compiled in only with build-bridge.sh --dev
-		d.pressed.connect(spec[1])
-		box.add_child(d)
-	var bench := Button.new()
-	bench.text = "Bench"
-	bench.custom_minimum_size = Vector2(130, 70)
-	bench.pressed.connect(_start_bench)
-	box.add_child(bench)
+		var b := _button(box, spec[0], spec[1])
+		b.disabled = not sim.has_debug_commands() # compiled in only with build-bridge.sh --dev
+
+	# End panel: outcome plus three equal, unhurried choices (no timer, no score).
+	end_panel.visible = false
+	end_panel.anchor_left = 0.5
+	end_panel.anchor_top = 0.5
+	end_panel.offset_left = -230
+	end_panel.offset_top = -90
+	var v := VBoxContainer.new()
+	end_label.add_theme_font_size_override("font_size", 26)
+	end_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(end_label)
+	var row := HBoxContainer.new()
+	_button(row, "Repeat", _restart)
+	_button(row, "Change setup", func() -> void: end_panel.visible = false)
+	_button(row, "Stop", _stop)
+	v.add_child(row)
+	end_panel.add_child(v)
+	ui.add_child(end_panel)
 
 
-func _set_count(n: int, relative := false) -> void:
-	bouncer_count = maxi(0, bouncer_count + n if relative else n)
-	sim.set_bouncer_count(bouncer_count)
+func _button(parent: Control, text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(96, 64)
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	return b
+
+
+# --- session control ---
+
+func _start_fixture(name: String) -> void:
+	fixture = name
+	mode = "encounter"
+	if name == "" or not sim.start_encounter(name, pressure, seed):
+		_stop()
+		return
+	_after_world_change()
+
+
+func _restart() -> void:
+	if mode == "encounter":
+		_start_fixture(fixture)
+	else:
+		_stop()
+
+
+func _stop() -> void:
+	mode = "sandbox"
+	sim.start_sandbox(MAP, seed)
+	_after_world_change()
+
+
+func _cycle_pressure() -> void:
+	var i := pressures.find(pressure)
+	pressure = pressures[(i + 1) % pressures.size()]
+	pressure_button.text = "Pressure: " + pressure
+	if mode == "encounter":
+		_start_fixture(fixture)
+
+
+func _after_world_change() -> void:
+	colliders = sim.map_colliders()
+	spawn_points = sim.map_spawn_points()
+	var size: Vector2 = sim.world_size()
+	camera.limit_left = 0
+	camera.limit_top = 0
+	camera.limit_right = int(size.x)
+	camera.limit_bottom = int(size.y)
+	player_key = sim.player_id()
+	run_start_tick = sim.tick()
+	run_over = false
+	end_panel.visible = false
+	feedback.reset()
+	player_action_hits = -1
+	player_action_kills = 0
+	rusher_keys.clear()
+	tele = {"kills": 0, "damage_taken": 0, "player_actions": 0, "hits": 0, "max_hits": 0,
+		"multi_hit_actions": 0, "multi_kill_actions": 0, "rusher_lunges": 0, "rusher_hits": 0, "dodges": 0}
+	_clear_local_input()
+	# Dev builds start with two stub elements to switch between (M3b prototype).
+	if sim.has_debug_commands():
+		sim.call("debug_grant_element", "fire")
+		sim.call("debug_grant_element", "water")
+
+
+func _end_run(outcome: String) -> void:
+	run_over = true
+	var secs: float = (sim.tick() - run_start_tick) / 60.0
+	end_label.text = "%s in %.0f s" % [outcome, secs]
+	end_panel.visible = true
+	if player_action_hits >= 0:
+		_close_player_action()
+	var rs: Dictionary = sim.run_stats() # tick-sampled maxima (core state after every tick)
+	var line := "run fixture=%s pressure=%s seed=%d outcome=%s secs=%.1f kills=%d damage_taken=%d player_actions=%d hits=%d max_hits=%d multi_hit_actions=%d multi_kill_actions=%d rusher_lunges=%d rusher_hits=%d dodges=%d max_near60=%d max_enclosure=%d/8 max_committed=%d" % [
+		fixture, pressure, seed, outcome, secs, tele.kills, tele.damage_taken, tele.player_actions, tele.hits,
+		tele.max_hits, tele.multi_hit_actions, tele.multi_kill_actions, tele.rusher_lunges, tele.rusher_hits, tele.dodges,
+		rs.max_near60, rs.max_enclosure, rs.max_committed]
+	print(line)
+	var path := "user://playtest_runs.txt"
+	var f := FileAccess.open(path, FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE)
+	if f:
+		f.seek_end()
+		f.store_line(Time.get_datetime_string_from_system() + " " + line)
 
 
 func _spawn_dummy() -> void:
@@ -182,12 +358,15 @@ func _notification(what: int) -> void:
 		sim.set_paused(false)
 
 
+# --- frame ---
+
 func _process(delta: float) -> void:
 	_record_frame(delta)
 	var input := joy_vec
 	if input == Vector2.ZERO:
 		input = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
-	sim.submit_move(input)
+	if mode != "bench":
+		sim.submit_move(input)
 	last_ticks = sim.advance(delta)
 	sim_usec = sim.last_step_usec()
 	var events: PackedInt32Array = sim.drain_events()
@@ -200,19 +379,98 @@ func _process(delta: float) -> void:
 
 	var t0 := Time.get_ticks_usec()
 	var buf: PackedFloat32Array = sim.transform_buffer()
-	if mm.instance_count != buf.size() / 8:
-		mm.instance_count = buf.size() / 8 # reallocates; only on population change
+	if mm.instance_count != buf.size() / MM_STRIDE:
+		mm.instance_count = buf.size() / MM_STRIDE # reallocates; only on population change
 	mm.buffer = buf
 	bridge_usec = Time.get_ticks_usec() - t0
 
+	t0 = Time.get_ticks_usec()
 	var ints: PackedInt32Array = sim.entity_ints()
+	var floats: PackedFloat32Array = sim.entity_floats()
+	snapshot_usec = Time.get_ticks_usec() - t0
 	_sample_latency(ints)
-	feedback.update_frame(delta, events, ints, sim.entity_floats())
-	_bench_tick(delta)
+	feedback.update_frame(delta, events, ints, floats, player_key)
+	if mode == "encounter":
+		_track_run(events, ints)
+	if sim.player_alive():
+		camera.position = sim.player_position()
+	_bench_tick(delta, events.size() / EVENT_STRIDE)
 	queue_redraw()
-	label.text = "bouncers %d | FPS %d | tick %d | events %d\nframe p50 %.2f ms  p99 %.2f ms\nsim %.0f us  buffer %.0f us\ntouches %d (peak %d) | press->active %s" % [
-		bouncer_count, Engine.get_frames_per_second(), sim.tick(), event_count,
-		p50, p99, sim_usec, bridge_usec, touches.size(), touch_peak, _latency_text()]
+	joy.active = joy_touch != -1
+	joy.origin = joy_origin
+	joy.vec = joy_vec
+	joy.queue_redraw()
+	_update_label()
+
+
+func _update_label() -> void:
+	var st: Dictionary = sim.encounter_status()
+	var enc := "sandbox"
+	if st.get("running", false):
+		enc = "%s / %s | live %d pending %d dropped %d" % [st.encounter, st.pressure, st.live, st.pending, st.dropped]
+	elif mode == "bouncers":
+		enc = "bouncers %d" % bouncer_count
+	var pr: Vector2i = sim.player_pressure(60.0)
+	var d: Dictionary = sim.diagnostics()
+	label.text = "%s\nFPS %d | frame p50 %.2f p99 %.2f ms | sim %.0f us | buffer %.0f us | snapshot %.0f us | feedback %.0f us\nnav rebuilds %d (last %.0f us, max %.0f us) | near %d enclosure %d/8 | events %d\ntouches %d (peak %d) | press->active %s" % [
+		enc, Engine.get_frames_per_second(), p50, p99, sim_usec, bridge_usec, snapshot_usec,
+		feedback.update_usec + feedback.draw_usec, d.nav_rebuilds, d.nav_rebuild_us_last, d.nav_rebuild_us_max,
+		pr.x, pr.y, event_count, touches.size(), touch_peak, _latency_text()]
+
+
+## Telemetry for the playtest record and the run outcome.
+func _track_run(events: PackedInt32Array, _ints: PackedInt32Array) -> void:
+	if run_over:
+		return
+	for i in range(0, events.size(), EVENT_STRIDE):
+		var t := events[i]
+		var a := Vector2i(events[i + 1], events[i + 2])
+		var b := Vector2i(events[i + 3], events[i + 4])
+		# Rusher identity comes from the event history, so a rusher that hits and is then
+		# defeated (and despawned) in the same frame is still attributed.
+		if t == EV_SPAWNED and events[i + 7] == rusher_arch:
+			rusher_keys[a] = true
+		elif t == EV_DESPAWNED:
+			rusher_keys.erase(a)
+		elif t == EV_DIED and b == player_key:
+			tele.kills += 1
+			if player_action_hits >= 0:
+				player_action_kills += 1
+		elif t == EV_DAMAGED:
+			if a == player_key:
+				tele.damage_taken += events[i + 7]
+				if rusher_keys.has(b):
+					tele.rusher_hits += 1
+			elif b == player_key and player_action_hits >= 0:
+				player_action_hits += 1
+		elif t == EV_ACTION_STARTED:
+			if a == player_key:
+				if player_action_hits >= 0:
+					_close_player_action()
+				player_action_hits = 0
+				player_action_kills = 0
+				tele.player_actions += 1
+				if events[i + 7] == dodge_action:
+					tele.dodges += 1
+			elif events[i + 7] == lunge_action:
+				tele.rusher_lunges += 1
+	if not sim.player_alive():
+		_end_run("Defeated")
+	else:
+		var st: Dictionary = sim.encounter_status()
+		if st.get("cleared", false):
+			_end_run("Cleared")
+
+
+func _close_player_action() -> void:
+	tele.hits += player_action_hits
+	tele.max_hits = maxi(tele.max_hits, player_action_hits)
+	if player_action_hits >= 3:
+		tele.multi_hit_actions += 1 # hit 3+ enemies (hits, not necessarily defeats)
+	if player_action_kills >= 3:
+		tele.multi_kill_actions += 1 # defeated 3+ enemies
+	player_action_hits = -1
+	player_action_kills = 0
 
 
 func _record_frame(delta: float) -> void:
@@ -226,14 +484,26 @@ func _record_frame(delta: float) -> void:
 		p99 = s[mini(s.size() - 1, int(s.size() * 0.99))]
 
 
+# --- benchmarks ---
+
 func _start_bench() -> void:
+	mode = "bench"
+	end_panel.visible = false
 	bench_lines.clear()
 	var v := Engine.get_version_info()
+	bench_phases.clear()
+	if bench_mode == "horde":
+		for w in HORDE_WORKLOADS:
+			for bars in ["damaged", "off", "all"]: # all = worst case, a bar per actor
+				bench_phases.append([w, bars])
+	else:
+		bench_phases = BENCH_COUNTS.duplicate()
 	# Header makes every result file self-describing (device, engine, build type, contract).
-	bench_lines.append("BENCH-HEADER run_id=%s model=%s os=%s godot=%s build=%s contract=v%d renderer=%s screen_hz=%.0f warmup=%.1fs window=%.1fs" % [
-		bench_run_id, OS.get_model_name(), OS.get_name(), v.string, "debug" if OS.is_debug_build() else "release",
+	bench_lines.append("BENCH-HEADER run_id=%s mode=%s model=%s os=%s godot=%s build=%s contract=v%d renderer=%s screen_hz=%.0f warmup=%.1fs window=%.1fs seed=%d overlay=hud" % [
+		bench_run_id, bench_mode, OS.get_model_name(), OS.get_name(), v.string, "debug" if OS.is_debug_build() else "release",
 		sim.CONTRACT_VERSION, ProjectSettings.get_setting("rendering/renderer/rendering_method"),
-		DisplayServer.screen_get_refresh_rate(), BENCH_WARMUP, BENCH_SECONDS])
+		DisplayServer.screen_get_refresh_rate(), HORDE_WARMUP if bench_mode == "horde" else BENCH_WARMUP,
+		HORDE_SECONDS if bench_mode == "horde" else BENCH_SECONDS, seed])
 	print(bench_lines[-1])
 	bench_i = -1
 	_next_bench_phase()
@@ -241,42 +511,90 @@ func _start_bench() -> void:
 
 func _next_bench_phase() -> void:
 	bench_i += 1
-	if bench_i >= BENCH_COUNTS.size():
+	if bench_i >= bench_phases.size():
 		bench_lines.append("BENCH done run_id=%s" % bench_run_id)
 		var f := FileAccess.open("user://bench.txt", FileAccess.WRITE)
 		f.store_string("\n".join(bench_lines) + "\n")
 		print("BENCH written to ", ProjectSettings.globalize_path("user://bench.txt"))
 		bench_i = -1
-		_set_count(300)
+		feedback.health_bars = true
+		feedback.health_bars_all = false
+		if DisplayServer.get_name() == "headless":
+			get_tree().quit()
+		_stop()
 		return
-	_set_count(BENCH_COUNTS[bench_i])
+	if bench_mode == "horde":
+		sim.start_workload(bench_phases[bench_i][0], seed)
+		feedback.health_bars = bench_phases[bench_i][1] != "off"
+		feedback.health_bars_all = bench_phases[bench_i][1] == "all"
+		_after_world_change()
+		mode = "bench"
+	else:
+		sim.start_bouncer_world(seed)
+		_after_world_change()
+		mode = "bench"
+		bouncer_count = bench_phases[bench_i]
+		sim.set_bouncer_count(bouncer_count)
 	bench_t = 0.0
 
 
-func _bench_tick(delta: float) -> void:
+func _bench_tick(delta: float, n_events: int) -> void:
 	if bench_i < 0:
 		return
 	bench_t += delta
-	if bench_t < BENCH_WARMUP:
+	var warmup := HORDE_WARMUP if bench_mode == "horde" else BENCH_WARMUP
+	var window := HORDE_SECONDS if bench_mode == "horde" else BENCH_SECONDS
+	if bench_t < warmup:
 		frame_ms.clear()
-		bench_sim_per_tick.clear()
-		bench_buf.clear()
+		for a in [bench_sim_per_tick, bench_buf, bench_snap, bench_fb, bench_events, bench_live, bench_frame_ms]:
+			a.clear()
 		bench_frames = 0
 		bench_ticks = 0
+		bench_nav0 = sim.diagnostics()
+		sim.reset_tick_stats()
+		bench_dropped0 = sim.tick_stats().dropped_ticks
 		return
 	bench_frames += 1
+	bench_frame_ms.append(delta * 1000.0)
 	bench_ticks += last_ticks
 	if last_ticks > 0:
 		bench_sim_per_tick.append(sim_usec / last_ticks)
 	bench_buf.append(bridge_usec)
-	if bench_t >= BENCH_WARMUP + BENCH_SECONDS:
-		bench_lines.append("BENCH bouncers=%d frames=%d ticks=%d frame_ms p50=%.2f p99=%.2f max=%.2f | sim_us/tick avg=%.0f p99=%.0f | buffer_us/frame avg=%.0f p99=%.0f" % [
+	bench_snap.append(snapshot_usec)
+	bench_fb.append(feedback.update_usec + feedback.draw_usec)
+	bench_events.append(n_events)
+	bench_live.append(sim.instance_count())
+	if bench_t < warmup + window:
+		return
+	var over8 := 0
+	var misses := 0
+	for ms in bench_frame_ms:
+		over8 += int(ms > 8.34) # 120 Hz frame budget (8.33 ms, small vsync tolerance)
+		misses += int(ms > 16.7)
+	var ts: Dictionary = sim.tick_stats() # individual World::step samples (bridge, Rust)
+	var dropped: int = ts.dropped_ticks - bench_dropped0
+	var tick_fields := "tick_us p50=%.0f p99=%.0f max=%.0f samples=%d over4ms=%d dropped_ticks=%d" % [
+		ts.p50_us, ts.p99_us, ts.max_us, ts.samples, ts.over_4ms, dropped]
+	if bench_mode == "horde":
+		var d: Dictionary = sim.diagnostics()
+		var rb: int = d.nav_rebuilds - bench_nav0.nav_rebuilds
+		var rb_us: float = (d.nav_rebuild_us_total - bench_nav0.nav_rebuild_us_total) / maxi(rb, 1)
+		bench_lines.append("BENCH workload=%s health_bars=%s frames=%d ticks=%d live_avg=%.0f | frame_ms p50=%.2f p99=%.2f max=%.2f over8.33=%d over16.7=%d | %s | sim_frame_us_per_tick avg=%.0f p99=%.0f | buffer_us avg=%.0f p99=%.0f | snapshot_us avg=%.0f p99=%.0f | feedback_us avg=%.0f p99=%.0f | events/frame avg=%.1f max=%.0f | nav rebuilds=%d avg_us=%.0f max_us=%.0f" % [
+			bench_phases[bench_i][0], bench_phases[bench_i][1], bench_frames, bench_ticks, _avg(bench_live),
+			_pct(bench_frame_ms, 0.5), _pct(bench_frame_ms, 0.99), _pct(bench_frame_ms, 1.0), over8, misses, tick_fields,
+			_avg(bench_sim_per_tick), _pct(bench_sim_per_tick, 0.99), _avg(bench_buf), _pct(bench_buf, 0.99),
+			_avg(bench_snap), _pct(bench_snap, 0.99), _avg(bench_fb), _pct(bench_fb, 0.99),
+			_avg(bench_events), _pct(bench_events, 1.0), rb, rb_us, d.nav_rebuild_us_max])
+	else:
+		# Historical field names kept for comparison with M1-M3b; sim_us/tick is the
+		# frame-averaged cost (frame sim time / ticks that frame), tick_us the true samples.
+		bench_lines.append("BENCH bouncers=%d frames=%d ticks=%d frame_ms p50=%.2f p99=%.2f max=%.2f over8.33=%d over16.7=%d | sim_us/tick avg=%.0f p99=%.0f | buffer_us/frame avg=%.0f p99=%.0f | %s" % [
 			bouncer_count, bench_frames, bench_ticks,
-			_pct(frame_ms, 0.5), _pct(frame_ms, 0.99), _pct(frame_ms, 1.0),
+			_pct(bench_frame_ms, 0.5), _pct(bench_frame_ms, 0.99), _pct(bench_frame_ms, 1.0), over8, misses,
 			_avg(bench_sim_per_tick), _pct(bench_sim_per_tick, 0.99),
-			_avg(bench_buf), _pct(bench_buf, 0.99)])
-		print(bench_lines[-1])
-		_next_bench_phase()
+			_avg(bench_buf), _pct(bench_buf, 0.99), tick_fields])
+	print(bench_lines[-1])
+	_next_bench_phase()
 
 
 func _avg(a: PackedFloat32Array) -> float:
@@ -300,13 +618,13 @@ func _latency_text() -> String:
 	return "%.0f ms avg, %.0f max (n=%d)" % [_avg(lat_samples), _pct(lat_samples, 1.0), lat_samples.size()]
 
 
-## Called after advance(): closes a pending latency sample when the player's record shows
-## an action in its active phase that started after the press.
+## Closes a pending latency sample when the player's record shows an action in its
+## active phase that started after the press.
 func _sample_latency(ints: PackedInt32Array) -> void:
 	if lat_pending_usec < 0:
 		return
 	for i in ints.size() / INT_STRIDE:
-		if sim.archetype_name(ints[i * INT_STRIDE + 2]) != "player":
+		if Vector2i(ints[i * INT_STRIDE], ints[i * INT_STRIDE + 1]) != player_key:
 			continue
 		if ints[i * INT_STRIDE + 7] == PHASE_ACTIVE:
 			lat_samples.append((Time.get_ticks_usec() - lat_pending_usec) / 1000.0)
@@ -319,9 +637,11 @@ func _sample_latency(ints: PackedInt32Array) -> void:
 		return
 
 
+# --- input ---
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
-	if k == null or k.echo or not key_slots.has(k.keycode):
+	if k == null or k.echo or not key_slots.has(k.keycode) or mode == "bench":
 		return
 	if k.pressed:
 		_on_slot_pressed(key_slots[k.keycode])
@@ -336,11 +656,11 @@ func _input(event: InputEvent) -> void:
 			touch_peak = maxi(touch_peak, touches.size())
 		else:
 			touches.erase(event.index)
-	if pad.handle_input(event):
+	if mode == "bench" or pad.handle_input(event):
 		return # the pad owns this finger
 	# Virtual joystick: first touch on the left half of the screen.
 	if event is InputEventScreenTouch:
-		if event.pressed and joy_touch == -1 and event.position.x < get_viewport_rect().size.x * 0.5:
+		if event.pressed and joy_touch == -1 and event.position.x < get_viewport_rect().size.x * 0.5 and event.position.y > 90:
 			joy_touch = event.index
 			joy_origin = event.position
 			joy_vec = Vector2.ZERO
@@ -351,9 +671,41 @@ func _input(event: InputEvent) -> void:
 		joy_vec = ((event.position - joy_origin) / JOY_RADIUS).limit_length(1.0)
 
 
+# --- world-space drawing: arena, obstacles, player ring, debug views ---
+
 func _draw() -> void:
+	# Background is the clear colour (set in _ready): a filled rect here would cover the
+	# MultiMesh, which draws behind this node.
+	draw_rect(Rect2(Vector2.ZERO, sim.world_size()), Color(0.4, 0.45, 0.5), false, 4.0)
+	if show_nav:
+		_draw_nav()
+	for c in colliders:
+		var col := Color(0.32, 0.35, 0.4) if c.enabled else Color(0.32, 0.35, 0.4, 0.25)
+		if c.shape == "aabb":
+			draw_rect(Rect2(c.min, c.max - c.min), col)
+		else:
+			draw_circle(c.center, c.radius, col)
+	if show_spawns:
+		var font := ThemeDB.fallback_font
+		for n in spawn_points:
+			draw_arc(spawn_points[n], 26.0, 0, TAU, 24, Color(0.5, 1.0, 0.5, 0.8), 3.0)
+			draw_string(font, spawn_points[n] + Vector2(-24, -32), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.5, 1.0, 0.5))
 	if sim.player_alive():
 		draw_arc(sim.player_position(), 18.0, 0, TAU, 32, Color(0.3, 0.8, 1.0), 3.0)
-	if joy_touch != -1:
-		draw_arc(joy_origin, JOY_RADIUS, 0, TAU, 48, Color(1, 1, 1, 0.3), 3.0)
-		draw_circle(joy_origin + joy_vec * JOY_RADIUS, 30.0, Color(1, 1, 1, 0.4))
+
+
+## Flow-field debug view (small class): arrows per walkable cell, dark unwalkable cells.
+func _draw_nav() -> void:
+	var f: PackedInt32Array = sim.debug_flow_field(0)
+	if f.is_empty():
+		return
+	var cols := f[0]
+	var cell := float(f[2])
+	var dirs := [Vector2(0, -1), Vector2(0, 1), Vector2(-1, 0), Vector2(1, 0), Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]
+	for c in f.size() - 3:
+		var d := f[c + 3]
+		var center := Vector2((c % cols + 0.5) * cell, (c / cols + 0.5) * cell)
+		if d < 0:
+			draw_rect(Rect2(center - Vector2(cell, cell) / 2.0, Vector2(cell, cell)), Color(0.6, 0.1, 0.1, 0.25))
+		elif d < 8:
+			draw_line(center, center + dirs[d].normalized() * cell * 0.4, Color(0.4, 0.9, 1.0, 0.35), 1.5)

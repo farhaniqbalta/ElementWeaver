@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "rules": {
     "friendly_fire": false,
     "input_buffer_ticks": 8,
@@ -53,7 +53,15 @@
     { "id": "ultimate", "windup": 12, "active": 4, "recovery": 20,
       "hitbox": { "shape": "circle", "offset": 0, "radius": 220, "damage": 80 },
       "movement": { "speed_mul": 0.0 }, "meter_cost": 100,
-      "on_hit": { "hitstop": 8, "knockback": 420 } }
+      "on_hit": { "hitstop": 8, "knockback": 420 } },
+    { "id": "swarm_bite", "windup": 18, "active": 3, "recovery": 30,
+      "hitbox": { "shape": "arc", "range": 24, "angle_deg": 100, "damage": 4 },
+      "movement": { "speed_mul": 0.25 },
+      "on_hit": { "hitstop": 2, "knockback": 60 } },
+    { "id": "rusher_lunge", "windup": 42, "active": 10, "recovery": 54,
+      "hitbox": { "shape": "circle", "offset": 6, "radius": 20, "damage": 14 },
+      "movement": { "speed_mul": 0.0, "lunge_speed": 560, "lunge_from": 42, "lunge_ticks": 10 },
+      "on_hit": { "hitstop": 4, "knockback": 260 } }
   ],
   "archetypes": [
     { "id": "player", "team": "player", "motion": "steered", "loadout_capacity": 2,
@@ -63,6 +71,100 @@
     { "id": "bouncer", "team": "enemy", "motion": "ballistic",
       "stats": { "max_health": 10, "max_speed": 200, "accel": 0, "radius": 4 } },
     { "id": "dummy", "team": "enemy", "motion": "static",
-      "stats": { "max_health": 200, "max_speed": 0, "accel": 0, "radius": 18 } }
+      "stats": { "max_health": 200, "max_speed": 0, "accel": 0, "radius": 18 } },
+    { "id": "bench_player", "team": "player", "motion": "steered", "loadout_capacity": 2,
+      "stats": { "max_health": 1000000, "max_speed": 300, "accel": 3000, "radius": 14 },
+      "slots": { "strike": "strike_1", "control": "control_placeholder",
+                 "manipulate": "manipulate_placeholder", "dodge": "dodge", "ultimate": "ultimate" } },
+    { "id": "swarm", "team": "enemy", "motion": "steered",
+      "stats": { "max_health": 4, "max_speed": 120, "accel": 1000, "radius": 10 },
+      "slots": { "strike": "swarm_bite" },
+      "ai": { "nav_class": "small", "role": "swarm", "attack_slot": "strike", "attack_range": 12 } },
+    { "id": "rusher", "team": "enemy", "motion": "steered",
+      "stats": { "max_health": 36, "max_speed": 95, "accel": 700, "radius": 16 },
+      "slots": { "strike": "rusher_lunge" },
+      "ai": { "nav_class": "large", "role": "rusher", "attack_slot": "strike", "attack_range": 110 } }
+  ],
+  "nav_classes": [ { "id": "small", "clearance": 10 }, { "id": "large", "clearance": 16 } ],
+  "pressure": [
+    { "id": "default", "max_attackers": 2, "role_caps": { "rusher": 1 }, "attack_gap_ticks": 30, "retarget_ticks": 30 },
+    { "id": "harder", "max_attackers": 4, "role_caps": { "rusher": 2 }, "attack_gap_ticks": 12, "retarget_ticks": 30 }
+  ],
+  "maps": [
+    { "id": "graybox", "width": 2400, "height": 1600, "nav_cell": 32, "player_start": [1200, 1000],
+      "colliders": [
+        { "shape": "aabb", "min": [300, 500], "max": [900, 560] },
+        { "shape": "aabb", "min": [300, 1040], "max": [900, 1100] },
+        { "shape": "aabb", "min": [1900, 700], "max": [1980, 900] },
+        { "shape": "circle", "center": [1500, 600], "radius": 60 },
+        { "shape": "circle", "center": [1700, 1150], "radius": 50 },
+        { "shape": "circle", "center": [1200, 420], "radius": 40 }
+      ],
+      "spawn_points": [
+        { "id": "north", "pos": [1200, 60] }, { "id": "south", "pos": [1200, 1540] },
+        { "id": "east", "pos": [2340, 800] }, { "id": "ne", "pos": [2200, 150] },
+        { "id": "sw", "pos": [150, 1450] }, { "id": "west_n", "pos": [60, 300] },
+        { "id": "west_c", "pos": [60, 800] }, { "id": "west_s", "pos": [60, 1320] },
+        { "id": "center", "pos": [1200, 1000] }
+      ],
+      "sources": [ { "id": "pool_east", "kind": "water", "pos": [2050, 1350] } ] }
+  ],
+  "encounters": [
+    { "id": "small_swarm", "map": "graybox", "live_cap": 80, "max_spawns_per_tick": 12,
+      "groups": [
+        { "archetype": "swarm", "count": 30, "pattern": "front", "points": ["north"], "width": 600, "jitter": 25, "at": 60 },
+        { "archetype": "swarm", "count": 26, "pattern": "front", "points": ["east"], "width": 500, "jitter": 25, "at": 780 },
+        { "archetype": "swarm", "count": 30, "pattern": "front", "points": ["south"], "width": 600, "jitter": 25, "at": 1560 },
+        { "archetype": "swarm", "count": 24, "pattern": "lanes", "points": ["west_n", "west_s"], "stagger": 60, "jitter": 30, "at": 2400 }
+      ] },
+    { "id": "swarm_rusher", "map": "graybox", "live_cap": 100, "max_spawns_per_tick": 12,
+      "groups": [
+        { "archetype": "swarm", "count": 36, "pattern": "front", "points": ["north"], "width": 600, "jitter": 25, "at": 60 },
+        { "archetype": "rusher", "count": 1, "pattern": "lanes", "points": ["ne"], "at": 240 },
+        { "archetype": "swarm", "count": 30, "pattern": "front", "points": ["south"], "width": 500, "jitter": 25, "at": 660 },
+        { "archetype": "rusher", "count": 1, "pattern": "lanes", "points": ["sw"], "at": 900 },
+        { "archetype": "swarm", "count": 34, "pattern": "front", "points": ["east"], "width": 500, "jitter": 25, "at": 1500 },
+        { "archetype": "rusher", "count": 2, "pattern": "lanes", "points": ["ne", "sw"], "stagger": 150, "at": 1800 },
+        { "archetype": "swarm", "count": 36, "pattern": "front", "points": ["north"], "width": 600, "jitter": 25, "at": 2640 },
+        { "archetype": "rusher", "count": 1, "pattern": "lanes", "points": ["east"], "at": 3000 }
+      ] },
+    { "id": "lanes", "map": "graybox", "live_cap": 120, "max_spawns_per_tick": 12,
+      "groups": [
+        { "archetype": "swarm", "count": 60, "pattern": "lanes", "points": ["west_n", "west_c", "west_s"], "stagger": 90, "jitter": 30, "at": 60 },
+        { "archetype": "rusher", "count": 1, "pattern": "lanes", "points": ["west_c"], "at": 480 },
+        { "archetype": "swarm", "count": 45, "pattern": "lanes", "points": ["west_s", "west_n"], "stagger": 60, "jitter": 30, "at": 1080 },
+        { "archetype": "swarm", "count": 60, "pattern": "lanes", "points": ["west_n", "west_c", "west_s"], "stagger": 90, "jitter": 30, "at": 1980 },
+        { "archetype": "rusher", "count": 1, "pattern": "lanes", "points": ["west_n"], "at": 2280 },
+        { "archetype": "swarm", "count": 36, "pattern": "lanes", "points": ["west_c"], "jitter": 40, "at": 3000 }
+      ] },
+    { "id": "dense", "map": "graybox", "live_cap": 400, "max_spawns_per_tick": 30,
+      "groups": [
+        { "archetype": "swarm", "count": 200, "pattern": "front", "points": ["north"], "width": 900, "jitter": 60, "at": 60 },
+        { "archetype": "rusher", "count": 2, "pattern": "lanes", "points": ["ne", "sw"], "stagger": 120, "at": 300 },
+        { "archetype": "swarm", "count": 160, "pattern": "front", "points": ["south"], "width": 800, "jitter": 60, "at": 480 },
+        { "archetype": "swarm", "count": 120, "pattern": "front", "points": ["east"], "width": 600, "jitter": 50, "at": 1680 },
+        { "archetype": "rusher", "count": 2, "pattern": "lanes", "points": ["ne", "sw"], "stagger": 120, "at": 1920 },
+        { "archetype": "swarm", "count": 150, "pattern": "lanes", "points": ["west_n", "west_c", "west_s"], "stagger": 60, "jitter": 50, "at": 3000 }
+      ] },
+    { "id": "bench_dense", "map": "graybox", "live_cap": 200, "max_spawns_per_tick": 20,
+      "groups": [
+        { "archetype": "swarm", "count": 90, "pattern": "front", "points": ["north"], "width": 700, "jitter": 40, "at": 60 },
+        { "archetype": "rusher", "count": 2, "pattern": "lanes", "points": ["ne", "sw"], "stagger": 120, "at": 300 },
+        { "archetype": "swarm", "count": 70, "pattern": "front", "points": ["south"], "width": 600, "jitter": 40, "at": 420 }
+      ] },
+    { "id": "bench_300", "map": "graybox", "live_cap": 300, "max_spawns_per_tick": 30,
+      "groups": [
+        { "archetype": "swarm", "count": 120, "pattern": "lanes", "points": ["north", "south", "east", "west_c", "ne", "sw"], "jitter": 40, "every": 30, "times": 0 },
+        { "archetype": "rusher", "count": 3, "pattern": "lanes", "points": ["ne", "sw", "east"], "every": 120, "times": 0, "max_alive": 15 }
+      ] },
+    { "id": "bench_500", "map": "graybox", "live_cap": 500, "max_spawns_per_tick": 40,
+      "groups": [
+        { "archetype": "swarm", "count": 160, "pattern": "lanes", "points": ["north", "south", "east", "west_c", "ne", "sw"], "jitter": 40, "every": 30, "times": 0 },
+        { "archetype": "rusher", "count": 3, "pattern": "lanes", "points": ["ne", "sw", "east"], "every": 120, "times": 0, "max_alive": 25 }
+      ] },
+    { "id": "bench_concentrated", "map": "graybox", "live_cap": 300, "max_spawns_per_tick": 300,
+      "groups": [
+        { "archetype": "swarm", "count": 300, "pattern": "front", "points": ["center"], "width": 0, "jitter": 140, "every": 60, "times": 0 }
+      ] }
   ]
 }

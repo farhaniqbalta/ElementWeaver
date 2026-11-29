@@ -1,12 +1,12 @@
-//! Snapshot/event contract v4: flat, batched buffers for presentation consumers.
-//! Layout is documented in docs/contracts/snapshot-v4.md; bump CONTRACT_VERSION on change.
+//! Snapshot/event contract v5: flat, batched buffers for presentation consumers.
+//! Layout is documented in docs/contracts/snapshot-v5.md; bump CONTRACT_VERSION on change.
 //! All per-entity buffers list live entities in the same stable slot order.
 //! Renderer-independent: renderer-specific layouts (e.g. Godot MultiMesh) live in the bridge.
 
 use crate::entity::EntityId;
 use crate::world::{Event, World};
 
-pub const CONTRACT_VERSION: u32 = 4;
+pub const CONTRACT_VERSION: u32 = 5;
 /// [index, generation, archetype, team, health, max_health,
 ///  action(-1), phase(0 none, 1 windup, 2 active, 3 recovery), action_tick, element(-1), meter,
 ///  hitstop(ticks remaining)]

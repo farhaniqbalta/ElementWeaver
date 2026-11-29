@@ -5,12 +5,16 @@ use crate::action::{ActionId, ActionInstance, AimMode, Buffered, Combo, Phase, S
 use crate::clock::DT;
 use crate::command::{Command, CommandKind, CommandQueue};
 use crate::entity::{Entities, Entity, EntityId, Motion};
+use crate::map::Collider;
 use crate::pack::{ArchetypeId, ElementId, Pack, TeamId};
 use crate::rng::Rng;
 use crate::spatial::Grid;
 use crate::stats::{ModOp, StatId};
 use crate::vec2::Vec2;
 use std::sync::Arc;
+
+/// Circle-separation relaxation passes per tick.
+pub const COLLISION_PASSES: u32 = 2;
 
 #[derive(Clone, Copy, Debug)]
 pub struct WorldConfig {
@@ -30,6 +34,15 @@ impl Default for WorldConfig {
             cell_size: 32.0,
         }
     }
+}
+
+/// Benchmark diagnostics (wall-clock; never affects simulation).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Diagnostics {
+    pub nav_rebuilds: u64,
+    pub nav_rebuild_us_last: f32,
+    pub nav_rebuild_us_max: f32,
+    pub nav_rebuild_us_total: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -105,22 +118,58 @@ pub struct Hit {
 }
 
 pub struct World {
-    cfg: WorldConfig,
-    pack: Arc<Pack>,
-    tick: u64,
-    entities: Entities,
-    grid: Grid,
-    grid_dirty: bool,
-    max_radius: f32,
-    commands: CommandQueue,
-    cmd_buf: Vec<Command>,
-    corrections: Vec<Vec2>,
-    events: Vec<Event>,
-    rng: Rng,
+    pub(crate) cfg: WorldConfig,
+    pub(crate) pack: Arc<Pack>,
+    pub(crate) tick: u64,
+    pub(crate) entities: Entities,
+    pub(crate) grid: Grid,
+    pub(crate) grid_dirty: bool,
+    pub(crate) max_radius: f32,
+    pub(crate) commands: CommandQueue,
+    pub(crate) cmd_buf: Vec<Command>,
+    pub(crate) corrections: Vec<Vec2>,
+    pub(crate) events: Vec<Event>,
+    pub(crate) rng: Rng,
+    /// Map the world was built from (index into the pack's maps), if any.
+    pub(crate) map: Option<usize>,
+    /// Per map collider: currently blocking. Runtime changes trigger nav rebuilds.
+    pub(crate) obstacles: Vec<bool>,
+    /// Reused by `query_radius` (no per-call allocation).
+    pub(crate) query_scratch: Vec<u32>,
+    /// Active pressure profile (index into the pack); None = unbounded.
+    pub(crate) pressure: Option<usize>,
+    pub(crate) encounter: Option<crate::spawner::EncounterState>,
+    /// Per target: tick of the last admitted attack start (attack gap). Slot order.
+    pub(crate) last_admit: Vec<(EntityId, u64)>,
+    /// Derived navigation caches: one flow field per (attacking team, nav class).
+    pub(crate) nav: Vec<(TeamId, u8, crate::nav::FlowField)>,
+    /// Bumped whenever obstacles change (nav cache key; obstacles themselves are hashed).
+    pub(crate) obstacle_epoch: u64,
+    pub(crate) ai_cmds: Vec<Command>,
+    /// Timing and counters for benchmarks. Not gameplay state, not hashed.
+    pub diagnostics: Diagnostics,
 }
 
 impl World {
+    /// World sized and shaped by a pack map. None if the pack has no such map.
+    pub fn from_map(pack: Arc<Pack>, map: &str, seed: u32) -> Option<Self> {
+        let mi = pack.map(map)?;
+        let m = &pack.maps()[mi];
+        let cfg = WorldConfig {
+            width: m.width,
+            height: m.height,
+            seed,
+            ..Default::default()
+        };
+        let n = m.colliders.len();
+        let mut w = World::new(cfg, pack);
+        w.map = Some(mi);
+        w.obstacles = vec![true; n];
+        Some(w)
+    }
+
     pub fn new(cfg: WorldConfig, pack: Arc<Pack>) -> Self {
+        let pack_has_no_pressure = pack.pressures().is_empty();
         Self {
             cfg,
             pack,
@@ -134,7 +183,36 @@ impl World {
             corrections: Vec::new(),
             events: Vec::new(),
             rng: Rng::new(cfg.seed),
+            map: None,
+            obstacles: Vec::new(),
+            query_scratch: Vec::new(),
+            pressure: (!pack_has_no_pressure).then_some(0),
+            encounter: None,
+            last_admit: Vec::new(),
+            nav: Vec::new(),
+            obstacle_epoch: 0,
+            ai_cmds: Vec::new(),
+            diagnostics: Diagnostics::default(),
         }
+    }
+
+    /// The map this world was built from.
+    pub fn map(&self) -> Option<&crate::map::Map> {
+        self.map.map(|i| &self.pack.maps()[i])
+    }
+
+    /// Per collider of the map: whether it currently blocks.
+    pub fn obstacles(&self) -> &[bool] {
+        &self.obstacles
+    }
+
+    /// Enabled static colliders.
+    pub(crate) fn active_colliders(&self) -> impl Iterator<Item = &Collider> + '_ {
+        let cs = self.map().map_or(&[][..], |m| &m.colliders[..]);
+        cs.iter()
+            .zip(&self.obstacles)
+            .filter(|(_, on)| **on)
+            .map(|(c, _)| c)
     }
 
     pub fn config(&self) -> &WorldConfig {
@@ -281,7 +359,8 @@ impl World {
         self.ensure_grid();
         out.clear();
         let ents = &self.entities;
-        let mut hits: Vec<u32> = Vec::new();
+        let hits = &mut self.query_scratch;
+        hits.clear();
         self.grid.query(p, r, |i| {
             if ents
                 .by_index(i)
@@ -291,7 +370,7 @@ impl World {
             }
         });
         hits.sort_unstable();
-        out.extend(hits.into_iter().filter_map(|i| ents.id_at(i)));
+        out.extend(hits.iter().filter_map(|&i| ents.id_at(i)));
     }
 
     pub fn step(&mut self) {
@@ -302,10 +381,13 @@ impl World {
         }
         self.cmd_buf = cmds;
 
+        self.run_spawner();
+        self.think();
         self.update_actions();
 
         let (w, h) = (self.cfg.width, self.cfg.height);
         let pack = Arc::clone(&self.pack);
+        let colliders: Vec<Collider> = self.active_colliders().copied().collect();
         for e in self.entities.iter_mut() {
             e.prev_pos = e.pos;
             if e.hitstop > 0 {
@@ -338,12 +420,23 @@ impl World {
             }
             e.pos += e.vel * DT;
             keep_in_bounds(e, w, h, true);
+            push_out_of(e, &colliders, true);
             // While acting, facing stays on the action's aim.
             if !acting && e.vel.length_squared() > 1.0 {
                 e.facing = e.vel.y.atan2(e.vel.x);
             }
         }
-        self.resolve_collisions();
+        // Two relaxation passes: one pass leaves dense crowds visibly interpenetrating
+        // (M4 concentrated-crowd case); each pass is order-independent.
+        for _ in 0..COLLISION_PASSES {
+            self.resolve_collisions();
+        }
+        if !colliders.is_empty() {
+            for e in self.entities.iter_mut() {
+                push_out_of(e, &colliders, false);
+                keep_in_bounds(e, w, h, false);
+            }
+        }
         for e in self.entities.iter_mut() {
             if e.hitstop > 0 {
                 e.hitstop -= 1;
@@ -483,6 +576,7 @@ impl World {
                 element,
                 held,
                 hit: Vec::new(),
+                first_hit_tick: None,
             });
             e.facing = aim.aim.y.atan2(aim.aim.x);
             events.push(Event::ActionStarted {
@@ -566,8 +660,18 @@ impl World {
                         t.vel += dir * on_hit.knockback;
                     }
                 }
+                // The attacker freezes once per action instance (its first landed hit; hits on
+                // the same tick share it). Otherwise a stream of new targets entering a long
+                // active hitbox refreshes the attacker's hitstop forever (ADR 0008 amendment).
                 if let Some(a) = self.entities.get_mut(aid) {
-                    a.hitstop = a.hitstop.max(on_hit.hitstop);
+                    let first = a
+                        .actions
+                        .as_ref()
+                        .and_then(|st| st.current.as_ref())
+                        .is_none_or(|c| c.hit.is_empty() || c.first_hit_tick == Some(tick));
+                    if first {
+                        a.hitstop = a.hitstop.max(on_hit.hitstop);
+                    }
                 }
                 if let Some(c) = self
                     .entities
@@ -575,6 +679,7 @@ impl World {
                     .and_then(|e| e.actions.as_mut())
                     .and_then(|a| a.current.as_mut())
                 {
+                    c.first_hit_tick.get_or_insert(tick);
                     c.hit.push(target);
                 }
             }
@@ -724,7 +829,7 @@ impl World {
     }
 
     /// Commands from untrusted sources (bridge) are validated here; invalid ones are ignored.
-    fn apply(&mut self, c: Command) {
+    pub(crate) fn apply(&mut self, c: Command) {
         match c.kind {
             CommandKind::Move { x, y } => {
                 if let Some(e) = self.entities.get_mut(c.actor) {
@@ -856,6 +961,14 @@ impl World {
                     }
                 }
             }
+            CommandKind::SetObstacle { index, enabled } => {
+                if let Some(o) = self.obstacles.get_mut(index as usize) {
+                    if *o != enabled {
+                        *o = enabled;
+                        self.obstacle_epoch += 1;
+                    }
+                }
+            }
             CommandKind::GrantElement { element } => {
                 let valid = (element.0 as usize) < self.pack.elements().len();
                 if let Some(l) = self
@@ -946,6 +1059,11 @@ impl World {
         }
         mix(c.seed as u64);
         mix(self.pack.fingerprint());
+        mix(self.map.map_or(u64::MAX, |m| m as u64));
+        mix(self.obstacles.len() as u64);
+        for &on in &self.obstacles {
+            mix(on as u64);
+        }
         mix(self.max_radius.to_bits() as u64); // collision query reach
         mix(self.tick);
         mix(self.rng.state() as u64);
@@ -965,6 +1083,16 @@ impl World {
             mix(((cmd.actor.index as u64) << 32) | cmd.actor.generation as u64);
             cmd.kind.hash_into(&mut mix);
         }
+        mix(self.pressure.map_or(u64::MAX, |p| p as u64));
+        mix(self.last_admit.len() as u64);
+        for &(t, at) in &self.last_admit {
+            mix(((t.index as u64) << 32) | t.generation as u64);
+            mix(at);
+        }
+        match &self.encounter {
+            None => mix(u64::MAX),
+            Some(enc) => enc.hash_into(&mut mix),
+        }
         mix(self.entities.len() as u64);
         for (id, e) in self.entities.iter() {
             mix(((id.index as u64) << 32) | id.generation as u64);
@@ -973,6 +1101,19 @@ impl World {
             mix(e.motion as u64);
             mix(e.health as u32 as u64);
             mix(e.hitstop as u64);
+            mix(e.group.map_or(u64::MAX, |g| g as u64));
+            match e.brain {
+                None => mix(u64::MAX),
+                Some(b) => {
+                    mix(b
+                        .target
+                        .map_or(u64::MAX, |t| ((t.index as u64) << 32) | t.generation as u64));
+                    mix(b.retarget_at);
+                    mix(b
+                        .attack_target
+                        .map_or(u64::MAX, |t| ((t.index as u64) << 32) | t.generation as u64));
+                }
+            }
             for f in [
                 e.pos.x,
                 e.pos.y,
@@ -1015,6 +1156,7 @@ impl World {
                             }));
                             mix(c.element.map_or(u64::MAX, |el| el.0 as u64));
                             mix(c.held as u64);
+                            mix(c.first_hit_tick.unwrap_or(u64::MAX));
                             mix(c.hit.len() as u64);
                             for h in &c.hit {
                                 mix(((h.index as u64) << 32) | h.generation as u64);
@@ -1110,6 +1252,30 @@ fn ready(st: &crate::action::ActionState, pack: &Pack, action: ActionId, tick: u
 fn after_stats_change(e: &mut Entity) -> f32 {
     e.health = e.health.min(e.max_health());
     e.radius()
+}
+
+/// Push a non-static actor out of static colliders. With `react`, steered actors lose
+/// the velocity component into the surface and ballistic ones reflect it.
+fn push_out_of(e: &mut Entity, colliders: &[Collider], react: bool) {
+    if e.motion == Motion::Static {
+        return;
+    }
+    let r = e.radius();
+    for c in colliders {
+        if let Some(d) = c.push_out(e.pos, r) {
+            e.pos += d;
+            let n = d.normalize_or(Vec2::ZERO);
+            let into = e.vel.dot(n);
+            if react && into < 0.0 {
+                let k = if e.motion == Motion::Ballistic {
+                    2.0
+                } else {
+                    1.0
+                };
+                e.vel -= n * (into * k);
+            }
+        }
+    }
 }
 
 /// Clamp inside the arena. With `react`, ballistic actors reflect and steered ones stop on that axis.

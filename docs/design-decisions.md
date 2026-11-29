@@ -1,6 +1,6 @@
 # Game design decision register
 
-This register records current decision authority. The [game design](game-design.md) describes the experience, the [requirements](requirements.md) and adopted ADRs define constraints, and the [roadmap](roadmap.md) sets dependencies. The [research register](research/synthesis/decision-register.md) preserves alternatives, evidence, and approval status at the reviewed revision. Final external designer review is complete for the overall direction, revised M4 scope, and strengthened M6.5 requirements. M4 implementation requires separate explicit authorization.
+This register records current decision authority. The [game design](game-design.md) describes the experience, the [requirements](requirements.md) and adopted ADRs define constraints, and the [roadmap](roadmap.md) sets dependencies. The [research register](research/synthesis/decision-register.md) preserves alternatives, evidence, and approval status at the reviewed revision. Final external designer review is complete for the overall direction, revised M4 scope, and strengthened M6.5 requirements. M4 implementation was authorized and awaits completion review.
 
 Apply authority in this order: owner approvals, established architectural invariants, designer-approved direction, provisional recommendations, historical proposals. If a design conflicts with an invariant, record both and seek an approved ADR for any architectural change. An uncertain approval remains unresolved.
 

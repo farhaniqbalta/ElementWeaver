@@ -8,7 +8,7 @@ use crate::world::{World, WorldConfig};
 use std::sync::Arc;
 
 pub const TEST_PACK_JSON: &str = r#"{
-  "schema_version": 2,
+  "schema_version": 3,
   "rules": { "friendly_fire": false, "input_buffer_ticks": 8, "meter_max": 100,
              "meter_per_damage": 1.0, "auto_aim_range": 300, "auto_aim_cone_deg": 120 },
   "teams": ["player", "enemy"],
@@ -39,7 +39,13 @@ pub const TEST_PACK_JSON: &str = r#"{
       "aim": "point", "point_range": 160 },
     { "id": "ultimate", "windup": 12, "active": 4, "recovery": 20,
       "hitbox": { "shape": "circle", "offset": 0, "radius": 200, "damage": 80 },
-      "movement": { "speed_mul": 0.0 }, "meter_cost": 100 }
+      "movement": { "speed_mul": 0.0 }, "meter_cost": 100 },
+    { "id": "bite", "windup": 10, "active": 2, "recovery": 20,
+      "hitbox": { "shape": "arc", "range": 22, "angle_deg": 90, "damage": 3 },
+      "movement": { "speed_mul": 0.2 } },
+    { "id": "lunge", "windup": 30, "active": 8, "recovery": 40,
+      "hitbox": { "shape": "circle", "offset": 0, "radius": 18, "damage": 10 },
+      "movement": { "speed_mul": 0.0, "lunge_speed": 500, "lunge_from": 30, "lunge_ticks": 8 } }
   ],
   "archetypes": [
     { "id": "player", "team": "player", "motion": "steered", "loadout_capacity": 2,
@@ -52,7 +58,51 @@ pub const TEST_PACK_JSON: &str = r#"{
       "stats": { "max_health": 50, "max_speed": 0, "accel": 0, "radius": 16 } },
     { "id": "ally", "team": "player", "motion": "steered",
       "stats": { "max_health": 80, "max_speed": 250, "accel": 2500, "radius": 12 },
-      "slots": { "strike": "strike_1" } }
+      "slots": { "strike": "strike_1" } },
+    { "id": "swarm", "team": "enemy", "motion": "steered",
+      "stats": { "max_health": 4, "max_speed": 110, "accel": 900, "radius": 9 },
+      "slots": { "strike": "bite" },
+      "ai": { "nav_class": "ground", "role": "swarm", "attack_slot": "strike", "attack_range": 14 } },
+    { "id": "rusher", "team": "enemy", "motion": "steered",
+      "stats": { "max_health": 30, "max_speed": 90, "accel": 600, "radius": 14 },
+      "slots": { "strike": "lunge" },
+      "ai": { "nav_class": "large", "role": "rusher", "attack_slot": "strike", "attack_range": 120 } }
+  ],
+  "nav_classes": [ { "id": "ground", "clearance": 10 }, { "id": "large", "clearance": 16 } ],
+  "pressure": [
+    { "id": "default", "max_attackers": 2, "role_caps": { "rusher": 1 }, "attack_gap_ticks": 20, "retarget_ticks": 30 },
+    { "id": "harder", "max_attackers": 5, "role_caps": { "rusher": 2 }, "attack_gap_ticks": 6, "retarget_ticks": 30 }
+  ],
+  "encounters": [
+    { "id": "test_wave", "map": "test_arena", "live_cap": 20, "max_spawns_per_tick": 4,
+      "groups": [
+        { "archetype": "swarm", "count": 30, "pattern": "front", "points": ["north"], "width": 200,
+          "at": 0, "every": 60, "times": 3, "jitter": 5 },
+        { "archetype": "rusher", "count": 2, "pattern": "lanes", "points": ["north", "west"], "stagger": 30, "at": 10 }
+      ] },
+    { "id": "test_single", "map": "test_arena", "live_cap": 10,
+      "groups": [ { "archetype": "swarm", "count": 3, "pattern": "front", "points": ["west"], "width": 60 } ] },
+    { "id": "other_gap", "map": "other_arena", "live_cap": 10,
+      "groups": [ { "archetype": "swarm", "count": 3, "pattern": "lanes", "points": ["gap"] } ] }
+  ],
+  "maps": [
+    { "id": "test_arena", "width": 1000, "height": 1000, "nav_cell": 25, "player_start": [500, 800],
+      "colliders": [
+        { "shape": "aabb", "min": [200, 480], "max": [800, 520] },
+        { "shape": "circle", "center": [150, 200], "radius": 40 }
+      ],
+      "spawn_points": [ { "id": "north", "pos": [500, 100] }, { "id": "west", "pos": [60, 500] } ],
+      "sources": [ { "id": "pool", "kind": "water", "pos": [850, 850] } ] },
+    { "id": "other_arena", "width": 600, "height": 600, "nav_cell": 20, "player_start": [50, 50],
+      "colliders": [
+        { "shape": "aabb", "min": [200, 0], "max": [300, 100] },
+        { "shape": "aabb", "min": [304, 0], "max": [400, 100] },
+        { "shape": "aabb", "min": [430, 430], "max": [570, 450] },
+        { "shape": "aabb", "min": [430, 550], "max": [570, 570] },
+        { "shape": "aabb", "min": [430, 450], "max": [450, 550] },
+        { "shape": "aabb", "min": [550, 450], "max": [570, 550] }
+      ],
+      "spawn_points": [ { "id": "gap", "pos": [302, 50] }, { "id": "open", "pos": [100, 300] } ] }
   ]
 }"#;
 
@@ -71,6 +121,11 @@ pub fn test_config() -> WorldConfig {
 
 pub fn test_world() -> World {
     World::new(test_config(), test_pack())
+}
+
+/// World built from the test pack's `test_arena` map.
+pub fn test_map_world() -> World {
+    World::from_map(test_pack(), "test_arena", 3).expect("test map")
 }
 
 pub fn archetype(world: &World, name: &str) -> ArchetypeId {

@@ -1,8 +1,14 @@
 extends SceneTree
 ## Headless integration smoke test, run by scripts/check.sh when Godot is installed:
-## the extension loads, the contract version matches, and buffers have contract sizes.
+## the extension loads, the contract version matches, buffers have contract sizes, and
+## debug commands are off by default and work through the core when enabled.
 
-const EXPECTED_CONTRACT := 1
+const EXPECTED_CONTRACT := 2
+const INT_STRIDE := 6
+const EVENT_STRIDE := 8
+const EV_DAMAGED := 2
+const EV_DIED := 3
+const DT := 1.0 / 60.0
 
 
 func _init() -> void:
@@ -16,16 +22,38 @@ func _init() -> void:
 	sim.setup(Vector2(1000, 800), 7)
 	sim.set_bouncer_count(50)
 	sim.submit_move(Vector2(1, 0))
-	var ticks: int = sim.advance(1.0 / 60.0 * 3.0 + 0.001)
+	var ticks: int = sim.advance(DT * 3.0 + 0.001)
 	ok = _expect(ticks == 3, "advance ran %d ticks" % ticks) and ok
 	var n: int = sim.instance_count()
 	ok = _expect(n == 51, "instance_count %d" % n) and ok
 	ok = _expect(sim.transform_buffer().size() == n * 8, "transform buffer size") and ok
-	ok = _expect(sim.entity_ints().size() == n * 4, "entity_ints size") and ok
+	var ints: PackedInt32Array = sim.entity_ints()
+	ok = _expect(ints.size() == n * INT_STRIDE, "entity_ints size") and ok
+	ok = _expect(sim.archetype_name(ints[2]) == "player" and sim.team_name(ints[3]) == "player", "player record first") and ok
 	ok = _expect(sim.entity_floats().size() == n * 8, "entity_floats size") and ok
-	ok = _expect(sim.drain_events().size() == n * 4, "spawn events for all entities") and ok
+	ok = _expect(sim.drain_events().size() == n * EVENT_STRIDE, "spawn events for all entities") and ok
 	ok = _expect(sim.drain_events().is_empty(), "events drained") and ok
 	ok = _expect(sim.player_position().x > 500.0, "player moved right") and ok
+
+	# Debug commands: disabled by default, then routed through core commands.
+	ok = _expect(not sim.debug_spawn("dummy", Vector2(600, 400)), "debug off by default") and ok
+	sim.debug_commands = true
+	ok = _expect(not sim.debug_spawn("no_such_archetype", Vector2.ZERO), "unknown archetype refused") and ok
+	ok = _expect(sim.debug_spawn("dummy", sim.player_position() + Vector2(30, 0)), "debug spawn queued") and ok
+	sim.advance(DT + 0.001)
+	ok = _expect(sim.instance_count() == n + 1, "dummy spawned") and ok
+	sim.drain_events()
+	ok = _expect(sim.debug_pulse(60.0, 1000) >= 2, "pulse found player + dummy") and ok
+	sim.advance(DT + 0.001)
+	var ev: PackedInt32Array = sim.drain_events()
+	var died := 0
+	var damaged_player := false
+	for i in range(0, ev.size(), EVENT_STRIDE):
+		died += int(ev[i] == EV_DIED)
+		damaged_player = damaged_player or (ev[i] == EV_DAMAGED and sim.archetype_name(0) == "player" and ev[i + 1] == ints[0] and ev[i + 2] == ints[1])
+	ok = _expect(died >= 1, "pulse killed the dummy") and ok
+	ok = _expect(not damaged_player and sim.player_alive(), "team filter spared the player") and ok
+
 	sim.set_paused(true)
 	ok = _expect(sim.advance(1.0) == 0, "paused runs no ticks") and ok
 	print("SMOKE %s" % ("OK" if ok else "FAIL"))

@@ -45,6 +45,8 @@ func _ready() -> void:
 		return
 	sim = ClassDB.instantiate("Sim")
 	sim.setup(get_viewport_rect().size, 42)
+	# Dev cheats only in debug builds or on request; release has no grant path.
+	sim.debug_commands = OS.is_debug_build() or "--debug-commands" in OS.get_cmdline_user_args()
 
 	var quad := QuadMesh.new()
 	quad.size = Vector2(1, 1) # core transforms scale the unit quad to entity diameter
@@ -74,7 +76,7 @@ func _build_ui() -> void:
 	var box := HBoxContainer.new()
 	box.anchor_left = 1.0
 	box.anchor_right = 1.0
-	box.offset_left = -500
+	box.offset_left = -760
 	box.offset_top = 16
 	ui.add_child(box)
 	for spec in [["-100", -100], ["+100", 100], ["+500", 500]]:
@@ -83,6 +85,13 @@ func _build_ui() -> void:
 		b.custom_minimum_size = Vector2(110, 70)
 		b.pressed.connect(_set_count.bind(spec[1], true))
 		box.add_child(b)
+	for spec in [["Dummy", _spawn_dummy], ["Pulse", _pulse]]:
+		var d := Button.new()
+		d.text = spec[0]
+		d.custom_minimum_size = Vector2(120, 70)
+		d.disabled = not sim.debug_commands
+		d.pressed.connect(spec[1])
+		box.add_child(d)
 	var bench := Button.new()
 	bench.text = "Bench"
 	bench.custom_minimum_size = Vector2(130, 70)
@@ -93,6 +102,14 @@ func _build_ui() -> void:
 func _set_count(n: int, relative := false) -> void:
 	bouncer_count = maxi(0, bouncer_count + n if relative else n)
 	sim.set_bouncer_count(bouncer_count)
+
+
+func _spawn_dummy() -> void:
+	sim.debug_spawn("dummy", sim.player_position() + Vector2(80, 0))
+
+
+func _pulse() -> void:
+	sim.debug_pulse(150.0, 40) # player damages everything nearby; team filter spares allies
 
 
 func _notification(what: int) -> void:
@@ -113,7 +130,7 @@ func _process(delta: float) -> void:
 	sim.submit_move(input)
 	last_ticks = sim.advance(delta)
 	sim_usec = sim.last_step_usec()
-	event_count += sim.drain_events().size() / 4 # contract v1 EVENT_STRIDE; debug views consume these later
+	event_count += sim.drain_events().size() / 8 # contract v2 EVENT_STRIDE
 
 	var t0 := Time.get_ticks_usec()
 	var buf: PackedFloat32Array = sim.transform_buffer()
@@ -223,7 +240,27 @@ func _input(event: InputEvent) -> void:
 
 
 func _draw() -> void:
-	draw_arc(sim.player_position(), 18.0, 0, TAU, 32, Color(0.3, 0.8, 1.0), 3.0)
+	if sim.player_alive():
+		draw_arc(sim.player_position(), 18.0, 0, TAU, 32, Color(0.3, 0.8, 1.0), 3.0)
+	_draw_health_bars()
 	if joy_touch != -1:
 		draw_arc(joy_origin, JOY_RADIUS, 0, TAU, 48, Color(1, 1, 1, 0.3), 3.0)
 		draw_circle(joy_origin + joy_vec * JOY_RADIUS, 30.0, Color(1, 1, 1, 0.4))
+
+
+## Debug view: health bars for damaged entities only (keeps the per-frame GDScript loop cheap).
+## shortcut: uses current (not interpolated) positions; fine for a debug overlay.
+func _draw_health_bars() -> void:
+	var ints: PackedInt32Array = sim.entity_ints()
+	var floats: PackedFloat32Array = sim.entity_floats()
+	for i in ints.size() / 6:
+		var hp := ints[i * 6 + 4]
+		var max_hp := ints[i * 6 + 5]
+		if hp >= max_hp:
+			continue
+		var pos := Vector2(floats[i * 8], floats[i * 8 + 1])
+		var r := floats[i * 8 + 7]
+		var w := maxf(24.0, r * 2.0)
+		var top := pos + Vector2(-w / 2.0, -r - 10.0)
+		draw_rect(Rect2(top, Vector2(w, 4)), Color(0, 0, 0, 0.6))
+		draw_rect(Rect2(top, Vector2(w * float(hp) / max_hp, 4)), Color(0.3, 1.0, 0.4))

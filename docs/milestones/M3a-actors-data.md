@@ -1,4 +1,4 @@
-# M3a — Actors & data foundation
+# M3a — Actors & data foundation — DONE (2026-11-29)
 Lays the groundwork that every later milestone relies on (review finding: [reviews/2026-11-29](../reviews/2026-11-29-milestone-review.md)).
 
 Scope:

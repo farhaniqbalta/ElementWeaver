@@ -13,7 +13,7 @@ pub fn write_transforms(world: &World, alpha: f32, out: &mut [f32]) {
     let (chunks, _) = out.as_chunks_mut::<STRIDE>();
     for (chunk, (_, e)) in chunks.iter_mut().zip(world.entities().iter()) {
         let p = e.render_pos(alpha);
-        let s = e.radius * 2.0;
+        let s = e.radius() * 2.0;
         let (sin, cos) = e.facing.sin_cos();
         *chunk = [cos * s, -sin * s, 0.0, p.x, sin * s, cos * s, 0.0, p.y];
     }
@@ -22,13 +22,14 @@ pub fn write_transforms(world: &World, alpha: f32, out: &mut [f32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_core::WorldConfig;
+    use game_core::testing::{archetype, test_world};
 
     #[test]
     fn interpolates_rotates_and_scales() {
-        let mut w = World::new(WorldConfig::default());
+        let mut w = test_world();
+        let b = archetype(&w, "bouncer");
         for _ in 0..5 {
-            w.spawn_random_bouncer();
+            w.spawn_random(b);
         }
         w.step();
         let n = w.entities().len();
@@ -41,7 +42,7 @@ mod tests {
         write_transforms(&w, 1.0, &mut t);
         assert_eq!((t[o + 3], t[o + 7]), (e.pos.x, e.pos.y));
         // Basis columns are the facing direction scaled to the diameter.
-        let s = e.radius * 2.0;
+        let s = e.radius() * 2.0;
         assert!((t[o] - e.facing.cos() * s).abs() < 1e-4);
         assert!((t[o + 4] - e.facing.sin() * s).abs() < 1e-4);
     }

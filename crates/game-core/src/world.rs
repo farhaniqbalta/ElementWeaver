@@ -1,11 +1,15 @@
 //! Authoritative world state and the fixed-step update.
+//! Controller-agnostic: no actor is special; touch input and AI both arrive as commands.
 
 use crate::clock::DT;
 use crate::command::{Command, CommandKind, CommandQueue};
-use crate::entity::{Entities, Entity, EntityId, Kind};
+use crate::entity::{Entities, Entity, EntityId, Motion};
+use crate::pack::{ArchetypeId, Pack, TeamId};
 use crate::rng::Rng;
 use crate::spatial::Grid;
+use crate::stats::{ModOp, StatId};
 use crate::vec2::Vec2;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug)]
 pub struct WorldConfig {
@@ -29,29 +33,57 @@ impl Default for WorldConfig {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
-    Spawned { id: EntityId, kind: Kind },
-    Despawned { id: EntityId, kind: Kind },
+    Spawned {
+        id: EntityId,
+        archetype: ArchetypeId,
+    },
+    Despawned {
+        id: EntityId,
+        archetype: ArchetypeId,
+    },
+    /// A hit that passed the team filter. `owner` caused it; `credited` gets credit
+    /// (kills, meters). They differ once reactions/redirection exist (M5).
+    Damaged {
+        target: EntityId,
+        owner: EntityId,
+        credited: EntityId,
+        amount: i32,
+    },
+    /// Emitted before the dead entity's Despawned event.
+    Died { id: EntityId, credited: EntityId },
+}
+
+/// A damage application. `owner_team` is captured when the hit is created, so the
+/// team filter still works after the owner has died or despawned.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hit {
+    pub target: EntityId,
+    pub amount: i32,
+    pub owner: EntityId,
+    pub owner_team: Option<TeamId>,
+    pub credited: EntityId,
 }
 
 pub struct World {
     cfg: WorldConfig,
+    pack: Arc<Pack>,
     tick: u64,
     entities: Entities,
     grid: Grid,
     grid_dirty: bool,
     max_radius: f32,
     commands: CommandQueue,
-    cmd_buf: Vec<CommandKind>,
+    cmd_buf: Vec<Command>,
     corrections: Vec<Vec2>,
     events: Vec<Event>,
     rng: Rng,
-    player: EntityId,
 }
 
 impl World {
-    pub fn new(cfg: WorldConfig) -> Self {
-        let mut w = Self {
+    pub fn new(cfg: WorldConfig, pack: Arc<Pack>) -> Self {
+        Self {
             cfg,
+            pack,
             tick: 0,
             entities: Entities::default(),
             grid: Grid::new(cfg.width, cfg.height, cfg.cell_size),
@@ -62,26 +94,18 @@ impl World {
             corrections: Vec::new(),
             events: Vec::new(),
             rng: Rng::new(cfg.seed),
-            player: EntityId {
-                index: 0,
-                generation: 0,
-            },
-        };
-        let mut p = Entity::new(Kind::Player, Vec2::new(cfg.width / 2.0, cfg.height / 2.0));
-        p.radius = 14.0;
-        w.player = w.spawn(p);
-        w
+        }
     }
 
     pub fn config(&self) -> &WorldConfig {
         &self.cfg
     }
+    pub fn pack(&self) -> &Pack {
+        &self.pack
+    }
     /// Index of the next tick to simulate (= ticks simulated so far).
     pub fn tick(&self) -> u64 {
         self.tick
-    }
-    pub fn player(&self) -> EntityId {
-        self.player
     }
     pub fn entities(&self) -> &Entities {
         &self.entities
@@ -90,12 +114,40 @@ impl World {
         self.entities.get(id)
     }
 
-    pub fn spawn(&mut self, e: Entity) -> EntityId {
-        let kind = e.kind;
-        self.max_radius = self.max_radius.max(e.radius);
+    /// Spawn an archetype at `pos`. Panics on an id not from this world's pack
+    /// (caller bug); untrusted ids go through `CommandKind::Spawn`, which validates.
+    pub fn spawn_actor(&mut self, archetype: ArchetypeId, pos: Vec2) -> EntityId {
+        let def = self
+            .pack
+            .archetype_def(archetype)
+            .expect("archetype id from this pack");
+        let e = Entity::from_archetype(archetype, def, pos);
+        self.insert(e)
+    }
+
+    /// Spawn at a seeded random position; ballistic actors also get a random velocity.
+    pub fn spawn_random(&mut self, archetype: ArchetypeId) -> EntityId {
+        let pos = Vec2::new(
+            self.rng.range(0.0, self.cfg.width),
+            self.rng.range(0.0, self.cfg.height),
+        );
+        let id = self.spawn_actor(archetype, pos);
+        let a = self.rng.range(0.0, std::f32::consts::TAU);
+        let f = self.rng.range(0.25, 1.0);
+        let e = self.entities.get_mut(id).unwrap();
+        if e.motion == Motion::Ballistic {
+            let s = e.stats.get(StatId::MaxSpeed) * f;
+            e.vel = Vec2::new(a.cos() * s, a.sin() * s);
+        }
+        id
+    }
+
+    fn insert(&mut self, e: Entity) -> EntityId {
+        let archetype = e.archetype;
+        self.max_radius = self.max_radius.max(e.radius());
         let id = self.entities.insert(e);
         self.grid_dirty = true;
-        self.events.push(Event::Spawned { id, kind });
+        self.events.push(Event::Spawned { id, archetype });
         id
     }
 
@@ -103,25 +155,14 @@ impl World {
         match self.entities.remove(id) {
             Some(e) => {
                 self.grid_dirty = true;
-                self.events.push(Event::Despawned { id, kind: e.kind });
+                self.events.push(Event::Despawned {
+                    id,
+                    archetype: e.archetype,
+                });
                 true
             }
             None => false,
         }
-    }
-
-    /// Bouncer at a seeded random position and velocity.
-    pub fn spawn_random_bouncer(&mut self) -> EntityId {
-        let pos = Vec2::new(
-            self.rng.range(0.0, self.cfg.width),
-            self.rng.range(0.0, self.cfg.height),
-        );
-        let a = self.rng.range(0.0, std::f32::consts::TAU);
-        let s = self.rng.range(50.0, 200.0);
-        let mut e = Entity::new(Kind::Bouncer, pos);
-        e.vel = Vec2::new(a.cos() * s, a.sin() * s);
-        e.radius = 4.0;
-        self.spawn(e)
     }
 
     /// Queue a command. A tick in the past applies at the start of the next step.
@@ -132,6 +173,34 @@ impl World {
     pub fn drain_events(&mut self, out: &mut Vec<Event>) {
         out.clear();
         out.append(&mut self.events);
+    }
+
+    /// Apply a hit: team filter, damage, death. Returns whether damage was applied.
+    pub fn deal_damage(&mut self, hit: Hit) -> bool {
+        let friendly_fire = self.pack.rules.friendly_fire;
+        let Some(t) = self.entities.get_mut(hit.target) else {
+            return false;
+        };
+        if !friendly_fire && hit.owner_team == Some(t.team) {
+            return false;
+        }
+        let amount = hit.amount.max(0);
+        t.health -= amount;
+        let dead = t.health <= 0;
+        self.events.push(Event::Damaged {
+            target: hit.target,
+            owner: hit.owner,
+            credited: hit.credited,
+            amount,
+        });
+        if dead {
+            self.events.push(Event::Died {
+                id: hit.target,
+                credited: hit.credited,
+            });
+            self.despawn(hit.target);
+        }
+        true
     }
 
     /// Live entities whose centre lies within `r` of `p`, in stable slot order.
@@ -155,23 +224,21 @@ impl World {
     pub fn step(&mut self) {
         let mut cmds = std::mem::take(&mut self.cmd_buf);
         self.commands.drain_due(self.tick, &mut cmds);
-        for k in &cmds {
-            match *k {
-                CommandKind::Move { x, y } => {
-                    if let Some(p) = self.entities.get_mut(self.player) {
-                        p.move_intent = Vec2::new(x, y).clamp_length(1.0);
-                    }
-                }
-            }
+        for c in &cmds {
+            self.apply(*c);
         }
         self.cmd_buf = cmds;
 
         let (w, h) = (self.cfg.width, self.cfg.height);
         for e in self.entities.iter_mut() {
             e.prev_pos = e.pos;
-            if e.kind == Kind::Player {
-                let desired = e.move_intent * e.max_speed;
-                e.vel = e.vel.move_toward(desired, e.accel * DT);
+            match e.motion {
+                Motion::Steered => {
+                    let desired = e.move_intent * e.stats.get(StatId::MaxSpeed);
+                    e.vel = e.vel.move_toward(desired, e.stats.get(StatId::Accel) * DT);
+                }
+                Motion::Ballistic => {}
+                Motion::Static => e.vel = Vec2::ZERO,
             }
             e.pos += e.vel * DT;
             keep_in_bounds(e, w, h, true);
@@ -183,6 +250,61 @@ impl World {
         self.tick += 1;
     }
 
+    /// Commands from untrusted sources (bridge) are validated here; invalid ones are ignored.
+    fn apply(&mut self, c: Command) {
+        match c.kind {
+            CommandKind::Move { x, y } => {
+                if let Some(e) = self.entities.get_mut(c.actor) {
+                    if e.motion == Motion::Steered && x.is_finite() && y.is_finite() {
+                        e.move_intent = Vec2::new(x, y).clamp_length(1.0);
+                    }
+                }
+            }
+            CommandKind::Spawn { archetype, x, y } => {
+                if self.pack.archetype_def(archetype).is_some() && x.is_finite() && y.is_finite() {
+                    let pos =
+                        Vec2::new(x.clamp(0.0, self.cfg.width), y.clamp(0.0, self.cfg.height));
+                    self.spawn_actor(archetype, pos);
+                }
+            }
+            CommandKind::Damage { target, amount } => {
+                let owner_team = self.entities.get(c.actor).map(|e| e.team);
+                self.deal_damage(Hit {
+                    target,
+                    amount,
+                    owner: c.actor,
+                    owner_team,
+                    credited: c.actor,
+                });
+            }
+            CommandKind::AddModifier { modifier } => {
+                if let Some(e) = self.entities.get_mut(c.actor) {
+                    e.stats.add(modifier);
+                    e.health = e.health.min(e.max_health());
+                    self.max_radius = self.max_radius.max(e.radius());
+                }
+            }
+            CommandKind::RemoveModifiers { source } => {
+                if let Some(e) = self.entities.get_mut(c.actor) {
+                    e.stats.remove_source(source);
+                    e.health = e.health.min(e.max_health());
+                }
+            }
+            CommandKind::GrantElement { element } => {
+                let valid = (element.0 as usize) < self.pack.elements.len();
+                if let Some(l) = self
+                    .entities
+                    .get_mut(c.actor)
+                    .and_then(|e| e.loadout.as_mut())
+                {
+                    if valid {
+                        l.grant(element);
+                    }
+                }
+            }
+        }
+    }
+
     fn ensure_grid(&mut self) {
         if self.grid_dirty {
             let ents = &self.entities;
@@ -192,8 +314,8 @@ impl World {
         }
     }
 
-    /// One pass of symmetric circle separation; corrections accumulate then apply,
-    /// so the result does not depend on iteration order.
+    /// One pass of circle separation; corrections accumulate then apply, so the result
+    /// does not depend on iteration order. Static actors are immovable (weight 0).
     fn resolve_collisions(&mut self) {
         self.grid_dirty = true;
         self.ensure_grid();
@@ -202,15 +324,21 @@ impl World {
         corr.clear();
         corr.resize(ents.capacity(), Vec2::ZERO);
         let max_r = self.max_radius;
+        let weight = |e: &Entity| if e.motion == Motion::Static { 0.0 } else { 1.0 };
         for (id, e) in ents.iter() {
             let i = id.index;
-            self.grid.query(e.pos, e.radius + max_r, |j| {
+            let (er, ew) = (e.radius(), weight(e));
+            self.grid.query(e.pos, er + max_r, |j| {
                 if j <= i {
                     return;
                 }
                 let Some(o) = ents.by_index(j) else { return };
+                let ow = weight(o);
+                if ew + ow == 0.0 {
+                    return;
+                }
                 let d = o.pos - e.pos;
-                let min = e.radius + o.radius;
+                let min = er + o.radius();
                 let d2 = d.length_squared();
                 if d2 < min * min {
                     let dist = d2.sqrt();
@@ -220,9 +348,9 @@ impl World {
                     } else {
                         Vec2::new(1.0, 0.0)
                     };
-                    let push = n * ((min - dist) * 0.5);
-                    corr[i as usize] -= push;
-                    corr[j as usize] += push;
+                    let push = n * ((min - dist) / (ew + ow));
+                    corr[i as usize] -= push * ew;
+                    corr[j as usize] += push * ow;
                 }
             });
         }
@@ -239,10 +367,10 @@ impl World {
         self.grid_dirty = true;
     }
 
-    /// Order-sensitive FNV-1a hash of all authoritative state: config, tick, RNG, entity
-    /// store layout (vacant generations, free-list order), pending commands and every
-    /// entity field. Excluded: derived caches (grid, corrections) and undrained events
-    /// (output, not state). Any new state field must be added here.
+    /// Order-sensitive FNV-1a hash of all authoritative state: config, pack, tick, RNG,
+    /// entity store layout (vacant generations, free-list order), pending commands and
+    /// every entity field. Excluded: derived caches (grid, corrections) and undrained
+    /// events (output, not state). Any new state field must be added here.
     pub fn state_hash(&self) -> u64 {
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
         let mut mix = |v: u64| h = (h ^ v).wrapping_mul(0x100_0000_01b3);
@@ -251,6 +379,7 @@ impl World {
             mix(f.to_bits() as u64);
         }
         mix(c.seed as u64);
+        mix(self.pack.fingerprint);
         mix(self.max_radius.to_bits() as u64); // collision query reach
         mix(self.tick);
         mix(self.rng.state() as u64);
@@ -263,20 +392,17 @@ impl World {
         for &i in self.entities.free_list() {
             mix(i as u64);
         }
-        mix(((self.player.index as u64) << 32) | self.player.generation as u64);
-        for (tick, kind) in self.commands.pending() {
-            mix(tick);
-            match kind {
-                CommandKind::Move { x, y } => {
-                    mix(0);
-                    mix(x.to_bits() as u64);
-                    mix(y.to_bits() as u64);
-                }
-            }
+        for cmd in self.commands.pending() {
+            mix(cmd.tick);
+            mix(((cmd.actor.index as u64) << 32) | cmd.actor.generation as u64);
+            cmd.kind.hash_into(&mut mix);
         }
         for (id, e) in self.entities.iter() {
             mix(((id.index as u64) << 32) | id.generation as u64);
-            mix(e.kind as u64);
+            mix(e.archetype.0 as u64);
+            mix(e.team.0 as u64);
+            mix(e.motion as u64);
+            mix(e.health as u32 as u64);
             for f in [
                 e.pos.x,
                 e.pos.y,
@@ -285,22 +411,39 @@ impl World {
                 e.vel.x,
                 e.vel.y,
                 e.facing,
-                e.radius,
-                e.max_speed,
-                e.accel,
                 e.move_intent.x,
                 e.move_intent.y,
             ] {
                 mix(f.to_bits() as u64);
+            }
+            for s in StatId::ALL {
+                mix(e.stats.get(s).to_bits() as u64);
+            }
+            for m in e.stats.modifiers() {
+                mix(m.stat as u64);
+                mix(matches!(m.op, ModOp::Mul) as u64);
+                mix(m.value.to_bits() as u64);
+                mix(m.source as u64);
+            }
+            match &e.loadout {
+                None => mix(u64::MAX),
+                Some(l) => {
+                    mix(l.capacity() as u64);
+                    mix(l.active_index() as u64);
+                    for el in l.elements() {
+                        mix(el.0 as u64);
+                    }
+                }
             }
         }
         h
     }
 }
 
-/// Clamp inside the arena. With `react`, bouncers reflect and the player stops on that axis.
+/// Clamp inside the arena. With `react`, ballistic actors reflect and steered ones stop on that axis.
 fn keep_in_bounds(e: &mut Entity, w: f32, h: f32, react: bool) {
-    let r = e.radius;
+    let r = e.radius();
+    let motion = e.motion;
     for (p, v, hi) in [
         (&mut e.pos.x, &mut e.vel.x, w),
         (&mut e.pos.y, &mut e.vel.y, h),
@@ -310,10 +453,10 @@ fn keep_in_bounds(e: &mut Entity, w: f32, h: f32, react: bool) {
         if out_lo || out_hi {
             *p = p.clamp(r, (hi - r).max(r));
             if react {
-                *v = match e.kind {
-                    Kind::Bouncer if out_lo => v.abs(),
-                    Kind::Bouncer => -v.abs(),
-                    Kind::Player => 0.0,
+                *v = match motion {
+                    Motion::Ballistic if out_lo => v.abs(),
+                    Motion::Ballistic => -v.abs(),
+                    Motion::Steered | Motion::Static => 0.0,
                 };
             }
         }
@@ -323,102 +466,318 @@ fn keep_in_bounds(e: &mut Entity, w: f32, h: f32, react: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pack::ElementId;
+    use crate::stats::Modifier;
+    use crate::testing::{archetype, test_config, test_pack, test_world};
 
-    fn world() -> World {
-        World::new(WorldConfig {
-            width: 1000.0,
-            height: 1000.0,
-            seed: 3,
-            cell_size: 32.0,
-        })
+    fn cmd(w: &World, actor: EntityId, kind: CommandKind) -> Command {
+        Command {
+            tick: w.tick(),
+            actor,
+            kind,
+        }
     }
 
-    fn mv(w: &mut World, x: f32, y: f32) {
-        let tick = w.tick();
-        w.submit(Command {
-            tick,
-            kind: CommandKind::Move { x, y },
-        });
+    fn mv(w: &mut World, actor: EntityId, x: f32, y: f32) {
+        let c = cmd(w, actor, CommandKind::Move { x, y });
+        w.submit(c);
+    }
+
+    fn spawn(w: &mut World, name: &str, x: f32, y: f32) -> EntityId {
+        let a = archetype(w, name);
+        w.spawn_actor(a, Vec2::new(x, y))
+    }
+
+    fn hit(w: &World, owner: EntityId, target: EntityId, amount: i32) -> Hit {
+        Hit {
+            target,
+            amount,
+            owner,
+            owner_team: w.entity(owner).map(|e| e.team),
+            credited: owner,
+        }
     }
 
     #[test]
-    fn player_accelerates_with_momentum_then_caps() {
-        let mut w = world();
-        mv(&mut w, 1.0, 0.0);
+    fn two_actors_driven_independently_by_commands() {
+        let mut w = test_world();
+        let p = spawn(&mut w, "player", 200.0, 500.0);
+        let a = spawn(&mut w, "ally", 800.0, 500.0);
+        mv(&mut w, p, 1.0, 0.0);
+        mv(&mut w, a, 0.0, -1.0);
+        for _ in 0..30 {
+            w.step();
+        }
+        let (pe, ae) = (w.entity(p).unwrap(), w.entity(a).unwrap());
+        assert!(pe.vel.x > 299.0 && pe.vel.y.abs() < 1e-3);
+        assert!(ae.vel.y < -249.0 && ae.vel.x.abs() < 1e-3); // ally's own max_speed (data)
+    }
+
+    #[test]
+    fn move_ignored_for_non_steered_and_dead_actors() {
+        let mut w = test_world();
+        let d = spawn(&mut w, "dummy", 500.0, 500.0);
+        mv(&mut w, d, 1.0, 0.0);
+        mv(&mut w, EntityId::NONE, 1.0, 0.0);
         w.step();
-        let v1 = w.entity(w.player()).unwrap().vel.x;
+        assert_eq!(w.entity(d).unwrap().pos, Vec2::new(500.0, 500.0));
+    }
+
+    #[test]
+    fn steered_accelerates_with_momentum_then_caps_and_decelerates() {
+        let mut w = test_world();
+        let p = spawn(&mut w, "player", 500.0, 500.0);
+        mv(&mut w, p, 0.0, 1.0);
+        w.step();
+        let v1 = w.entity(p).unwrap().vel.y;
         assert!(v1 > 0.0 && v1 < 300.0, "not instant: {v1}");
         for _ in 0..30 {
             w.step();
         }
-        assert!((w.entity(w.player()).unwrap().vel.x - 300.0).abs() < 1e-3);
-    }
-
-    #[test]
-    fn player_decelerates_when_input_released_and_keeps_facing() {
-        let mut w = world();
-        mv(&mut w, 0.0, 1.0);
-        for _ in 0..30 {
+        assert!((w.entity(p).unwrap().vel.y - 300.0).abs() < 1e-3);
+        assert!((w.entity(p).unwrap().facing - std::f32::consts::FRAC_PI_2).abs() < 1e-4);
+        mv(&mut w, p, 0.0, 0.0);
+        for _ in 0..31 {
             w.step();
         }
-        let p = w.entity(w.player()).unwrap();
-        assert!((p.facing - std::f32::consts::FRAC_PI_2).abs() < 1e-4);
-        mv(&mut w, 0.0, 0.0);
-        w.step();
-        let p = w.entity(w.player()).unwrap();
-        assert!(p.vel.y > 0.0 && p.vel.y < 300.0);
-        for _ in 0..30 {
-            w.step();
-        }
-        let p = w.entity(w.player()).unwrap();
-        assert_eq!(p.vel, Vec2::ZERO);
-        assert!((p.facing - std::f32::consts::FRAC_PI_2).abs() < 1e-4);
+        let e = w.entity(p).unwrap();
+        assert_eq!(e.vel, Vec2::ZERO);
+        assert!(
+            (e.facing - std::f32::consts::FRAC_PI_2).abs() < 1e-4,
+            "facing kept"
+        );
     }
 
     #[test]
     fn future_command_waits_for_its_tick() {
-        let mut w = world();
+        let mut w = test_world();
+        let p = spawn(&mut w, "player", 500.0, 500.0);
         w.submit(Command {
             tick: 3,
+            actor: p,
             kind: CommandKind::Move { x: 1.0, y: 0.0 },
         });
         for _ in 0..3 {
             w.step();
         }
-        assert_eq!(w.entity(w.player()).unwrap().vel, Vec2::ZERO);
+        assert_eq!(w.entity(p).unwrap().vel, Vec2::ZERO);
         w.step();
-        assert!(w.entity(w.player()).unwrap().vel.x > 0.0);
+        assert!(w.entity(p).unwrap().vel.x > 0.0);
     }
 
     #[test]
-    fn overlapping_circles_separate() {
-        let mut w = world();
-        let a = w.spawn(Entity::new(Kind::Bouncer, Vec2::new(100.0, 100.0)));
-        let b = w.spawn(Entity::new(Kind::Bouncer, Vec2::new(104.0, 100.0)));
+    fn team_filter_blocks_friendly_damage_only() {
+        let mut w = test_world();
+        let p = spawn(&mut w, "player", 100.0, 100.0);
+        let ally = spawn(&mut w, "ally", 200.0, 100.0);
+        let d = spawn(&mut w, "dummy", 300.0, 100.0);
+        assert!(!w.deal_damage(hit(&w, p, ally, 10)));
+        assert_eq!(w.entity(ally).unwrap().health, 80);
+        assert!(w.deal_damage(hit(&w, p, d, 10)));
+        assert_eq!(w.entity(d).unwrap().health, 40);
+        assert!(w.deal_damage(hit(&w, d, p, 5))); // enemies hit players
+    }
+
+    #[test]
+    fn friendly_fire_flag_from_pack_data() {
+        let json = crate::testing::TEST_PACK_JSON
+            .replace(r#""friendly_fire": false"#, r#""friendly_fire": true"#);
+        let pack = Arc::new(Pack::from_json(&json).unwrap());
+        let mut w = World::new(test_config(), pack);
+        let p = spawn(&mut w, "player", 100.0, 100.0);
+        let ally = spawn(&mut w, "ally", 200.0, 100.0);
+        assert!(w.deal_damage(hit(&w, p, ally, 10)));
+    }
+
+    #[test]
+    fn attribution_recorded_and_death_despawns_after_event() {
+        let mut w = test_world();
+        let p = spawn(&mut w, "player", 100.0, 100.0);
+        let d = spawn(&mut w, "dummy", 300.0, 100.0);
+        let mut ev = Vec::new();
+        w.drain_events(&mut ev);
+        let credited = spawn(&mut w, "ally", 600.0, 600.0);
+        w.drain_events(&mut ev);
+        // Owner died before the hit lands: team captured at creation still filters.
+        let stale_owner = Hit {
+            credited,
+            ..hit(&w, p, d, 50)
+        };
+        w.despawn(p);
+        w.drain_events(&mut ev);
+        assert!(w.deal_damage(stale_owner));
+        w.drain_events(&mut ev);
+        assert_eq!(
+            ev,
+            vec![
+                Event::Damaged {
+                    target: d,
+                    owner: p,
+                    credited,
+                    amount: 50
+                },
+                Event::Died { id: d, credited },
+                Event::Despawned {
+                    id: d,
+                    archetype: archetype(&w, "dummy")
+                },
+            ]
+        );
+        assert!(w.entity(d).is_none());
+        assert!(
+            !w.deal_damage(hit(&w, credited, d, 1)),
+            "dead target ignored"
+        );
+    }
+
+    #[test]
+    fn damage_via_command_uses_actor_as_owner() {
+        let mut w = test_world();
+        let p = spawn(&mut w, "player", 100.0, 100.0);
+        let d = spawn(&mut w, "dummy", 300.0, 100.0);
+        let ally = spawn(&mut w, "ally", 500.0, 100.0);
+        for (target, amount) in [(d, 20), (ally, 20), (d, -5)] {
+            let c = cmd(&w, p, CommandKind::Damage { target, amount });
+            w.submit(c);
+        }
+        w.step();
+        assert_eq!(
+            w.entity(d).unwrap().health,
+            30,
+            "negative damage clamps to 0"
+        );
+        assert_eq!(w.entity(ally).unwrap().health, 80);
+    }
+
+    #[test]
+    fn modifier_commands_change_movement_and_clamp_health() {
+        let mut w = test_world();
+        let p = spawn(&mut w, "player", 500.0, 500.0);
+        let m = |stat, op, value| CommandKind::AddModifier {
+            modifier: Modifier {
+                stat,
+                op,
+                value,
+                source: 9,
+            },
+        };
+        for k in [
+            m(StatId::MaxSpeed, ModOp::Mul, 2.0),
+            m(StatId::MaxHealth, ModOp::Add, -60.0),
+        ] {
+            let c = cmd(&w, p, k);
+            w.submit(c);
+        }
+        mv(&mut w, p, 1.0, 0.0);
+        for _ in 0..40 {
+            w.step();
+        }
+        let e = w.entity(p).unwrap();
+        assert!((e.vel.x - 600.0).abs() < 1e-3);
+        assert_eq!((e.health, e.max_health()), (40, 40));
+        let c = cmd(&w, p, CommandKind::RemoveModifiers { source: 9 });
+        w.submit(c);
+        w.step();
+        let e = w.entity(p).unwrap();
+        assert_eq!((e.health, e.max_health()), (40, 100), "health not refilled");
+    }
+
+    #[test]
+    fn grant_element_validates_and_respects_capacity() {
+        let mut w = test_world();
+        let p = spawn(&mut w, "player", 500.0, 500.0);
+        let d = spawn(&mut w, "dummy", 100.0, 100.0);
+        for (actor, e) in [(p, 1), (p, 99), (p, 0), (p, 1), (d, 0)] {
+            let c = cmd(
+                &w,
+                actor,
+                CommandKind::GrantElement {
+                    element: ElementId(e),
+                },
+            );
+            w.submit(c);
+        }
+        w.step();
+        let l = w.entity(p).unwrap().loadout.as_ref().unwrap();
+        assert_eq!(l.elements(), &[ElementId(1), ElementId(0)]);
+        assert_eq!(l.active(), Some(ElementId(1)));
+        assert!(w.entity(d).unwrap().loadout.is_none());
+    }
+
+    #[test]
+    fn spawn_command_validates_archetype() {
+        let mut w = test_world();
+        for a in [archetype(&w, "dummy"), ArchetypeId(999)] {
+            let c = cmd(
+                &w,
+                EntityId::NONE,
+                CommandKind::Spawn {
+                    archetype: a,
+                    x: 50.0,
+                    y: 50.0,
+                },
+            );
+            w.submit(c);
+        }
+        w.step();
+        assert_eq!(w.entities().len(), 1);
+    }
+
+    #[test]
+    fn new_archetype_through_data_only() {
+        let json = crate::testing::TEST_PACK_JSON.replace(
+            r#""archetypes": ["#,
+            r#""archetypes": [
+    { "id": "brute", "team": "enemy", "motion": "steered",
+      "stats": { "max_health": 400, "max_speed": 90, "accel": 300, "radius": 30 } },"#,
+        );
+        let pack = Arc::new(Pack::from_json(&json).unwrap());
+        let mut w = World::new(test_config(), pack);
+        let b = spawn(&mut w, "brute", 500.0, 500.0);
+        mv(&mut w, b, -1.0, 0.0);
+        for _ in 0..60 {
+            w.step();
+        }
+        let e = w.entity(b).unwrap();
+        assert_eq!((e.health, e.radius()), (400, 30.0));
+        assert!((e.vel.x + 90.0).abs() < 1e-3);
+        assert_eq!(w.pack().teams[e.team.0 as usize], "enemy");
+    }
+
+    #[test]
+    fn overlapping_movers_separate_and_static_is_immovable() {
+        let mut w = test_world();
+        let a = spawn(&mut w, "ally", 100.0, 100.0);
+        let b = spawn(&mut w, "ally", 104.0, 100.0);
+        let d = spawn(&mut w, "dummy", 500.0, 500.0);
+        let p = spawn(&mut w, "player", 510.0, 500.0);
         w.step();
         let (pa, pb) = (w.entity(a).unwrap().pos, w.entity(b).unwrap().pos);
-        assert!((pb - pa).length() >= 16.0 - 1e-3);
-        assert!((pa.y - 100.0).abs() < 1e-4 && (pb.y - 100.0).abs() < 1e-4);
+        assert!((pb - pa).length() >= 24.0 - 1e-3);
+        assert_eq!(w.entity(d).unwrap().pos, Vec2::new(500.0, 500.0));
+        assert!(
+            (w.entity(p).unwrap().pos.x - 530.0).abs() < 1e-3,
+            "mover takes full push"
+        );
     }
 
     #[test]
-    fn bouncer_reflects_and_stays_in_bounds() {
-        let mut w = world();
-        let mut e = Entity::new(Kind::Bouncer, Vec2::new(995.0, 500.0));
-        e.vel = Vec2::new(600.0, 0.0);
-        let id = w.spawn(e);
+    fn ballistic_reflects_and_stays_in_bounds() {
+        let mut w = test_world();
+        let id = spawn(&mut w, "bouncer", 995.0, 500.0);
+        w.entities.get_mut(id).unwrap().vel = Vec2::new(600.0, 0.0);
         w.step();
         let e = w.entity(id).unwrap();
         assert!(e.vel.x < 0.0);
-        assert!(e.pos.x <= 1000.0 - e.radius);
+        assert!(e.pos.x <= 1000.0 - e.radius());
     }
 
     #[test]
     fn query_radius_sees_spawns_and_not_despawns() {
-        let mut w = world();
-        let a = w.spawn(Entity::new(Kind::Bouncer, Vec2::new(200.0, 200.0)));
-        let b = w.spawn(Entity::new(Kind::Bouncer, Vec2::new(230.0, 200.0)));
-        let _far = w.spawn(Entity::new(Kind::Bouncer, Vec2::new(600.0, 600.0)));
+        let mut w = test_world();
+        let a = spawn(&mut w, "bouncer", 200.0, 200.0);
+        let b = spawn(&mut w, "bouncer", 230.0, 200.0);
+        spawn(&mut w, "bouncer", 600.0, 600.0);
         let mut out = Vec::new();
         w.query_radius(Vec2::new(210.0, 200.0), 25.0, &mut out);
         assert_eq!(out, vec![a, b]);
@@ -427,108 +786,132 @@ mod tests {
         assert_eq!(out, vec![b]);
     }
 
-    fn dummy() -> Entity {
-        Entity::new(Kind::Bouncer, Vec2::new(300.0, 300.0))
-    }
-
-    #[test]
-    fn hash_covers_world_config() {
-        let base = WorldConfig {
-            width: 1000.0,
-            height: 1000.0,
-            seed: 3,
-            cell_size: 32.0,
-        };
-        let h = World::new(base).state_hash();
-        assert_ne!(
-            h,
-            World::new(WorldConfig {
-                cell_size: 64.0,
-                ..base
-            })
-            .state_hash()
-        );
-        assert_ne!(
-            h,
-            World::new(WorldConfig {
-                width: 1001.0,
-                ..base
-            })
-            .state_hash()
-        );
-        assert_ne!(
-            h,
-            World::new(WorldConfig {
-                height: 999.0,
-                ..base
-            })
-            .state_hash()
-        );
-    }
-
-    #[test]
-    fn hash_covers_vacant_slot_generations() {
-        // Same live entities and RNG; only the vacant slot's generation differs.
-        let (mut a, mut b) = (world(), world());
-        let id = a.spawn(dummy());
-        a.despawn(id);
-        for _ in 0..2 {
-            let id = b.spawn(dummy());
-            b.despawn(id);
-        }
-        assert_ne!(a.state_hash(), b.state_hash());
-        // And it matters: the next spawn gets a different id.
-        assert_ne!(a.spawn(dummy()), b.spawn(dummy()));
-    }
-
-    #[test]
-    fn hash_covers_free_list_order() {
-        let (mut a, mut b) = (world(), world());
-        let (ax, ay) = (a.spawn(dummy()), a.spawn(dummy()));
-        let (bx, by) = (b.spawn(dummy()), b.spawn(dummy()));
-        a.despawn(ax);
-        a.despawn(ay);
-        b.despawn(by);
-        b.despawn(bx);
-        assert_ne!(a.state_hash(), b.state_hash());
-        assert_ne!(a.spawn(dummy()), b.spawn(dummy()));
-    }
-
-    #[test]
-    fn identical_histories_hash_equal() {
-        let run = || {
-            let mut w = world();
-            let ids: Vec<_> = (0..5).map(|_| w.spawn_random_bouncer()).collect();
-            w.despawn(ids[1]);
-            w.despawn(ids[3]);
-            w.step();
-            w.state_hash()
-        };
-        assert_eq!(run(), run());
-    }
-
     #[test]
     fn spawn_and_despawn_emit_events_once() {
-        let mut w = world();
-        let mut ev = Vec::new();
-        w.drain_events(&mut ev);
-        assert_eq!(ev.len(), 1); // player
-        let id = w.spawn_random_bouncer();
+        let mut w = test_world();
+        let bouncer = archetype(&w, "bouncer");
+        let id = w.spawn_random(bouncer);
         assert!(w.despawn(id));
         assert!(!w.despawn(id));
+        let mut ev = Vec::new();
         w.drain_events(&mut ev);
         assert_eq!(
             ev,
             vec![
                 Event::Spawned {
                     id,
-                    kind: Kind::Bouncer
+                    archetype: bouncer
                 },
                 Event::Despawned {
                     id,
-                    kind: Kind::Bouncer
+                    archetype: bouncer
                 }
             ]
         );
+    }
+
+    // --- state hash coverage ---
+
+    fn dummy(w: &mut World) -> EntityId {
+        spawn(w, "bouncer", 300.0, 300.0)
+    }
+
+    #[test]
+    fn hash_covers_world_config_and_pack() {
+        let base = test_config();
+        let h = World::new(base, test_pack()).state_hash();
+        for cfg in [
+            WorldConfig {
+                cell_size: 64.0,
+                ..base
+            },
+            WorldConfig {
+                width: 1001.0,
+                ..base
+            },
+            WorldConfig {
+                height: 999.0,
+                ..base
+            },
+        ] {
+            assert_ne!(h, World::new(cfg, test_pack()).state_hash());
+        }
+        let other = crate::testing::TEST_PACK_JSON.replace("\"radius\": 14", "\"radius\": 15");
+        let pack = Arc::new(Pack::from_json(&other).unwrap());
+        assert_ne!(h, World::new(base, pack).state_hash());
+    }
+
+    #[test]
+    fn hash_covers_vacant_slot_generations() {
+        let (mut a, mut b) = (test_world(), test_world());
+        let id = dummy(&mut a);
+        a.despawn(id);
+        for _ in 0..2 {
+            let id = dummy(&mut b);
+            b.despawn(id);
+        }
+        assert_ne!(a.state_hash(), b.state_hash());
+        assert_ne!(dummy(&mut a), dummy(&mut b));
+    }
+
+    #[test]
+    fn hash_covers_free_list_order() {
+        let (mut a, mut b) = (test_world(), test_world());
+        let (ax, ay) = (dummy(&mut a), dummy(&mut a));
+        let (bx, by) = (dummy(&mut b), dummy(&mut b));
+        a.despawn(ax);
+        a.despawn(ay);
+        b.despawn(by);
+        b.despawn(bx);
+        assert_ne!(a.state_hash(), b.state_hash());
+        assert_ne!(dummy(&mut a), dummy(&mut b));
+    }
+
+    #[test]
+    fn hash_covers_health_modifiers_and_loadout() {
+        let base = || {
+            let mut w = test_world();
+            let p = spawn(&mut w, "player", 500.0, 500.0);
+            (w, p)
+        };
+        let (w0, _) = base();
+        let h0 = w0.state_hash();
+        let (mut w1, p1) = base();
+        w1.entities.get_mut(p1).unwrap().health -= 1;
+        let (mut w2, p2) = base();
+        w2.entities.get_mut(p2).unwrap().stats.add(Modifier {
+            stat: StatId::Accel,
+            op: ModOp::Add,
+            value: 0.0, // resolved value unchanged; the modifier itself is state
+            source: 1,
+        });
+        let (mut w3, p3) = base();
+        w3.entities
+            .get_mut(p3)
+            .unwrap()
+            .loadout
+            .as_mut()
+            .unwrap()
+            .grant(ElementId(0));
+        let hashes = [h0, w1.state_hash(), w2.state_hash(), w3.state_hash()];
+        for i in 0..hashes.len() {
+            for j in i + 1..hashes.len() {
+                assert_ne!(hashes[i], hashes[j], "{i} vs {j}");
+            }
+        }
+    }
+
+    #[test]
+    fn identical_histories_hash_equal() {
+        let run = || {
+            let mut w = test_world();
+            let b = archetype(&w, "bouncer");
+            let ids: Vec<_> = (0..5).map(|_| w.spawn_random(b)).collect();
+            w.despawn(ids[1]);
+            w.despawn(ids[3]);
+            w.step();
+            w.state_hash()
+        };
+        assert_eq!(run(), run());
     }
 }

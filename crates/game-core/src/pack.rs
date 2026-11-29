@@ -1,0 +1,245 @@
+//! Gameplay pack loader: versioned declarative JSON, validated at load.
+//! Schema: docs/contracts/gameplay-pack-v1.md. Bump SCHEMA_VERSION on breaking change.
+
+use crate::entity::Motion;
+use crate::stats::StatId;
+use serde::Deserialize;
+use std::collections::BTreeMap;
+use std::fmt;
+
+pub const SCHEMA_VERSION: u32 = 1;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ArchetypeId(pub u16);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TeamId(pub u8);
+/// Opaque element reference. Element definitions (properties, reactions) arrive in M5.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ElementId(pub u16);
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rules {
+    /// When false, hits between same-team combatants are ignored.
+    #[serde(default)]
+    pub friendly_fire: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Archetype {
+    pub name: String,
+    pub team: TeamId,
+    pub motion: Motion,
+    pub base_stats: [f32; StatId::COUNT],
+    pub loadout_capacity: u8,
+}
+
+#[derive(Clone, Debug)]
+pub struct Pack {
+    pub rules: Rules,
+    pub teams: Vec<String>,
+    pub elements: Vec<String>,
+    pub archetypes: Vec<Archetype>,
+    /// FNV-1a of the source text; part of the world state hash.
+    pub fingerprint: u64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PackError {
+    pub errors: Vec<String>,
+}
+
+impl fmt::Display for PackError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "invalid gameplay pack:\n  {}", self.errors.join("\n  "))
+    }
+}
+impl std::error::Error for PackError {}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPack {
+    schema_version: u32,
+    #[serde(default)]
+    rules: Rules,
+    teams: Vec<String>,
+    #[serde(default)]
+    elements: Vec<String>,
+    archetypes: Vec<RawArchetype>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawArchetype {
+    id: String,
+    team: String,
+    motion: Motion,
+    stats: BTreeMap<String, f32>,
+    #[serde(default)]
+    loadout_capacity: u8,
+}
+
+impl Pack {
+    /// Parse and validate. Collects every validation error rather than stopping at the first.
+    pub fn from_json(text: &str) -> Result<Pack, PackError> {
+        let raw: RawPack = serde_json::from_str(text).map_err(|e| PackError {
+            errors: vec![format!("parse: {e}")],
+        })?;
+        if raw.schema_version != SCHEMA_VERSION {
+            return Err(PackError {
+                errors: vec![format!(
+                    "schema_version {} unsupported (expected {SCHEMA_VERSION})",
+                    raw.schema_version
+                )],
+            });
+        }
+        let mut errors = Vec::new();
+        check_names("teams", &raw.teams, 255, &mut errors);
+        check_names("elements", &raw.elements, u16::MAX as usize, &mut errors);
+        if raw.teams.is_empty() {
+            errors.push("teams: at least one team required".into());
+        }
+
+        let mut archetypes = Vec::new();
+        let ids: Vec<String> = raw.archetypes.iter().map(|a| a.id.clone()).collect();
+        check_names("archetypes", &ids, u16::MAX as usize, &mut errors);
+        for (i, a) in raw.archetypes.iter().enumerate() {
+            let at = format!("archetypes[{i}] ({:?})", a.id);
+            let team = raw.teams.iter().position(|t| *t == a.team);
+            if team.is_none() {
+                errors.push(format!("{at}: unknown team {:?}", a.team));
+            }
+            let mut base = [0.0; StatId::COUNT];
+            for (name, &v) in &a.stats {
+                match StatId::from_name(name) {
+                    None => errors.push(format!("{at}: unknown stat {name:?}")),
+                    Some(s) if !v.is_finite() || v < s.min_value() => errors.push(format!(
+                        "{at}: stat {name} = {v} out of range (min {})",
+                        s.min_value()
+                    )),
+                    Some(s) => base[s as usize] = v,
+                }
+            }
+            for s in StatId::ALL {
+                if !a.stats.contains_key(s.name()) {
+                    errors.push(format!("{at}: missing stat {}", s.name()));
+                }
+            }
+            archetypes.push(Archetype {
+                name: a.id.clone(),
+                team: TeamId(team.unwrap_or(0) as u8),
+                motion: a.motion,
+                base_stats: base,
+                loadout_capacity: a.loadout_capacity,
+            });
+        }
+        if !errors.is_empty() {
+            return Err(PackError { errors });
+        }
+        Ok(Pack {
+            rules: raw.rules,
+            teams: raw.teams,
+            elements: raw.elements,
+            archetypes,
+            fingerprint: text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+                (h ^ b as u64).wrapping_mul(0x100_0000_01b3)
+            }),
+        })
+    }
+
+    pub fn archetype(&self, name: &str) -> Option<ArchetypeId> {
+        self.archetypes
+            .iter()
+            .position(|a| a.name == name)
+            .map(|i| ArchetypeId(i as u16))
+    }
+    pub fn archetype_def(&self, id: ArchetypeId) -> Option<&Archetype> {
+        self.archetypes.get(id.0 as usize)
+    }
+    pub fn team(&self, name: &str) -> Option<TeamId> {
+        self.teams
+            .iter()
+            .position(|t| t == name)
+            .map(|i| TeamId(i as u8))
+    }
+    pub fn element(&self, name: &str) -> Option<ElementId> {
+        self.elements
+            .iter()
+            .position(|e| e == name)
+            .map(|i| ElementId(i as u16))
+    }
+}
+
+fn check_names(what: &str, names: &[String], max: usize, errors: &mut Vec<String>) {
+    if names.len() > max {
+        errors.push(format!(
+            "{what}: {} entries exceeds limit {max}",
+            names.len()
+        ));
+    }
+    for (i, n) in names.iter().enumerate() {
+        if n.trim().is_empty() {
+            errors.push(format!("{what}[{i}]: empty id"));
+        } else if names[..i].contains(n) {
+            errors.push(format!("{what}[{i}]: duplicate id {n:?}"));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::TEST_PACK_JSON;
+
+    fn errors_for(json: &str) -> Vec<String> {
+        Pack::from_json(json).unwrap_err().errors
+    }
+
+    #[test]
+    fn test_pack_loads() {
+        let p = Pack::from_json(TEST_PACK_JSON).unwrap();
+        assert_eq!(p.archetype("dummy"), Some(ArchetypeId(2)));
+        assert_eq!(p.team("enemy"), Some(TeamId(1)));
+        assert_eq!(p.element("water"), Some(ElementId(1)));
+    }
+
+    #[test]
+    fn rejects_bad_refs_values_and_unknown_ids() {
+        let json = r#"{
+          "schema_version": 1,
+          "teams": ["player", "player"],
+          "archetypes": [
+            {"id": "a", "team": "monsters", "motion": "static",
+             "stats": {"max_health": 0, "max_speed": 0, "accel": 0, "radius": 4, "mana": 3}},
+            {"id": "a", "team": "player", "motion": "static",
+             "stats": {"max_health": 10, "max_speed": 0, "accel": 0}}
+          ]
+        }"#;
+        let e = errors_for(json).join("\n");
+        for want in [
+            "teams[1]: duplicate id \"player\"",
+            "archetypes[1]: duplicate id \"a\"",
+            "unknown team \"monsters\"",
+            "stat max_health = 0 out of range",
+            "unknown stat \"mana\"",
+            "missing stat radius",
+        ] {
+            assert!(e.contains(want), "missing error {want:?} in:\n{e}");
+        }
+    }
+
+    #[test]
+    fn rejects_unknown_fields_motion_and_version() {
+        assert!(
+            errors_for(r#"{"schema_version":1,"teams":["t"],"archetypes":[],"typo":1}"#)[0]
+                .contains("unknown field")
+        );
+        let bad_motion = r#"{"schema_version":1,"teams":["t"],"archetypes":[
+            {"id":"a","team":"t","motion":"teleport","stats":{}}]}"#;
+        assert!(errors_for(bad_motion)[0].contains("unknown variant"));
+        assert!(
+            errors_for(r#"{"schema_version":99,"teams":["t"],"archetypes":[]}"#)[0]
+                .contains("unsupported")
+        );
+    }
+}

@@ -1,43 +1,105 @@
 //! Authoritative command ordering: commands apply at their target tick, in (tick, submit order).
+//! Player touch input and AI controllers produce the same commands; `actor` says who acts.
+
+use crate::entity::EntityId;
+use crate::pack::{ArchetypeId, ElementId};
+use crate::stats::{ModOp, Modifier};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum CommandKind {
-    /// Player move intent; clamped to unit length when applied. Persists until replaced.
+    /// Move intent for `actor`; clamped to unit length. Persists until replaced.
     Move { x: f32, y: f32 },
+    /// Debug/system: spawn an archetype (actor ignored; use EntityId::NONE).
+    Spawn {
+        archetype: ArchetypeId,
+        x: f32,
+        y: f32,
+    },
+    /// Debug: `actor` deals `amount` damage to `target` (team filter applies).
+    Damage { target: EntityId, amount: i32 },
+    /// Debug/upgrade: add a stat modifier to `actor`.
+    AddModifier { modifier: Modifier },
+    /// Debug/upgrade: remove `actor`'s modifiers from `source`.
+    RemoveModifiers { source: u32 },
+    /// Debug: grant a stub element to `actor`'s loadout (refused when full).
+    GrantElement { element: ElementId },
+}
+
+impl CommandKind {
+    /// Feed every field into a hasher, for the world state hash.
+    pub fn hash_into(&self, mix: &mut impl FnMut(u64)) {
+        let id = |mix: &mut dyn FnMut(u64), e: EntityId| {
+            mix(((e.index as u64) << 32) | e.generation as u64)
+        };
+        match *self {
+            CommandKind::Move { x, y } => {
+                mix(0);
+                mix(x.to_bits() as u64);
+                mix(y.to_bits() as u64);
+            }
+            CommandKind::Spawn { archetype, x, y } => {
+                mix(1);
+                mix(archetype.0 as u64);
+                mix(x.to_bits() as u64);
+                mix(y.to_bits() as u64);
+            }
+            CommandKind::Damage { target, amount } => {
+                mix(2);
+                id(mix, target);
+                mix(amount as u32 as u64);
+            }
+            CommandKind::AddModifier { modifier: m } => {
+                mix(3);
+                mix(m.stat as u64);
+                mix(matches!(m.op, ModOp::Mul) as u64);
+                mix(m.value.to_bits() as u64);
+                mix(m.source as u64);
+            }
+            CommandKind::RemoveModifiers { source } => {
+                mix(4);
+                mix(source as u64);
+            }
+            CommandKind::GrantElement { element } => {
+                mix(5);
+                mix(element.0 as u64);
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Command {
     /// Tick at whose start the command applies. Late commands apply on the next tick.
     pub tick: u64,
+    pub actor: EntityId,
     pub kind: CommandKind,
 }
 
 #[derive(Default)]
 pub struct CommandQueue {
-    pending: Vec<(u64, u64, CommandKind)>,
+    pending: Vec<(u64, Command)>,
     seq: u64,
 }
 
 impl CommandQueue {
     pub fn push(&mut self, cmd: Command) {
-        self.pending.push((cmd.tick, self.seq, cmd.kind));
+        self.pending.push((self.seq, cmd));
         self.seq += 1;
     }
 
-    /// Pending commands as (tick, kind) in application order, for state hashing.
-    pub fn pending(&self) -> impl Iterator<Item = (u64, CommandKind)> + '_ {
+    /// Pending commands in application order, for state hashing.
+    pub fn pending(&self) -> impl Iterator<Item = &Command> + '_ {
         let mut v: Vec<_> = self.pending.iter().collect();
-        v.sort_by_key(|&&(t, s, _)| (t, s));
-        v.into_iter().map(|&(t, _, k)| (t, k))
+        v.sort_by_key(|(s, c)| (c.tick, *s));
+        v.into_iter().map(|(_, c)| c)
     }
 
     /// Remove and return all commands due at or before `tick`, in stable order.
-    pub fn drain_due(&mut self, tick: u64, out: &mut Vec<CommandKind>) {
+    pub fn drain_due(&mut self, tick: u64, out: &mut Vec<Command>) {
         out.clear();
-        self.pending.sort_by_key(|&(t, s, _)| (t, s));
-        let n = self.pending.partition_point(|&(t, _, _)| t <= tick);
-        out.extend(self.pending.drain(..n).map(|(_, _, k)| k));
+        self.pending.sort_by_key(|(s, c)| (c.tick, *s));
+        let n = self.pending.partition_point(|(_, c)| c.tick <= tick);
+        out.extend(self.pending.drain(..n).map(|(_, c)| c));
     }
 }
 
@@ -48,29 +110,21 @@ mod tests {
     #[test]
     fn due_commands_in_tick_then_submit_order() {
         let mut q = CommandQueue::default();
-        let mv = |x| CommandKind::Move { x, y: 0.0 };
-        q.push(Command {
-            tick: 5,
-            kind: mv(1.0),
-        });
-        q.push(Command {
-            tick: 3,
-            kind: mv(2.0),
-        });
-        q.push(Command {
-            tick: 3,
-            kind: mv(3.0),
-        });
-        q.push(Command {
-            tick: 9,
-            kind: mv(4.0),
-        });
+        let mv = |tick, x| Command {
+            tick,
+            actor: EntityId::NONE,
+            kind: CommandKind::Move { x, y: 0.0 },
+        };
+        q.push(mv(5, 1.0));
+        q.push(mv(3, 2.0));
+        q.push(mv(3, 3.0));
+        q.push(mv(9, 4.0));
         let mut out = Vec::new();
         q.drain_due(5, &mut out);
-        assert_eq!(out, vec![mv(2.0), mv(3.0), mv(1.0)]);
+        assert_eq!(out, vec![mv(3, 2.0), mv(3, 3.0), mv(5, 1.0)]);
         q.drain_due(8, &mut out);
         assert!(out.is_empty());
         q.drain_due(9, &mut out);
-        assert_eq!(out, vec![mv(4.0)]);
+        assert_eq!(out, vec![mv(9, 4.0)]);
     }
 }

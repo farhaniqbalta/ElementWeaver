@@ -1,6 +1,7 @@
 //! Authoritative command ordering: commands apply at their target tick, in (tick, submit order).
 //! Player touch input and AI controllers produce the same commands; `actor` says who acts.
 
+use crate::action::SlotId;
 use crate::entity::EntityId;
 use crate::pack::{ArchetypeId, ElementId};
 use crate::stats::{ModOp, Modifier};
@@ -23,6 +24,27 @@ pub enum CommandKind {
     RemoveModifiers { source: u32 },
     /// Debug: grant a stub element to `actor`'s loadout (refused when full).
     GrantElement { element: ElementId },
+    /// Press an action slot. `aim` (x, y) zero = auto-aim; otherwise manual direction.
+    SlotPress {
+        slot: SlotId,
+        aim_x: f32,
+        aim_y: f32,
+    },
+    /// Release an action slot (ends hold upgrades).
+    SlotRelease { slot: SlotId },
+    /// Manual aim update while a slot is held (drag): re-aims that slot's action if it is
+    /// still in windup, and a pending buffered press for it.
+    SlotAim {
+        slot: SlotId,
+        aim_x: f32,
+        aim_y: f32,
+    },
+    /// Prototype element switch (M3b touch ergonomics): select loadout index. Swap rules,
+    /// costs and timing arrive in M6.
+    SelectElement { index: u8 },
+    /// Release all held slots, drop the input buffer and zero the move intent
+    /// (app pause/resume, focus loss).
+    ClearInput,
 }
 
 impl CommandKind {
@@ -62,6 +84,27 @@ impl CommandKind {
             CommandKind::GrantElement { element } => {
                 mix(5);
                 mix(element.0 as u64);
+            }
+            CommandKind::SlotPress { slot, aim_x, aim_y } => {
+                mix(6);
+                mix(slot.0 as u64);
+                mix(aim_x.to_bits() as u64);
+                mix(aim_y.to_bits() as u64);
+            }
+            CommandKind::SlotRelease { slot } => {
+                mix(7);
+                mix(slot.0 as u64);
+            }
+            CommandKind::ClearInput => mix(8),
+            CommandKind::SlotAim { slot, aim_x, aim_y } => {
+                mix(9);
+                mix(slot.0 as u64);
+                mix(aim_x.to_bits() as u64);
+                mix(aim_y.to_bits() as u64);
+            }
+            CommandKind::SelectElement { index } => {
+                mix(10);
+                mix(index as u64);
             }
         }
     }

@@ -1,13 +1,14 @@
 //! Gameplay pack loader: versioned declarative JSON, validated at load.
-//! Schema: docs/contracts/gameplay-pack-v1.md. Bump SCHEMA_VERSION on breaking change.
+//! Schema: docs/contracts/gameplay-pack-v2.md. Bump SCHEMA_VERSION on breaking change.
 
+use crate::action::{build_actions, Action, ActionId, RawAction, SlotId, MAX_SLOTS};
 use crate::entity::Motion;
 use crate::stats::StatId;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ArchetypeId(pub u16);
@@ -17,12 +18,39 @@ pub struct TeamId(pub u8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ElementId(pub u16);
 
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct Rules {
     /// When false, hits between same-team combatants are ignored.
-    #[serde(default)]
     pub friendly_fire: bool,
+    /// How long a press waits for a legal moment to start (ticks).
+    pub input_buffer_ticks: u32,
+    /// Ultimate meter cap and gain per point of damage credited to an actor.
+    pub meter_max: f32,
+    pub meter_per_damage: f32,
+    /// Auto-aim (zero aim vector): search range and cone around facing.
+    pub auto_aim_range: f32,
+    pub auto_aim_cone_deg: f32,
+    /// Optional assist for manual `enemy` aim: an enemy within this cone around the drag
+    /// direction pulls the aim toward it by `aim_assist_strength` (0 = pure manual, the
+    /// default: manual overrides assistance). Point aim is never assisted. Provisional.
+    pub aim_assist_cone_deg: f32,
+    pub aim_assist_strength: f32,
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        Self {
+            friendly_fire: false,
+            input_buffer_ticks: 8,
+            meter_max: 100.0,
+            meter_per_damage: 1.0,
+            auto_aim_range: 300.0,
+            auto_aim_cone_deg: 120.0,
+            aim_assist_cone_deg: 30.0,
+            aim_assist_strength: 0.0,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -32,6 +60,8 @@ pub struct Archetype {
     pub motion: Motion,
     pub base_stats: [f32; StatId::COUNT],
     pub loadout_capacity: u8,
+    /// Base action per slot (index = SlotId); None = slot unused by this archetype.
+    pub slots: Vec<Option<ActionId>>,
 }
 
 /// Validated, immutable pack. Fields are private and only `from_json` constructs it, so
@@ -41,6 +71,8 @@ pub struct Pack {
     rules: Rules,
     teams: Vec<String>,
     elements: Vec<String>,
+    slots: Vec<String>,
+    actions: Vec<Action>,
     archetypes: Vec<Archetype>,
     fingerprint: u64,
 }
@@ -66,6 +98,10 @@ struct RawPack {
     teams: Vec<String>,
     #[serde(default)]
     elements: Vec<String>,
+    #[serde(default)]
+    slots: Vec<String>,
+    #[serde(default)]
+    actions: Vec<RawAction>,
     archetypes: Vec<RawArchetype>,
 }
 
@@ -78,6 +114,9 @@ struct RawArchetype {
     stats: BTreeMap<String, f32>,
     #[serde(default)]
     loadout_capacity: u8,
+    /// slot name -> base action id
+    #[serde(default)]
+    slots: BTreeMap<String, String>,
 }
 
 impl Pack {
@@ -100,6 +139,26 @@ impl Pack {
         if raw.teams.is_empty() {
             errors.push("teams: at least one team required".into());
         }
+        let r = &raw.rules;
+        if r.input_buffer_ticks > 120
+            || !(r.meter_max > 0.0 && r.meter_max <= 1_000_000.0)
+            || !(0.0..=1000.0).contains(&r.meter_per_damage)
+            || !(0.0..=4096.0).contains(&r.auto_aim_range)
+            || !(r.auto_aim_cone_deg > 0.0 && r.auto_aim_cone_deg <= 360.0)
+            || !(0.0..=360.0).contains(&r.aim_assist_cone_deg)
+            || !(0.0..=1.0).contains(&r.aim_assist_strength)
+        {
+            errors.push(
+                "rules: input_buffer_ticks <= 120, meter_max in (0, 1e6], meter_per_damage in \
+                 [0, 1000], auto_aim_range in [0, 4096], auto_aim_cone_deg in (0, 360], \
+                 aim_assist_cone_deg in [0, 360], aim_assist_strength in [0, 1]"
+                    .into(),
+            );
+        }
+        check_names("slots", &raw.slots, MAX_SLOTS, &mut errors);
+        let action_names: Vec<String> = raw.actions.iter().map(|a| a.id().to_string()).collect();
+        check_names("actions", &action_names, u16::MAX as usize, &mut errors);
+        let actions = build_actions(&raw.actions, &raw.slots, r.meter_max, &mut errors);
 
         let mut archetypes = Vec::new();
         let ids: Vec<String> = raw.archetypes.iter().map(|a| a.id.clone()).collect();
@@ -128,12 +187,23 @@ impl Pack {
                     errors.push(format!("{at}: missing stat {}", s.name()));
                 }
             }
+            let mut slots = vec![None; raw.slots.len()];
+            for (slot, action) in &a.slots {
+                let si = raw.slots.iter().position(|s| s == slot);
+                let ai = action_names.iter().position(|n| n == action);
+                match (si, ai) {
+                    (None, _) => errors.push(format!("{at}: unknown slot {slot:?}")),
+                    (_, None) => errors.push(format!("{at}: unknown action {action:?}")),
+                    (Some(si), Some(ai)) => slots[si] = Some(ActionId(ai as u16)),
+                }
+            }
             archetypes.push(Archetype {
                 name: a.id.clone(),
                 team: TeamId(team.unwrap_or(0) as u8),
                 motion: a.motion,
                 base_stats: base,
                 loadout_capacity: a.loadout_capacity,
+                slots,
             });
         }
         if !errors.is_empty() {
@@ -143,6 +213,8 @@ impl Pack {
             rules: raw.rules,
             teams: raw.teams,
             elements: raw.elements,
+            slots: raw.slots,
+            actions,
             archetypes,
             fingerprint: text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
                 (h ^ b as u64).wrapping_mul(0x100_0000_01b3)
@@ -158,6 +230,27 @@ impl Pack {
     }
     pub fn elements(&self) -> &[String] {
         &self.elements
+    }
+    pub fn slots(&self) -> &[String] {
+        &self.slots
+    }
+    pub fn actions(&self) -> &[Action] {
+        &self.actions
+    }
+    pub fn action(&self, name: &str) -> Option<ActionId> {
+        self.actions
+            .iter()
+            .position(|a| a.name == name)
+            .map(|i| ActionId(i as u16))
+    }
+    pub fn action_def(&self, id: ActionId) -> Option<&Action> {
+        self.actions.get(id.0 as usize)
+    }
+    pub fn slot(&self, name: &str) -> Option<SlotId> {
+        self.slots
+            .iter()
+            .position(|s| s == name)
+            .map(|i| SlotId(i as u8))
     }
     pub fn archetypes(&self) -> &[Archetype] {
         &self.archetypes
@@ -226,7 +319,7 @@ mod tests {
     #[test]
     fn rejects_bad_refs_values_and_unknown_ids() {
         let json = r#"{
-          "schema_version": 1,
+          "schema_version": 2,
           "teams": ["player", "player"],
           "archetypes": [
             {"id": "a", "team": "monsters", "motion": "static",
@@ -254,15 +347,66 @@ mod tests {
     #[test]
     fn rejects_unknown_fields_motion_and_version() {
         assert!(
-            errors_for(r#"{"schema_version":1,"teams":["t"],"archetypes":[],"typo":1}"#)[0]
+            errors_for(r#"{"schema_version":2,"teams":["t"],"archetypes":[],"typo":1}"#)[0]
                 .contains("unknown field")
         );
-        let bad_motion = r#"{"schema_version":1,"teams":["t"],"archetypes":[
+        let bad_motion = r#"{"schema_version":2,"teams":["t"],"archetypes":[
             {"id":"a","team":"t","motion":"teleport","stats":{}}]}"#;
         assert!(errors_for(bad_motion)[0].contains("unknown variant"));
         assert!(
             errors_for(r#"{"schema_version":99,"teams":["t"],"archetypes":[]}"#)[0]
                 .contains("unsupported")
         );
+    }
+
+    #[test]
+    fn action_refs_and_ranges_validated() {
+        let json = r#"{
+          "schema_version": 2,
+          "teams": ["t"],
+          "slots": ["strike", "dodge"],
+          "actions": [
+            {"id": "a", "windup": 0, "active": 0, "recovery": 0},
+            {"id": "b", "windup": 2, "active": 0, "recovery": 5,
+             "hitbox": {"shape": "arc", "range": 40, "angle_deg": 400, "damage": -1},
+             "cancels": [{"from": 3, "to": 99, "into": ["jump"]}],
+             "combo_next": "nope", "hold": {"ticks": 0, "into": "a"},
+             "invulnerable": [5, 2], "meter_cost": 500,
+             "movement": {"speed_mul": 9}}
+          ],
+          "archetypes": [
+            {"id": "x", "team": "t", "motion": "steered",
+             "stats": {"max_health": 1, "max_speed": 1, "accel": 1, "radius": 1},
+             "slots": {"strike": "missing", "parry": "a"}}
+          ]
+        }"#;
+        let e = errors_for(json).join("\n");
+        for want in [
+            "actions[0] (\"a\"): windup + active + recovery must be >= 1",
+            "hitbox requires active > 0",
+            "hitbox geometry out of range",
+            "hitbox damage -1 out of range",
+            "cancels[0]: window 3..=99 outside action",
+            "cancels[0]: unknown slot \"jump\"",
+            "unknown combo_next \"nope\"",
+            "hold.ticks must be >= 1",
+            "invulnerable 5..=2 outside action",
+            "meter_cost 500 out of range",
+            "movement speed_mul",
+            "unknown action \"missing\"",
+            "unknown slot \"parry\"",
+        ] {
+            assert!(e.contains(want), "missing error {want:?} in:\n{e}");
+        }
+    }
+
+    #[test]
+    fn rules_default_and_validate() {
+        let p = Pack::from_json(TEST_PACK_JSON).unwrap();
+        assert_eq!(p.rules().input_buffer_ticks, 8);
+        let bad =
+            TEST_PACK_JSON.replace(r#""auto_aim_cone_deg": 120"#, r#""auto_aim_cone_deg": 0"#);
+        assert_ne!(bad, TEST_PACK_JSON);
+        assert!(errors_for(&bad)[0].contains("rules:"));
     }
 }

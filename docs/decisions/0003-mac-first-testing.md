@@ -11,8 +11,8 @@
 - Relative performance: regressions found on the Mac also apply to the iPad.
 
 **Requires the iPad:**
-- Multitouch and the touch-layout playtest (M3).
-- Absolute performance, thermals, frame-time distribution (M6 benchmark, and any perf claim).
+- Multitouch and the touch-layout playtest (M3b).
+- Absolute performance, thermals, frame-time distribution (M4 horde slice, M7 gate, and any perf claim).
 - Packaging and signing health: `scripts/build-ios.sh <udid>` at least once per milestone.
 
 **Rule:** A milestone is not done until its "iPad check" line passes. Mac-only performance numbers are never reported as device results.

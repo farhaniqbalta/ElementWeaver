@@ -3,7 +3,7 @@
 Index only. One line per work item; details live in the linked doc.
 Format: `- YYYY-MM-DD · M<n> · <title> — <status> → [work/NNNN](work/NNNN-slug.md)`
 
-Milestones: [M0](milestones/M0-repo-foundation.md) · [M1](milestones/M1-ipad-poc.md) · [M2](milestones/M2-core-sim.md) · [M3](milestones/M3-combat.md) · [M4](milestones/M4-elements-reactions.md) · [M5](milestones/M5-loadout.md) · [M6](milestones/M6-hordes.md) · [M7](milestones/M7-arena.md) · [M8](milestones/M8-run-progression.md)
+Milestones: [M0](milestones/M0-repo-foundation.md) · [M1](milestones/M1-ipad-poc.md) · [M2](milestones/M2-core-sim.md) · [M3a](milestones/M3a-actors-data.md) · [M3b](milestones/M3b-actions-touch.md) · [M4](milestones/M4-horde-slice.md) · [M5](milestones/M5-elements-reactions.md) · [M6](milestones/M6-loadout.md) · [M7](milestones/M7-hordes-full.md) · [M8](milestones/M8-companion.md) · [M9](milestones/M9-arena.md) · [M10a](milestones/M10a-waves-endless.md) · [M10b](milestones/M10b-economy-run-save.md) · [M11](milestones/M11-app-shell.md) — plan: [ADR 0005](decisions/0005-replan-after-review.md)
 
 - 2026-11-29 · M0 · Repo scaffold, docs/worklog convention — done → [work/0001](work/0001-repo-scaffold.md)
 - 2026-11-29 · M0 · Published public repo github.com/farhaniqbalta/ElementWeaver — done → [work/0001](work/0001-repo-scaffold.md)
@@ -13,3 +13,4 @@ Milestones: [M0](milestones/M0-repo-foundation.md) · [M1](milestones/M1-ipad-po
 - 2026-11-29 · M2 · Core sim: entities, grid, clock, commands, collisions, contract v1, replay, interpolation — done → [work/0004](work/0004-m2-core-sim.md)
 - 2026-11-29 · M2 · External review fixes: renderer-free core contract, full-state hash, replay log test, grid stress, pinning + CI + smoke test, bench methodology — done → [work/0005](work/0005-m2-review-fixes.md)
 - 2026-11-29 · M2 · PR #1 review P1 fixes: full-state hash (config, vacant generations, free list) + bench run-id verification — done → [work/0006](work/0006-pr1-review-p1-fixes.md)
+- 2026-11-29 · plan · Milestone review (6 reviewers) + re-plan M3a–M11 + companion requirement — done → [reviews/2026-11-29](reviews/2026-11-29-milestone-review.md) · [ADR 0005](decisions/0005-replan-after-review.md) · [addendum 001](requirements-addendum-001-companion.md)

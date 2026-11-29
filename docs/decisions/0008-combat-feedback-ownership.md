@@ -17,3 +17,5 @@
 **Settings:** `feedback.gd` exposes `shake_scale` (0 = off), flash duration and sound volume, ready for the M11 accessibility settings.
 
 **Not done:** enemy hit-reaction animations and stagger. They need enemy behaviour (M4). Placeholder assets only: the sound is procedurally generated, and there are no art dependencies.
+
+**Amendment (M4, [ADR 0010](0010-horde-ai-navigation.md#adr-0008-amendment-attacker-hitstop-once-per-action-instance)):** the attacker freezes only on its action instance's first landed hit (same-tick hits share it). Without this, a stream of new targets entering a long active hitbox could keep the attacker frozen indefinitely. Targets still freeze on every landed hit. Presentation in M4 adds bounded decorative defeat rings, enemy windup and lunge-lane telegraphs, and per-frame audio caps in `feedback.gd`.

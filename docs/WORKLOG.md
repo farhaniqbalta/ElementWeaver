@@ -21,4 +21,4 @@ Milestones: [M0](milestones/M0-repo-foundation.md) · [M1](milestones/M1-ipad-po
 - 2026-11-29 · M3b · Closure review: manual aim overrides by default, intent-bounded tap assist, fast-strike limitation + research questions documented — done; iPad session pending → [work/0011](work/0011-m3b-closure.md)
 - 2026-11-29 · M3b · iPad closure: production bench, latency p50 56.9 ms, touches, owner combat-feel gate pass — **M3b done** → [work/0011](work/0011-m3b-closure.md) · [playtest](playtests/M3b-2026-11-29.md)
 - 2026-11-29 · plan · Game-design and roadmap reconciliation — ready for design review → [work/0012](work/0012-game-design-reconciliation.md)
-- 2026-11-29 · M4 · Horde slice implementation plan — in progress → [work/0013](work/0013-m4-horde-slice.md)
+- 2026-11-29 · M4 · Horde slice: maps, flow fields, AI/admission, spawner, fixtures, bench, presentation — implemented; device bench done; gameplay acceptance pending → [work/0013](work/0013-m4-horde-slice.md) · [ADR 0010](decisions/0010-horde-ai-navigation.md) · [bench/m4](bench/m4-horde.md) · [playtest protocol draft](playtests/M4-protocol-draft.md)

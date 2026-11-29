@@ -2,9 +2,11 @@
 # Run the in-app benchmark sweep on an installed iPad build and print the results.
 # Each run gets a unique id; results are accepted only if the pulled file carries that id
 # and its completion line (rejects stale files from earlier runs and incomplete runs).
-# The iPad must be unlocked. Usage: scripts/bench-ios.sh <device-id> [seconds=60]
+# The iPad must be unlocked.
+# Usage: scripts/bench-ios.sh <device-id> [seconds=60] [mode=legacy|horde]
+#   legacy: historical bouncer sweep (M1-M3b baseline); horde: M4 workloads (spec v0, ~3 min).
 set -euo pipefail
-D="$1"; SECS="${2:-60}"
+D="$1"; SECS="${2:-60}"; MODE="${3:-legacy}"
 BUNDLE=dev.elementweaver.poc
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$(uuidgen | cut -c1-8)"
 OUT=$(mktemp -d)
@@ -12,7 +14,7 @@ echo "bench run_id=$RUN_ID" >&2
 # "++" is Godot's user-args separator; devicectl swallows "--".
 # The launch is killed after $SECS (it waits for app exit); completion is checked below.
 ( perl -e "alarm $SECS; exec @ARGV" xcrun devicectl device process launch \
-  --device "$D" --console --terminate-existing "$BUNDLE" ++ --bench "--bench-id=$RUN_ID" \
+  --device "$D" --console --terminate-existing "$BUNDLE" ++ --bench "--bench-id=$RUN_ID" "--bench-mode=$MODE" \
   >"$OUT/launch.log" 2>&1 ) 2>/dev/null || true
 grep -q "Launched application" "$OUT/launch.log" || { echo "launch failed:" >&2; cat "$OUT/launch.log" >&2; exit 1; }
 xcrun devicectl device copy from --device "$D" --domain-type appDataContainer \

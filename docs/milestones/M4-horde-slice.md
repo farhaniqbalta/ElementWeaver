@@ -1,6 +1,6 @@
 # M4 — Horde combat slice
 
-**Status:** Scope approved. Implementation awaits explicit owner authorization. M3b is complete and merged through PR #5. Its action, input and feedback foundations are dependencies. [M3b closure](../work/0011-m3b-closure.md) · [Gameplay pack v2](../contracts/gameplay-pack-v2.md) · [Snapshot v4](../contracts/snapshot-v4.md)
+**Status:** Implementation authorized and complete for review on branch `m4-horde-slice` ([work/0013](../work/0013-m4-horde-slice.md)). Automated and device-benchmark evidence is recorded. Gameplay acceptance is **pending** the device pilot and formal playtest. M3b is complete and merged through PR #5. Its action, input and feedback foundations are dependencies. [M3b closure](../work/0011-m3b-closure.md) · [Gameplay pack v3](../contracts/gameplay-pack-v3.md) · [Snapshot v5](../contracts/snapshot-v5.md)
 
 ## Objective and approved scope
 

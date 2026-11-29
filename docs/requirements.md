@@ -242,7 +242,7 @@ The [M1](bench/m1-poc.md), [M2](bench/m2-core-sim.md) and [M3b](bench/m3b-action
 
 ## 8. Development boundaries and immediate direction
 
-M0–M3b are complete. Follow the [roadmap](roadmap.md). M4 is the next milestone and requires explicit implementation authorization. Use usable placeholder feedback throughout, with each gameplay gate alongside its engineering and device evidence. Select the production renderer and production asset workflow through matched representative samples, measured device cost and authoring practicality.
+M0–M3b are complete. Follow the [roadmap](roadmap.md). M4 is implemented and awaits completion review, with gameplay acceptance pending the device playtest. Use usable placeholder feedback throughout, with each gameplay gate alongside its engineering and device evidence. Select the production renderer and production asset workflow through matched representative samples, measured device cost and authoring practicality.
 
 Keep new capabilities tied to concrete gameplay evidence and separate planning. Exclude general-purpose scripting, arbitrary effect graphs, full material or fluid simulation, GPU-authoritative gameplay, per-enemy pathfinding, speculative multithreading, a second production renderer, broad procedural generation, and advanced physical destruction from the initial roadmap.
 

@@ -1,6 +1,17 @@
-# Snapshot / event contract v4
+# Snapshot / event contract v5
 
-**Source of truth:** `crates/game-core/src/snapshot.rs`. `CONTRACT_VERSION = 4`, exposed to GDScript as `Sim.CONTRACT_VERSION`. Bump it on any layout change.
+**Source of truth:** `crates/game-core/src/snapshot.rs`. `CONTRACT_VERSION = 5`, exposed to GDScript as `Sim.CONTRACT_VERSION`. Bump it on any layout change.
+
+**Changes from v4 (M4):** the per-entity and event record layouts are **unchanged**. These changed:
+- **Coordinates and world setup.** The world comes from pack map data. The viewport-driven `setup(size, seed)` is retired and replaced by:
+  - `start_encounter(fixture, pressure, seed)`;
+  - `start_sandbox(map, seed)`;
+  - `start_workload(name, seed)` (benchmark);
+  - `start_bouncer_world(seed)` (historical 1366×1024 baseline).
+- **Commands.** New `SetObstacle{index, enabled}` (system).
+- **Bridge queries.** `world_size`, `map_colliders`, `map_spawn_points`, `encounter_names`, `pressure_names`, `encounter_status`, `debug_flow_field(class)`, `player_pressure(radius)`, `player_id`, `diagnostics`, `archetype_count`.
+- **`action_hitbox`** adds `lunge_dist` and `lunge_from`.
+- **MultiMesh transform buffer** (bridge-only, not part of the core contract): stride 12 (2D transform plus per-archetype colour from `set_archetype_colors`).
 
 **Changes from v3 (M3b design review):**
 - the int record adds `hitstop` (stride 12) and the float record adds `reach` (stride 11);
@@ -42,7 +53,8 @@ Every per-entity buffer lists live entities in the **same stable slot order**. O
   - A direct `Damage` command from a dead or absent actor is rejected.
 - **Died** precedes the entity's `despawned` event.
 - Events accumulate until drained; the presentation must drain them every frame.
-- **Coordinates:** world units are viewport pixels for now (arena = viewport size at `setup`), with +y pointing down. Arena size moves to map data in M4.
+- **Coordinates:** world units come from the pack map (the graybox is 2400×1600), with +y pointing down. The camera follows the player inside the map bounds.
+- **Defeat:** `died` and `despawned` arrive on the authoritative death tick. Threat, targeting and hitboxes are gone from that tick. Decorative defeat presentation uses the previous frame's snapshot position for the same (index, generation). An actor that spawned and died between two frames has no cached position, and the debug presentation skips its decoration. Events carry no positions; review that only if this demonstrably limits required cues.
 
 ## Inputs (commands)
 Every command has a `tick`, an `actor` and a `kind`. Touch input and AI controllers produce the same commands.
@@ -55,6 +67,8 @@ Every command has a `tick`, an `actor` and a `kind`. Touch input and AI controll
 | `SlotAim{slot,aim}` | `submit_slot_aim(slot, aim)` | Manual aim while held (drag). Re-aims that slot's action **only during windup**, plus a buffered press. For point actions, \|aim\| ≤ 1 is the fraction of range. |
 | `SelectElement{index}` | `submit_select_element(i)` | **Prototype** element switch for touch ergonomics. M6 replaces it with real swap rules. |
 | `ClearInput` | `submit_clear_input()`; also sent by `set_paused` | Clears held slots, the input buffer and the move intent. |
+| `SetObstacle{index,enabled}` | none (core/system) | Enables or disables a map collider. Unknown indexes are ignored. Navigation rebuilds from the new walkability. |
+| AI | none | AI actors issue `Move`, `SlotPress` and `SlotRelease` from the core think pass (ADR 0010). They are not queued, so replays need only external commands. |
 | `Spawn{archetype,x,y}` | `debug_spawn(name, pos)` | Dev only. Validated (unknown archetype ignored). |
 | `Damage{target,amount}` | `debug_pulse(radius, amount)` | Dev only. The actor must be alive; it is owner and credited. The team filter applies; amounts ≤ 0 are no-ops. |
 | `AddModifier` / `RemoveModifiers` | `debug_add_modifier(stat, mul, value, source)` | Dev only now; upgrades use the same path in M10b. Validated when executed: the value must be finite, Add needs \|v\| ≤ 1e6 and Mul needs 0–100, or the modifier is rejected with no state change. |

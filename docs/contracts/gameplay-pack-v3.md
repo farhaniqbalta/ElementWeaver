@@ -1,10 +1,12 @@
-# Gameplay pack schema v2
+# Gameplay pack schema v3
 
-**Source of truth:** `crates/game-core/src/pack.rs` and `action.rs` (`SCHEMA_VERSION = 2`). **v2 adds** `slots`, `actions`, the archetype `slots` map, and input/aim/meter rules. The shipped pack is `packs/gameplay/elemental/pack.json`. The bridge embeds it at compile time for now; moving to a runtime `res://` load is a marked shortcut.
+**Source of truth:** `crates/game-core/src/pack.rs`, `action.rs`, `map.rs`, `ai.rs` and `encounter.rs` (`SCHEMA_VERSION = 3`).
+- **v3 (M4)** adds `maps`, `nav_classes`, the archetype `ai` block, `pressure` profiles and `encounters`. It is a breaking change: `schema_version` must be 3. See [M4 data](#m4-maps-ai-pressure-and-encounters).
+- **v2** added `slots`, `actions`, the archetype `slots` map, and input/aim/meter rules. The shipped pack is `packs/gameplay/elemental/pack.json`. The bridge embeds it at compile time for now; moving to a runtime `res://` load is a marked shortcut.
 
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "rules": { "friendly_fire": false },
   "teams": ["player", "enemy"],
   "elements": ["fire", "water", "earth", "air"],
@@ -69,3 +71,59 @@ The pack's text fingerprint is part of the world state hash.
 - A single modifier must be finite, with Add |v| ≤ 1e6 and Mul in [0, 100]. Otherwise it is rejected and state is unchanged.
 
 **Immutability:** `Pack` fields are private and only `Pack::from_json` builds one, so the validated contents can't drift from the fingerprint.
+
+## M4: maps, AI, pressure and encounters
+
+All of these fields are optional and default to empty. Validation collects every error, each with a path.
+
+```json
+"maps": [ { "id": "graybox", "width": 2400, "height": 1600, "nav_cell": 32, "player_start": [1200, 1000],
+  "colliders": [ { "shape": "aabb", "min": [300, 500], "max": [900, 560] },
+                 { "shape": "circle", "center": [1500, 600], "radius": 60 } ],
+  "spawn_points": [ { "id": "north", "pos": [1200, 60] } ],
+  "sources": [ { "id": "pool_east", "kind": "water", "pos": [2050, 1350] } ] } ],
+"nav_classes": [ { "id": "small", "clearance": 10 } ],
+"pressure": [ { "id": "default", "max_attackers": 2, "role_caps": { "rusher": 1 },
+                "attack_gap_ticks": 30, "retarget_ticks": 30 } ],
+"encounters": [ { "id": "small_swarm", "map": "graybox", "live_cap": 40, "max_spawns_per_tick": 8,
+  "groups": [ { "archetype": "swarm", "count": 14, "pattern": "front", "points": ["north"],
+                "width": 500, "jitter": 20, "at": 60, "every": 0, "times": 1, "max_alive": 0 } ] } ]
+```
+
+### Maps
+| Field | Meaning |
+| --- | --- |
+| `width`, `height` | World size in [64, 16384]. Arena bounds, the spatial grid and camera limits come from this. |
+| `nav_cell` | Navigation cell size in [8, 256]; at most 65,536 cells. |
+| `player_start` | Inside the map and outside every collider. |
+| `colliders` | Static `aabb {min, max}` (min < max) and `circle {center, radius}`. Actors are pushed out of them. Runtime enable and disable go through the `SetObstacle` command (state hash and nav rebuild). |
+| `spawn_points` | Unique ids, inside the map and outside colliders. |
+| `sources` | `{id, kind, pos}` placements prepared for M5/M9. M4 only validates and exposes them. |
+
+Walkability is derived per `nav_classes` entry: a cell is walkable when an actor of that clearance centred there stays inside the map and clear of every enabled collider.
+
+### Archetype `ai`
+`{nav_class, role, attack_slot, attack_range}`. It requires `motion: "steered"` and an action for `attack_slot` on that archetype. `role` is a free label, used by pressure `role_caps`. `attack_range` is the edge-to-edge distance in [0, 1024] at which the actor may request its attack. Behaviour is defined in [ADR 0010](../decisions/0010-horde-ai-navigation.md).
+
+### Pressure
+| Field | Meaning |
+| --- | --- |
+| `max_attackers` | [1, 1024] committed attackers (windup or active) per target. |
+| `role_caps` | Per role, committed attackers of that role per target. Unknown roles are rejected. |
+| `attack_gap_ticks` | ≤ 600 ticks between two admitted attack starts on the same target. |
+| `retarget_ticks` | [1, 600] ticks an actor keeps its target before re-reading the flow field. |
+
+A pressure profile is selected when an encounter starts. Worlds without a selection use the pack's first profile, or an unbounded one if the pack defines none.
+
+### Encounters
+| Field | Meaning |
+| --- | --- |
+| `map` | The map whose world runs the encounter. |
+| `live_cap` | [1, 4096] live encounter actors. Due spawns beyond it wait in order. |
+| `max_spawns_per_tick` | [1, 1024] spawn budget per tick. Default 8. |
+| `groups[].pattern` | `front`: `count` spread evenly over `width`, perpendicular to the direction from each point to the map centre. `lanes`: round-robin over `points`; lane k enters `stagger` ticks after lane k−1. |
+| `groups[].at` / `every` / `times` | First wave (ticks after start), repeat interval, and number of waves (0 = unlimited; repeats need `every` > 0). |
+| `groups[].jitter` | Seeded random offset radius in [0, 1024]. |
+| `groups[].max_alive` | Skip a wave while that many of the group's actors are alive or pending (0 = no limit). |
+
+The pending spawn queue is bounded at 2 × `live_cap`. Requests beyond it are dropped and counted (`dropped` in the encounter status). Encounters whose ids start with `bench_` are benchmark workloads ([workload spec](../bench/horde-workload.md)) and are hidden from the fixture menu.

@@ -1,6 +1,6 @@
 # Development roadmap
 
-Use the linked milestones for scope and exit evidence. The [game design](game-design.md), [requirements](requirements.md), [decision register](design-decisions.md) and [gameplay gate policy](decisions/0009-gameplay-quality-gates.md) govern decisions. M4 implementation awaits explicit authorization.
+Use the linked milestones for scope and exit evidence. The [game design](game-design.md), [requirements](requirements.md), [decision register](design-decisions.md) and [gameplay gate policy](decisions/0009-gameplay-quality-gates.md) govern decisions. M4 is implemented and awaits completion review; its gameplay acceptance is pending.
 
 ## Completed
 

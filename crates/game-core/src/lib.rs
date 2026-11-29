@@ -3,14 +3,20 @@
 pub mod clock;
 pub mod command;
 pub mod entity;
+pub mod loadout;
+pub mod pack;
 pub mod rng;
 pub mod snapshot;
 pub mod spatial;
+pub mod stats;
+pub mod testing;
 pub mod vec2;
 pub mod world;
 
 pub use clock::{Clock, DT, TICK_HZ};
 pub use command::{Command, CommandKind};
-pub use entity::{Entity, EntityId, Kind};
+pub use entity::{Entity, EntityId, Motion};
+pub use pack::{ArchetypeId, ElementId, Pack, PackError, TeamId};
+pub use stats::{ModOp, Modifier, StatId};
 pub use vec2::Vec2;
-pub use world::{Event, World, WorldConfig};
+pub use world::{Event, Hit, World, WorldConfig};

@@ -14,3 +14,5 @@ Milestones: [M0](milestones/M0-repo-foundation.md) · [M1](milestones/M1-ipad-po
 - 2026-11-29 · M2 · External review fixes: renderer-free core contract, full-state hash, replay log test, grid stress, pinning + CI + smoke test, bench methodology — done → [work/0005](work/0005-m2-review-fixes.md)
 - 2026-11-29 · M2 · PR #1 review P1 fixes: full-state hash (config, vacant generations, free list) + bench run-id verification — done → [work/0006](work/0006-pr1-review-p1-fixes.md)
 - 2026-11-29 · plan · Milestone review (6 reviewers) + re-plan M3a–M11 + companion requirement — done → [reviews/2026-11-29](reviews/2026-11-29-milestone-review.md) · [ADR 0005](decisions/0005-replan-after-review.md) · [addendum 001](requirements-addendum-001-companion.md)
+- 2026-11-29 · M3a · Actor-agnostic commands, teams + attribution, health/death, pack loader, stat modifiers, stub loadout, contract v2, debug commands — done → [work/0007](work/0007-m3a-actors-data.md)
+- 2026-11-29 · M3a · PR #4 review fixes: dead-actor damage, bounded stats, broad-phase radius, compile-time debug feature, damage semantics — done → [work/0008](work/0008-pr4-review-fixes.md)

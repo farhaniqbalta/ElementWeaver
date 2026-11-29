@@ -1,24 +1,37 @@
-//! Snapshot/event contract v1: flat, batched buffers for presentation consumers.
-//! Layout is documented in docs/contracts/snapshot-v1.md; bump CONTRACT_VERSION on change.
-//! All buffers list live entities in the same stable slot order.
+//! Snapshot/event contract v2: flat, batched buffers for presentation consumers.
+//! Layout is documented in docs/contracts/snapshot-v2.md; bump CONTRACT_VERSION on change.
+//! All per-entity buffers list live entities in the same stable slot order.
 //! Renderer-independent: renderer-specific layouts (e.g. Godot MultiMesh) live in the bridge.
 
-use crate::entity::Kind;
+use crate::entity::EntityId;
 use crate::world::{Event, World};
 
-pub const CONTRACT_VERSION: u32 = 1;
-/// [index, generation, kind, flags(reserved=0)]
-pub const INT_STRIDE: usize = 4;
+pub const CONTRACT_VERSION: u32 = 2;
+/// [index, generation, archetype, team, health, max_health]
+pub const INT_STRIDE: usize = 6;
 /// [x, y, prev_x, prev_y, vx, vy, facing, radius]
 pub const FLOAT_STRIDE: usize = 8;
-/// [type(0=spawned,1=despawned), index, generation, kind]
-pub const EVENT_STRIDE: usize = 4;
+/// [type, a.index, a.generation, b.index, b.generation, c.index, c.generation, value]
+/// Absent ids are encoded as (-1, -1).
+pub const EVENT_STRIDE: usize = 8;
+
+pub const EV_SPAWNED: i32 = 0;
+pub const EV_DESPAWNED: i32 = 1;
+pub const EV_DAMAGED: i32 = 2;
+pub const EV_DIED: i32 = 3;
 
 pub fn write_entities(world: &World, ints: &mut Vec<i32>, floats: &mut Vec<f32>) {
     ints.clear();
     floats.clear();
     for (id, e) in world.entities().iter() {
-        ints.extend_from_slice(&[id.index as i32, id.generation as i32, e.kind as i32, 0]);
+        ints.extend_from_slice(&[
+            id.index as i32,
+            id.generation as i32,
+            e.archetype.0 as i32,
+            e.team.0 as i32,
+            e.health,
+            e.max_health(),
+        ]);
         floats.extend_from_slice(&[
             e.pos.x,
             e.pos.y,
@@ -27,62 +40,96 @@ pub fn write_entities(world: &World, ints: &mut Vec<i32>, floats: &mut Vec<f32>)
             e.vel.x,
             e.vel.y,
             e.facing,
-            e.radius,
+            e.radius(),
         ]);
+    }
+}
+
+fn id_pair(id: EntityId) -> [i32; 2] {
+    if id == EntityId::NONE {
+        [-1, -1]
+    } else {
+        [id.index as i32, id.generation as i32]
     }
 }
 
 pub fn encode_events(events: &[Event], out: &mut Vec<i32>) {
     out.clear();
+    let none = EntityId::NONE;
     for ev in events {
-        let (t, id, kind): (i32, _, Kind) = match *ev {
-            Event::Spawned { id, kind } => (0, id, kind),
-            Event::Despawned { id, kind } => (1, id, kind),
+        let (t, a, b, c, value) = match *ev {
+            Event::Spawned { id, archetype } => (EV_SPAWNED, id, none, none, archetype.0 as i32),
+            Event::Despawned { id, archetype } => {
+                (EV_DESPAWNED, id, none, none, archetype.0 as i32)
+            }
+            Event::Damaged {
+                target,
+                owner,
+                credited,
+                amount,
+            } => (EV_DAMAGED, target, owner, credited, amount),
+            Event::Died { id, credited } => (EV_DIED, id, credited, none, 0),
         };
-        out.extend_from_slice(&[t, id.index as i32, id.generation as i32, kind as i32]);
+        out.push(t);
+        out.extend_from_slice(&id_pair(a));
+        out.extend_from_slice(&id_pair(b));
+        out.extend_from_slice(&id_pair(c));
+        out.push(value);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::WorldConfig;
+    use crate::testing::{archetype, test_world};
+    use crate::vec2::Vec2;
+    use crate::world::Hit;
 
     #[test]
-    fn buffers_align() {
-        let mut w = World::new(WorldConfig::default());
-        for _ in 0..5 {
-            w.spawn_random_bouncer();
+    fn entity_buffers_align() {
+        let mut w = test_world();
+        let b = archetype(&w, "bouncer");
+        for _ in 0..3 {
+            w.spawn_random(b);
         }
+        let p = w.spawn_actor(archetype(&w, "player"), Vec2::new(10.0, 20.0));
         w.step();
         let (mut ints, mut floats) = (Vec::new(), Vec::new());
         write_entities(&w, &mut ints, &mut floats);
         let n = w.entities().len();
         assert_eq!(ints.len(), n * INT_STRIDE);
         assert_eq!(floats.len(), n * FLOAT_STRIDE);
-        let (_, e) = w.entities().iter().nth(1).unwrap();
-        assert_eq!(&floats[8..10], &[e.pos.x, e.pos.y]);
-        assert_eq!(&ints[4..8], &[1, 0, Kind::Bouncer as i32, 0]);
+        let o = 3; // player is the 4th live entity
+        let e = w.entity(p).unwrap();
+        assert_eq!(
+            &ints[o * INT_STRIDE..(o + 1) * INT_STRIDE],
+            &[p.index as i32, p.generation as i32, 0, 0, 100, 100]
+        );
+        assert_eq!(floats[o * FLOAT_STRIDE + 7], e.radius());
     }
 
     #[test]
-    fn events_encode() {
-        let mut w = World::new(WorldConfig::default());
-        let id = w.spawn_random_bouncer();
-        w.despawn(id);
+    fn events_encode_ids_and_absent_ids() {
+        let mut w = test_world();
+        let p = w.spawn_actor(archetype(&w, "player"), Vec2::new(100.0, 100.0));
+        let d = w.spawn_actor(archetype(&w, "dummy"), Vec2::new(300.0, 100.0));
         let mut ev = Vec::new();
+        w.drain_events(&mut ev);
+        w.deal_damage(Hit {
+            target: d,
+            amount: 50,
+            owner: EntityId::NONE,
+            owner_team: None,
+            credited: p,
+        });
         w.drain_events(&mut ev);
         let mut out = Vec::new();
         encode_events(&ev, &mut out);
         assert_eq!(out.len(), 3 * EVENT_STRIDE);
-        assert_eq!(
-            &out[8..12],
-            &[
-                1,
-                id.index as i32,
-                id.generation as i32,
-                Kind::Bouncer as i32
-            ]
-        );
+        let (di, dg) = (d.index as i32, d.generation as i32);
+        let (pi, pg) = (p.index as i32, p.generation as i32);
+        assert_eq!(&out[0..8], &[EV_DAMAGED, di, dg, -1, -1, pi, pg, 50]);
+        assert_eq!(&out[8..16], &[EV_DIED, di, dg, pi, pg, -1, -1, 0]);
+        assert_eq!(out[16], EV_DESPAWNED);
     }
 }

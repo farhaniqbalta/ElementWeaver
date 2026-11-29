@@ -1,6 +1,10 @@
 //! Generational entity store. Ids stay valid-or-detectably-stale across reuse.
 
+use crate::loadout::Loadout;
+use crate::pack::{Archetype, ArchetypeId, TeamId};
+use crate::stats::{StatId, Stats};
 use crate::vec2::Vec2;
+use serde::Deserialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct EntityId {
@@ -8,50 +12,71 @@ pub struct EntityId {
     pub generation: u32,
 }
 
-/// Entity archetype. Gameplay content (elements, abilities) stays data-driven;
-/// this only selects the core movement behaviour.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+impl EntityId {
+    /// "No entity" (e.g. environment-owned hits, system commands).
+    pub const NONE: EntityId = EntityId {
+        index: u32::MAX,
+        generation: u32::MAX,
+    };
+}
+
+/// How an actor moves: a core behaviour primitive chosen per archetype in pack data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
 #[repr(u8)]
-pub enum Kind {
-    Player = 0,
-    /// Constant-velocity mover that reflects off arena bounds (bench / test filler).
-    Bouncer = 1,
+pub enum Motion {
+    /// Accelerates toward its commanded move intent (player, companions, AI actors).
+    Steered = 0,
+    /// Constant velocity, reflects off arena bounds (bench/test filler).
+    Ballistic = 1,
+    /// Never moves; immovable in collisions (dummies, obstacles-as-actors).
+    Static = 2,
 }
 
 #[derive(Clone, Debug)]
 pub struct Entity {
-    pub kind: Kind,
+    pub archetype: ArchetypeId,
+    pub team: TeamId,
+    pub motion: Motion,
     pub pos: Vec2,
     /// Position at the start of the last tick, for render interpolation.
     pub prev_pos: Vec2,
     pub vel: Vec2,
     /// Radians; follows velocity while moving.
     pub facing: f32,
-    pub radius: f32,
-    pub max_speed: f32,
-    /// Velocity change per second toward the desired velocity (momentum).
-    pub accel: f32,
-    /// Desired move direction, length <= 1 (set by commands).
+    /// Desired move direction, length <= 1 (set by Move commands).
     pub move_intent: Vec2,
+    pub health: i32,
+    pub stats: Stats,
+    pub loadout: Option<Loadout>,
 }
 
 impl Entity {
-    pub fn new(kind: Kind, pos: Vec2) -> Self {
+    pub fn from_archetype(id: ArchetypeId, def: &Archetype, pos: Vec2) -> Self {
+        let stats = Stats::new(def.base_stats);
         Self {
-            kind,
+            archetype: id,
+            team: def.team,
+            motion: def.motion,
             pos,
             prev_pos: pos,
             vel: Vec2::ZERO,
             facing: 0.0,
-            radius: 8.0,
-            max_speed: 300.0,
-            accel: 3000.0,
             move_intent: Vec2::ZERO,
+            health: stats.get(StatId::MaxHealth).round() as i32,
+            stats,
+            loadout: (def.loadout_capacity > 0).then(|| Loadout::new(def.loadout_capacity)),
         }
     }
-}
 
-impl Entity {
+    pub fn radius(&self) -> f32 {
+        self.stats.get(StatId::Radius)
+    }
+
+    pub fn max_health(&self) -> i32 {
+        self.stats.get(StatId::MaxHealth).round() as i32
+    }
+
     /// Render position interpolated from the previous to the current tick, alpha in [0, 1].
     pub fn render_pos(&self, alpha: f32) -> Vec2 {
         self.prev_pos.lerp(self.pos, alpha)
@@ -190,9 +215,9 @@ mod tests {
     #[test]
     fn stale_ids_are_rejected_after_reuse() {
         let mut es = Entities::default();
-        let a = es.insert(Entity::new(Kind::Bouncer, Vec2::ZERO));
+        let a = es.insert(crate::testing::entity_at(Vec2::ZERO));
         assert!(es.remove(a).is_some());
-        let b = es.insert(Entity::new(Kind::Bouncer, Vec2::ZERO));
+        let b = es.insert(crate::testing::entity_at(Vec2::ZERO));
         assert_eq!(a.index, b.index);
         assert_ne!(a.generation, b.generation);
         assert!(es.get(a).is_none());
@@ -205,7 +230,7 @@ mod tests {
     fn iter_skips_dead_in_slot_order() {
         let mut es = Entities::default();
         let ids: Vec<_> = (0..4)
-            .map(|_| es.insert(Entity::new(Kind::Bouncer, Vec2::ZERO)))
+            .map(|_| es.insert(crate::testing::entity_at(Vec2::ZERO)))
             .collect();
         es.remove(ids[1]);
         let seen: Vec<u32> = es.iter().map(|(id, _)| id.index).collect();

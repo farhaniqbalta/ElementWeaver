@@ -17,6 +17,7 @@ Scope:
   - deterministic target selection with a retarget cooldown.
 - A simple spawner. A live-entity cap under churn.
 - `World::query_radius` uses a reusable scratch buffer (no per-call allocation).
+- **Profile the debug health-bar overlay** (PR #4 review): its per-frame `entity_ints`/`entity_floats` snapshots and the GDScript loop over them. Report the cost at 300/500 enemies and either bound it (e.g. a damaged-only buffer from the bridge) or exclude it from the benchmark.
 - **Horde workload spec v0** (`docs/bench/horde-workload.md`): enemy mix, arena, a scripted player via the replay harness, spawn churn.
 - **Concentrated-crowd collision benchmark:** most entities packed into a small radius, a stand-in for future gravity and crowd-control pulls. It is re-run in M5 with the real force primitive (PR #1 review carry-forward).
 - Headless `--bench horde` scene. Debug views for the flow field and spawner.

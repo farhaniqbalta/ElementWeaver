@@ -1,17 +1,41 @@
 //! Input-replay determinism: same binary + same seed + same command log => same state.
 
-use game_core::{Command, CommandKind, World, WorldConfig};
+use game_core::rng::Rng;
+use game_core::testing::{test_config, test_pack};
+use game_core::{Command, CommandKind, EntityId, Vec2, World, WorldConfig};
 
-/// Scripted session: movement commands plus spawn/despawn churn, returns per-100-tick hashes.
+/// World with a player and 300 bouncers; returns (world, player).
+fn setup(cfg: WorldConfig) -> (World, EntityId) {
+    let mut w = World::new(cfg, test_pack());
+    let player = w.spawn_actor(
+        w.pack().archetype("player").unwrap(),
+        Vec2::new(500.0, 500.0),
+    );
+    let b = w.pack().archetype("bouncer").unwrap();
+    for _ in 0..300 {
+        w.spawn_random(b);
+    }
+    (w, player)
+}
+
+/// Scripted session: movement + damage commands plus spawn/despawn churn; returns
+/// per-100-tick hashes.
 fn run(script: &[(u64, f32, f32)]) -> Vec<u64> {
-    let mut w = World::new(WorldConfig {
+    let (mut w, player) = setup(WorldConfig {
         seed: 1234,
-        ..Default::default()
+        ..test_config()
     });
-    let mut bouncers: Vec<_> = (0..300).map(|_| w.spawn_random_bouncer()).collect();
+    let b = w.pack().archetype("bouncer").unwrap();
+    let mut bouncers: Vec<_> = w
+        .entities()
+        .iter()
+        .map(|(id, _)| id)
+        .filter(|&id| id != player)
+        .collect();
     for &(tick, x, y) in script {
         w.submit(Command {
             tick,
+            actor: player,
             kind: CommandKind::Move { x, y },
         });
     }
@@ -19,8 +43,20 @@ fn run(script: &[(u64, f32, f32)]) -> Vec<u64> {
     for t in 0..1200u64 {
         if t % 7 == 0 {
             let victim = bouncers.remove((t as usize * 31) % bouncers.len());
-            w.despawn(victim);
-            bouncers.push(w.spawn_random_bouncer());
+            // Alternate removal paths: plain despawn and damage-death via command.
+            if t % 14 == 0 {
+                w.despawn(victim);
+            } else {
+                w.submit(Command {
+                    tick: t,
+                    actor: player,
+                    kind: CommandKind::Damage {
+                        target: victim,
+                        amount: 1000,
+                    },
+                });
+            }
+            bouncers.push(w.spawn_random(b));
         }
         w.step();
         if t % 100 == 99 {
@@ -55,19 +91,11 @@ fn different_input_diverges() {
 /// match the live hash on every tick.
 #[test]
 fn recorded_log_replays_tick_for_tick() {
-    use game_core::rng::Rng;
     let cfg = WorldConfig {
         seed: 77,
-        ..Default::default()
+        ..test_config()
     };
-    let fresh = || {
-        let mut w = World::new(cfg);
-        for _ in 0..200 {
-            w.spawn_random_bouncer();
-        }
-        w
-    };
-    let mut live = fresh();
+    let (mut live, player) = setup(cfg);
     let mut input = Rng::new(5);
     let mut log: Vec<(u64, Command)> = Vec::new();
     let mut live_hashes = Vec::new();
@@ -76,6 +104,7 @@ fn recorded_log_replays_tick_for_tick() {
             let late = input.next_u32().is_multiple_of(4) as u64; // sometimes stamped one tick in the past
             let cmd = Command {
                 tick: live.tick().saturating_sub(late),
+                actor: player,
                 kind: CommandKind::Move {
                     x: input.range(-1.5, 1.5),
                     y: input.range(-1.5, 1.5),
@@ -88,7 +117,7 @@ fn recorded_log_replays_tick_for_tick() {
         live_hashes.push(live.state_hash());
     }
 
-    let mut replay = fresh();
+    let (mut replay, _) = setup(cfg);
     let mut log = log.into_iter().peekable();
     for (t, want) in live_hashes.iter().enumerate() {
         while let Some((_, cmd)) = log.next_if(|&(at, _)| at == t as u64) {
@@ -101,9 +130,13 @@ fn recorded_log_replays_tick_for_tick() {
 
 #[test]
 fn hash_covers_rng_state() {
-    let mut a = World::new(WorldConfig::default());
-    let b = World::new(WorldConfig::default());
-    let id = a.spawn_random_bouncer();
-    a.despawn(id); // same live entities, but RNG advanced
+    let mut a = World::new(test_config(), test_pack());
+    let b = World::new(test_config(), test_pack());
+    let id = a.spawn_random(a.pack().archetype("bouncer").unwrap());
+    a.despawn(id); // RNG advanced; also leaves a vacant slot
+    let mut c = World::new(test_config(), test_pack());
+    let id = c.spawn_actor(c.pack().archetype("bouncer").unwrap(), Vec2::new(1.0, 1.0));
+    c.despawn(id); // same store layout as `a`, RNG untouched
     assert_ne!(a.state_hash(), b.state_hash());
+    assert_ne!(a.state_hash(), c.state_hash(), "only RNG differs");
 }

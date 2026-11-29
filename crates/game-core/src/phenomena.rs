@@ -73,8 +73,8 @@ pub struct OnVent {
     pub residue: Option<PhenomenonId>,
 }
 
-/// Water Draw consequence: the field travels as a wave toward a destination, pushing
-/// bodies along its path (impulse per tick, scaled down by their mass).
+/// Water Draw consequence: the field travels as a wave toward a destination at `speed`;
+/// bodies inside it are carried along at least at `push / mass` (sustained flow).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OnDraw {
     pub speed: f32,

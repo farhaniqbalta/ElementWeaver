@@ -261,7 +261,8 @@ impl Pack {
             &raw.slots,
             r.meter_max,
             &element_names,
-            &pheno_names,
+            &phenomena,
+            &raw.tags,
             &mut errors,
         );
 

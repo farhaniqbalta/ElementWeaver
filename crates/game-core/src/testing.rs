@@ -24,13 +24,14 @@ pub const TEST_PACK_JSON: &str = r#"{
       "on_vent": { "damage": 12, "impulse": 300, "radius": 90 } },
     { "id": "wake", "shape": { "circle": { "radius": 45 } }, "lifetime": 300, "tags": ["wet", "mobile"],
       "tick": { "every": 10, "status": "soaked", "status_ticks": 30 },
-      "on_draw": { "speed": 240, "push": 40 } },
+      "on_draw": { "speed": 240, "push": 260 } },
     { "id": "steam", "shape": { "circle": { "radius": 70 } }, "lifetime": 360, "tags": ["hot", "wet", "mobile"],
       "tick": { "every": 20, "damage": 3, "status": "scalded", "status_ticks": 60 },
       "on_vent": { "damage": 10, "impulse": 520, "radius": 120, "residue": "wet_ground" },
       "on_draw": { "speed": 260, "push": 30 } },
     { "id": "wet_ground", "shape": { "circle": { "radius": 80 } }, "lifetime": 240, "tags": ["wet"],
-      "tick": { "every": 10, "status": "soaked", "status_ticks": 30 } }
+      "tick": { "every": 10, "status": "soaked", "status_ticks": 30 },
+      "on_draw": { "speed": 200, "push": 60 } }
   ],
   "reactions": [
     { "id": "steam", "a": { "tags_all": ["hot"], "tags_none": ["wet"] },
@@ -71,7 +72,14 @@ pub const TEST_PACK_JSON: &str = r#"{
       "outputs": [ { "spawn": "wake", "at": "actor", "offset": 50, "count": 3, "spacing": 60 } ] },
     { "id": "manipulate_placeholder", "windup": 5, "active": 3, "recovery": 10,
       "hitbox": { "shape": "circle", "offset": 0, "radius": 40, "damage": 5 },
-      "aim": "point", "point_range": 160 },
+      "aim": "point", "point_range": 160,
+      "variants": { "fire": "fire_vent", "water": "water_draw" } },
+    { "id": "fire_vent", "windup": 5, "active": 2, "recovery": 10, "aim": "point", "point_range": 220,
+      "manipulate": { "verb": "vent", "eligible": ["hot"], "select_range": 260,
+                      "standalone": { "radius": 30, "damage": 3 } } },
+    { "id": "water_draw", "windup": 6, "active": 2, "recovery": 12, "aim": "point", "point_range": 260,
+      "manipulate": { "verb": "draw", "eligible": ["wet"], "select_range": 300,
+                      "standalone": { "radius": 30, "impulse": 80 } } },
     { "id": "ultimate", "windup": 12, "active": 4, "recovery": 20,
       "hitbox": { "shape": "circle", "offset": 0, "radius": 200, "damage": 80 },
       "movement": { "speed_mul": 0.0 }, "meter_cost": 100 },
@@ -101,7 +109,11 @@ pub const TEST_PACK_JSON: &str = r#"{
     { "id": "rusher", "team": "enemy", "motion": "steered",
       "stats": { "max_health": 30, "max_speed": 90, "accel": 600, "radius": 14 },
       "slots": { "strike": "lunge" },
-      "ai": { "nav_class": "large", "role": "rusher", "attack_slot": "strike", "attack_range": 120 } }
+      "ai": { "nav_class": "large", "role": "rusher", "attack_slot": "strike", "attack_range": 120 } },
+    { "id": "bulwark", "team": "enemy", "motion": "steered",
+      "stats": { "max_health": 300, "max_speed": 80, "accel": 600, "radius": 16, "mass": 3 },
+      "slots": { "strike": "bite" },
+      "ai": { "nav_class": "large", "role": "bulwark", "attack_slot": "strike", "attack_range": 14 } }
   ],
   "nav_classes": [ { "id": "ground", "clearance": 10 }, { "id": "large", "clearance": 16 } ],
   "pressure": [
@@ -151,6 +163,7 @@ pub fn test_config() -> WorldConfig {
         height: 1000.0,
         seed: 3,
         cell_size: 32.0,
+        manipulate_select: 0,
     }
 }
 

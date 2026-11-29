@@ -487,3 +487,265 @@ fn independent_reactions_are_order_invariant() {
     };
     assert_eq!(run(false), run(true));
 }
+
+// --- Manipulate: Vent and Draw ---
+
+fn manip_events(w: &mut World) -> Vec<(u8, Option<game_core::field::FieldId>, Vec2)> {
+    let mut ev = Vec::new();
+    w.drain_events(&mut ev);
+    ev.iter()
+        .filter_map(|e| match *e {
+            Event::Manipulate {
+                verb, source, pos, ..
+            } => Some((verb, source, pos)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn vent_consumes_hot_field_into_attributed_burst() {
+    let mut w = test_map_world();
+    let p = caster(&mut w, 500.0, 900.0, 0);
+    let patch = {
+        let o = origin(&w, p);
+        put(&mut w, "heat_patch", 500.0, 700.0, o)
+    };
+    let d = spawn(&mut w, "swarm", 540.0, 700.0); // inside the vent radius 90
+    manip_events(&mut w);
+    press(&mut w, p, "manipulate", Vec2::new(0.0, -200.0 / 220.0)); // drag onto the patch
+    steps(&mut w, 7);
+    let m = manip_events(&mut w);
+    assert_eq!(m.len(), 1);
+    assert_eq!(
+        (m[0].0, m[0].1),
+        (0, Some(patch)),
+        "vent selected the patch"
+    );
+    assert!(w.fields().get(patch).is_none(), "consumed");
+    assert!(
+        w.entity(d).is_none() || w.entity(d).unwrap().health < 4,
+        "burst damaged the swarm"
+    );
+}
+
+#[test]
+fn vent_never_selects_non_hot_fields_and_falls_back_to_standalone() {
+    let mut w = test_map_world();
+    let p = caster(&mut w, 500.0, 900.0, 0);
+    let wake = {
+        let o = origin(&w, p);
+        put(&mut w, "wake", 500.0, 720.0, o)
+    }; // wet, not hot
+    manip_events(&mut w);
+    press(&mut w, p, "manipulate", Vec2::new(0.0, -0.8));
+    steps(&mut w, 7);
+    let m = manip_events(&mut w);
+    assert_eq!(m.len(), 1);
+    assert_eq!(m[0].1, None, "no eligible source: standalone effect");
+    assert!(w.fields().get(wake).is_some(), "the wake is untouched");
+}
+
+#[test]
+fn manipulate_missing_consequence_is_rejected_at_load() {
+    let json = game_core::testing::TEST_PACK_JSON.replace(
+        r#",
+      "on_draw": { "speed": 200, "push": 60 } }"#,
+        " }",
+    );
+    assert_ne!(json, game_core::testing::TEST_PACK_JSON);
+    let e = game_core::Pack::from_json(&json)
+        .unwrap_err()
+        .errors
+        .join("\n");
+    assert!(
+        e.contains("can select \"wet_ground\", which defines no consequence"),
+        "{e}"
+    );
+}
+
+#[test]
+fn full_l1_l2_l3_route_steam_draw_vent_pressure_burst() {
+    let mut w = test_map_world();
+    let p = caster(&mut w, 500.0, 900.0, 1); // water
+                                             // L1: a wake lane, then fire on it -> Steam.
+    press(&mut w, p, "control", Vec2::new(0.0, -1.0)); // wakes at y 850, 790, 730
+    steps(&mut w, 25);
+    cmd(&mut w, p, CommandKind::SelectElement { index: 0 });
+    press(&mut w, p, "control", Vec2::new(0.0, -0.5)); // patch at y 800
+    steps(&mut w, 10);
+    let steam = fields_named(&w, "steam");
+    assert!(!steam.is_empty(), "L1: Steam formed");
+    let steam_id = w.pack().phenomenon("steam").unwrap();
+    // L2: Water Draw moves the Steam to a chosen spot (a cluster of sturdy enemies).
+    for k in 0..3 {
+        spawn(&mut w, "bulwark", 700.0 + 34.0 * k as f32, 820.0); // sturdy test enemy (R51-D06)
+    }
+    w.step();
+    cmd(&mut w, p, CommandKind::SelectElement { index: 1 });
+    // Within Draw's 260 range and off the steam lane's axis, so the S1 ray picks the
+    // drawn Steam rather than a nearer lane Steam (that pick is a device-test question).
+    let dest = Vec2::new(720.0, 820.0);
+    let d = dest - w.entity(p).unwrap().pos;
+    press(&mut w, p, "manipulate", d * (1.0 / 260.0));
+    manip_events(&mut w);
+    steps(&mut w, 120);
+    let moved: Vec<Vec2> = w
+        .fields()
+        .iter()
+        .filter(|(_, f)| f.def == steam_id)
+        .map(|(_, f)| f.pos)
+        .collect();
+    assert!(
+        moved.iter().any(|q| (*q - dest).length() < 2.0),
+        "L2: Steam settled at the destination: {moved:?}"
+    );
+    // L3: Fire Vent on the Steam -> pressure burst: displacement and wet ground left behind.
+    cmd(&mut w, p, CommandKind::SelectElement { index: 0 });
+    let bulwarks = || {
+        w.entities()
+            .iter()
+            .filter(|(_, e)| e.brain.is_some())
+            .count()
+    };
+    assert_eq!(bulwarks(), 3, "the sturdy cluster survived the Steam");
+    let d = dest - w.entity(p).unwrap().pos;
+    press(
+        &mut w,
+        p,
+        "manipulate",
+        (d * (1.0 / 220.0)).clamp_length(1.0),
+    );
+    let mut max_speed = 0.0f32;
+    for _ in 0..8 {
+        w.step();
+        for (_, e) in w.entities().iter().filter(|(_, e)| e.brain.is_some()) {
+            max_speed = max_speed.max(e.vel.length());
+        }
+    }
+    assert!(
+        !fields_named(&w, "wet_ground").is_empty(),
+        "L3: residue left"
+    );
+    // Bulwarks steer at 80 at most; only the burst (520 / mass 3) moves them faster.
+    assert!(
+        max_speed > 120.0,
+        "L3: the burst displaced the cluster (max speed {max_speed})"
+    );
+}
+
+#[test]
+fn selection_models_s1_ray_and_s2_point_pick_different_sources() {
+    let make = |select: u8| {
+        let cfg = game_core::WorldConfig {
+            manipulate_select: select,
+            ..*World::from_map(test_pack(), "test_arena", 3)
+                .unwrap()
+                .config()
+        };
+        let mut w = World::new(cfg, test_pack());
+        let p = caster(&mut w, 500.0, 900.0, 0);
+        let near = {
+            let o = origin(&w, p);
+            put(&mut w, "heat_patch", 500.0, 820.0, o)
+        }; // first along the ray
+        let far = {
+            let o = origin(&w, p);
+            put(&mut w, "heat_patch", 500.0, 700.0, o)
+        }; // at the aim point
+        let t = w
+            .preview_manipulate(
+                p,
+                w.pack().slot("manipulate").unwrap(),
+                Vec2::new(0.0, -200.0 / 220.0),
+            )
+            .unwrap();
+        (t.source, near, far)
+    };
+    let (s1, near, _) = make(0);
+    assert_eq!(s1, Some(near), "S1: first along the aim ray");
+    let (s2, _, far) = make(1);
+    assert_eq!(s2, Some(far), "S2: nearest the aim point");
+}
+
+#[test]
+fn preview_matches_execution() {
+    let mut w = test_map_world();
+    let p = caster(&mut w, 500.0, 900.0, 0);
+    {
+        let o = origin(&w, p);
+        put(&mut w, "heat_patch", 450.0, 760.0, o)
+    };
+    let b = {
+        let o = origin(&w, p);
+        put(&mut w, "heat_patch", 560.0, 740.0, o)
+    };
+    let aim = Vec2::new(0.35, -0.7);
+    let preview = w
+        .preview_manipulate(p, w.pack().slot("manipulate").unwrap(), aim)
+        .unwrap();
+    manip_events(&mut w);
+    press(&mut w, p, "manipulate", aim);
+    steps(&mut w, 7);
+    let m = manip_events(&mut w);
+    assert_eq!(m[0].1, preview.source);
+    assert_eq!(preview.source, Some(b));
+}
+
+#[test]
+fn draw_flow_carries_bodies_and_mass_resists() {
+    let mut w = test_map_world();
+    let p = caster(&mut w, 300.0, 900.0, 1);
+    let light = spawn(&mut w, "bouncer", 0.0, 0.0);
+    let _ = light;
+    let a = spawn(&mut w, "dummy", 100.0, 100.0); // static: ignores flow
+    let _ = a;
+    // Two enemies inside a wake; one is 4x heavier.
+    {
+        let o = origin(&w, p);
+        put(&mut w, "wake", 400.0, 700.0, o)
+    };
+    let e1 = spawn(&mut w, "swarm", 390.0, 700.0);
+    let e2 = spawn(&mut w, "swarm", 410.0, 700.0);
+    cmd(
+        &mut w,
+        e2,
+        CommandKind::AddModifier {
+            modifier: game_core::Modifier {
+                stat: game_core::StatId::Mass,
+                op: game_core::ModOp::Mul,
+                value: 4.0,
+                source: 1,
+            },
+        },
+    );
+    for e in [e1, e2] {
+        cmd(
+            &mut w,
+            e,
+            CommandKind::AddModifier {
+                modifier: game_core::Modifier {
+                    stat: game_core::StatId::MaxHealth,
+                    op: game_core::ModOp::Add,
+                    value: 500.0,
+                    source: 2,
+                },
+            },
+        );
+    }
+    w.step();
+    let dest = Vec2::new(700.0, 700.0);
+    let d = dest - w.entity(p).unwrap().pos;
+    press(&mut w, p, "manipulate", d * (1.0 / 260.0));
+    let x0 = (w.entity(e1).unwrap().pos.x, w.entity(e2).unwrap().pos.x);
+    steps(&mut w, 30);
+    let (dx1, dx2) = (
+        w.entity(e1).unwrap().pos.x - x0.0,
+        w.entity(e2).unwrap().pos.x - x0.1,
+    );
+    assert!(dx1 > 30.0, "carried along the flow ({dx1})");
+    assert!(
+        dx2 < 0.5 * dx1,
+        "a 4x heavier body is carried far less ({dx2} vs {dx1})"
+    );
+}

@@ -23,6 +23,9 @@ pub struct WorldConfig {
     pub seed: u32,
     /// Spatial grid cell size; roughly the typical interaction radius.
     pub cell_size: f32,
+    /// Manipulate source selection model (M5 comparison): 0 = S1 ray then point,
+    /// 1 = S2 point then point. A world setting, part of the state hash.
+    pub manipulate_select: u8,
 }
 
 impl Default for WorldConfig {
@@ -32,6 +35,7 @@ impl Default for WorldConfig {
             height: 1024.0,
             seed: 1,
             cell_size: 32.0,
+            manipulate_select: 0,
         }
     }
 }
@@ -88,6 +92,14 @@ pub enum Event {
         rule: u16,
         a: crate::field::FieldId,
         b: crate::field::FieldId,
+        pos: Vec2,
+    },
+    /// A Manipulate executed: `source` is the selected field (None = standalone effect);
+    /// `pos` is the source position (or the destination for a standalone effect).
+    Manipulate {
+        actor: EntityId,
+        verb: u8,
+        source: Option<crate::field::FieldId>,
         pos: Vec2,
     },
     /// A status started or ended on an actor.
@@ -642,6 +654,7 @@ impl World {
         // C2) outputs: spawn phenomena once, when the action reaches its active phase.
         let mut spawns: Vec<(crate::phenomena::PhenomenonId, Vec2, crate::field::Origin)> =
             Vec::new();
+        let mut manips: Vec<(EntityId, ActionId, ResolvedAim)> = Vec::new();
         for idx in 0..self.entities.capacity() as u32 {
             let Some(actor) = self.entities.id_at(idx) else {
                 continue;
@@ -655,10 +668,24 @@ impl World {
                 continue;
             };
             let def = pack.action_def(c.action).expect("pack action");
-            if c.outputs_done || def.outputs.is_empty() || c.t < def.windup {
+            if c.outputs_done
+                || (def.outputs.is_empty() && def.manipulate.is_none())
+                || c.t < def.windup
+            {
                 continue;
             }
             c.outputs_done = true;
+            if def.manipulate.is_some() {
+                manips.push((
+                    actor,
+                    c.action,
+                    ResolvedAim {
+                        aim: c.aim,
+                        reach: c.reach,
+                        target: c.target,
+                    },
+                ));
+            }
             let origin = crate::field::Origin {
                 owner: actor,
                 owner_team: Some(team),
@@ -677,6 +704,9 @@ impl World {
         }
         for (def, pos, origin) in spawns {
             self.spawn_field(def, pos, origin);
+        }
+        for (actor, action, aim) in manips {
+            self.execute_manipulate(actor, action, aim);
         }
 
         // D) active hitboxes -> (attacker slot, attacker, team, target, damage).
@@ -1151,6 +1181,7 @@ impl World {
             mix(f.to_bits() as u64);
         }
         mix(c.seed as u64);
+        mix(c.manipulate_select as u64);
         mix(self.pack.fingerprint());
         mix(self.map.map_or(u64::MAX, |m| m as u64));
         mix(self.obstacles.len() as u64);

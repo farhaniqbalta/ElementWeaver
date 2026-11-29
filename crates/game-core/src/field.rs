@@ -46,6 +46,8 @@ pub struct Field {
     pub lineage: u8,
     /// Monotonic spawn serial: stable ordering and tie-breaks.
     pub serial: u64,
+    /// Water Draw in progress.
+    pub draw: Option<crate::manipulate::DrawMotion>,
 }
 
 /// What created a field and who answers for it.
@@ -187,6 +189,14 @@ impl Fields {
             }
             mix(f.lineage as u64);
             mix(f.serial);
+            match f.draw {
+                None => mix(u64::MAX),
+                Some(d) => {
+                    for v in [d.dest.x, d.dest.y, d.speed, d.push] {
+                        mix(v.to_bits() as u64);
+                    }
+                }
+            }
         }
     }
 }
@@ -234,6 +244,7 @@ impl World {
             contributors,
             lineage: origin.lineage,
             serial: 0,
+            draw: None,
         });
         self.events.push(Event::FieldSpawned { field: id, def });
         Some(id)
@@ -309,9 +320,25 @@ impl World {
         let mut expired = Vec::new();
         let ids: Vec<FieldId> = self.fields.iter().map(|(id, _)| id).collect();
         let (w, h) = (self.cfg.width, self.cfg.height);
+        let mut flows: Vec<(Vec2, f32, Vec2, f32, Option<TeamId>)> = Vec::new();
         for &id in &ids {
             let f = self.fields.get_mut(id).expect("live");
             f.prev_pos = f.pos;
+            // Water Draw: travel toward the destination, then settle there.
+            if let Some(d) = f.draw {
+                let to = d.dest - f.pos;
+                let step = d.speed * crate::clock::DT;
+                if to.length() <= step {
+                    f.vel = Vec2::ZERO;
+                    f.pos = d.dest;
+                    f.draw = None;
+                } else {
+                    let dir = to.normalize_or(Vec2::ZERO);
+                    f.vel = dir * d.speed;
+                    let reach = pack.phenomenon_def(f.def).map_or(0.0, |p| p.shape.reach());
+                    flows.push((f.pos, reach, dir, d.push, f.owner_team));
+                }
+            }
             f.pos += f.vel * crate::clock::DT;
             f.pos.x = f.pos.x.clamp(0.0, w);
             f.pos.y = f.pos.y.clamp(0.0, h);
@@ -323,6 +350,24 @@ impl World {
         }
         for id in expired {
             self.end_field(id, false);
+        }
+        // Sustained flow: bodies inside a moving Draw field are carried along with it, at
+        // least at `push / mass` in the flow direction (heavier bodies resist).
+        for (pos, reach, dir, push, team) in flows {
+            for e in self.entities.iter_mut() {
+                let r = reach + e.radius();
+                if e.motion == crate::entity::Motion::Static
+                    || Some(e.team) == team
+                    || (e.pos - pos).length_squared() > r * r
+                {
+                    continue;
+                }
+                let target = push / e.stats.get(StatId::Mass);
+                let along = e.vel.dot(dir);
+                if along < target {
+                    e.vel += dir * (target - along);
+                }
+            }
         }
 
         // Periodic effects on actors inside each field.

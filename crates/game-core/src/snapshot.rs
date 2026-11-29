@@ -34,6 +34,8 @@ pub const EV_FIELD_ENDED: i32 = 7;
 pub const EV_STATUS: i32 = 8;
 /// a = field a, b = field b, c = (x, y) rounded world position, value = rule
 pub const EV_REACTION: i32 = 9;
+/// a = actor, b = source field (absent = standalone), c = (x, y), value = verb
+pub const EV_MANIPULATE: i32 = 10;
 
 pub fn write_entities(world: &World, ints: &mut Vec<i32>, floats: &mut Vec<f32>) {
     ints.clear();
@@ -140,6 +142,21 @@ pub fn encode_events(events: &[Event], out: &mut Vec<i32>) {
             Event::StatusChanged { actor, status, .. } => {
                 (EV_STATUS, actor, none, none, status.0 as i32)
             }
+            Event::Manipulate {
+                actor,
+                verb,
+                source,
+                ..
+            } => (
+                EV_MANIPULATE,
+                actor,
+                source.map_or(none, |f| EntityId {
+                    index: f.index,
+                    generation: f.generation,
+                }),
+                none,
+                verb as i32,
+            ),
             Event::Reaction { rule, a, b, .. } => (
                 EV_REACTION,
                 EntityId {
@@ -156,7 +173,9 @@ pub fn encode_events(events: &[Event], out: &mut Vec<i32>) {
         };
         // Reaction events carry their position in the `c` pair.
         let raw_c = match *ev {
-            Event::Reaction { pos, .. } => Some([pos.x.round() as i32, pos.y.round() as i32]),
+            Event::Reaction { pos, .. } | Event::Manipulate { pos, .. } => {
+                Some([pos.x.round() as i32, pos.y.round() as i32])
+            }
             _ => None,
         };
         out.push(t);

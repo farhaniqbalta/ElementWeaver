@@ -9,6 +9,7 @@ pub mod encounter;
 pub mod entity;
 pub mod field;
 pub mod loadout;
+pub mod manipulate;
 pub mod map;
 pub mod nav;
 pub mod pack;

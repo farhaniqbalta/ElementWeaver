@@ -137,6 +137,48 @@ pub struct Hold {
     pub into: ActionId,
 }
 
+/// Manipulate verb (R51-D01). Each verb reads its own consequence block on the selected
+/// phenomenon. Earth Fault and Air Carry/Turn arrive in M5b.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[repr(u8)]
+pub enum Verb {
+    /// Consume an eligible field into a radial burst (Fire).
+    Vent = 0,
+    /// Move an eligible field as a wave toward a destination (Water).
+    Draw = 1,
+}
+
+impl Verb {
+    /// Whether `def` defines this verb's consequence.
+    pub fn consequence_of(self, def: &crate::phenomena::PhenomenonDef) -> bool {
+        match self {
+            Verb::Vent => def.on_vent.is_some(),
+            Verb::Draw => def.on_draw.is_some(),
+        }
+    }
+}
+
+/// Modest effect when a Manipulate finds no eligible source.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Burst {
+    pub radius: f32,
+    #[serde(default)]
+    pub damage: i32,
+    #[serde(default)]
+    pub impulse: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Manipulate {
+    pub verb: Verb,
+    /// Tags that make a phenomenon eligible (any of them).
+    pub eligible: crate::phenomena::Tags,
+    pub select_range: f32,
+    pub standalone: Option<Burst>,
+}
+
 /// Where an action output is placed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -190,6 +232,8 @@ pub struct Action {
     /// with that element active starts the variant instead; combos keep following the base.
     pub variants: Vec<(ElementId, ActionId)>,
     pub outputs: Vec<Output>,
+    /// Present for Manipulate actions: executes once at the start of the active phase.
+    pub manipulate: Option<Manipulate>,
 }
 
 impl Action {
@@ -267,6 +311,23 @@ pub(crate) struct RawAction {
     variants: BTreeMap<String, String>,
     #[serde(default)]
     outputs: Vec<RawOutput>,
+    #[serde(default)]
+    manipulate: Option<RawManipulate>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawManipulate {
+    verb: Verb,
+    eligible: Vec<String>,
+    #[serde(default = "select_range")]
+    select_range: f32,
+    #[serde(default)]
+    standalone: Option<Burst>,
+}
+
+fn select_range() -> f32 {
+    260.0
 }
 
 #[derive(Deserialize)]
@@ -317,7 +378,8 @@ pub(crate) fn build_actions(
     slots: &[String],
     meter_max: f32,
     elements: &[String],
-    phenomena: &[String],
+    phenomena: &[crate::phenomena::PhenomenonDef],
+    tags: &[String],
     errors: &mut Vec<String>,
 ) -> Vec<Action> {
     let action_id = |name: &str| {
@@ -453,7 +515,7 @@ pub(crate) fn build_actions(
         }
         let mut outputs = Vec::new();
         for (oi, o) in a.outputs.iter().enumerate() {
-            let p = phenomena.iter().position(|n| *n == o.spawn);
+            let p = phenomena.iter().position(|n| n.name == o.spawn);
             if p.is_none() {
                 errors.push(format!(
                     "{at}: outputs[{oi}]: unknown phenomenon {:?}",
@@ -476,9 +538,42 @@ pub(crate) fn build_actions(
                 spacing: o.spacing,
             });
         }
+        let manipulate = a.manipulate.as_ref().map(|m| {
+            let eligible = crate::phenomena::tag_mask(&m.eligible, tags, &format!("{at}: manipulate"), errors);
+            if eligible.0 == 0 || !(m.select_range > 0.0 && m.select_range <= 2048.0) || a.active == 0 {
+                errors.push(format!(
+                    "{at}: manipulate needs eligible tags, select_range in (0, 2048] and active > 0"
+                ));
+            }
+            if let Some(b) = m.standalone {
+                if !(b.radius > 0.0 && b.radius <= 1024.0)
+                    || !(0..=1_000_000).contains(&b.damage)
+                    || !(0.0..=5000.0).contains(&b.impulse)
+                {
+                    errors.push(format!("{at}: manipulate.standalone out of range"));
+                }
+            }
+            // Bounded, explicit eligibility: every phenomenon this verb can select must
+            // define the verb's consequence.
+            for p in phenomena.iter().filter(|p| p.tags.intersects(eligible)) {
+                if !m.verb.consequence_of(p) {
+                    errors.push(format!(
+                        "{at}: manipulate {:?} can select {:?}, which defines no consequence for it",
+                        m.verb, p.name
+                    ));
+                }
+            }
+            Manipulate {
+                verb: m.verb,
+                eligible,
+                select_range: m.select_range,
+                standalone: m.standalone,
+            }
+        });
         out.push(Action {
             variants,
             outputs,
+            manipulate,
             name: a.id.clone(),
             windup: a.windup,
             active: a.active,
@@ -636,6 +731,7 @@ mod tests {
             on_hit: OnHit::default(),
             variants: Vec::new(),
             outputs: Vec::new(),
+            manipulate: None,
         };
         let phases: Vec<_> = (0..10).map(|t| a.phase_at(t)).collect();
         use Phase::*;

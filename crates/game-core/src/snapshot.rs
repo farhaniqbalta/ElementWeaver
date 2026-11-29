@@ -32,6 +32,8 @@ pub const EV_FIELD_SPAWNED: i32 = 6;
 pub const EV_FIELD_ENDED: i32 = 7;
 /// a = actor, b = (on 0/1, -1), value = status
 pub const EV_STATUS: i32 = 8;
+/// a = field a, b = field b, c = (x, y) rounded world position, value = rule
+pub const EV_REACTION: i32 = 9;
 
 pub fn write_entities(world: &World, ints: &mut Vec<i32>, floats: &mut Vec<f32>) {
     ints.clear();
@@ -138,11 +140,29 @@ pub fn encode_events(events: &[Event], out: &mut Vec<i32>) {
             Event::StatusChanged { actor, status, .. } => {
                 (EV_STATUS, actor, none, none, status.0 as i32)
             }
+            Event::Reaction { rule, a, b, .. } => (
+                EV_REACTION,
+                EntityId {
+                    index: a.index,
+                    generation: a.generation,
+                },
+                EntityId {
+                    index: b.index,
+                    generation: b.generation,
+                },
+                none,
+                rule as i32,
+            ),
+        };
+        // Reaction events carry their position in the `c` pair.
+        let raw_c = match *ev {
+            Event::Reaction { pos, .. } => Some([pos.x.round() as i32, pos.y.round() as i32]),
+            _ => None,
         };
         out.push(t);
         out.extend_from_slice(&id_pair(a));
         out.extend_from_slice(&raw_b.unwrap_or(id_pair(b)));
-        out.extend_from_slice(&id_pair(c));
+        out.extend_from_slice(&raw_c.unwrap_or(id_pair(c)));
         out.push(value);
     }
 }

@@ -287,3 +287,203 @@ fn combo_follows_base_chain_across_element_swap() {
         "the new link binds the new element"
     );
 }
+
+// --- reactions ---
+
+use game_core::field::Origin;
+
+fn origin(w: &World, owner: EntityId) -> Origin {
+    let team = w.entity(owner).map(|e| e.team);
+    Origin {
+        owner,
+        owner_team: team,
+        credited: owner,
+        lineage: 0,
+    }
+}
+
+fn put(w: &mut World, name: &str, x: f32, y: f32, o: Origin) -> game_core::field::FieldId {
+    let def = w.pack().phenomenon(name).unwrap();
+    w.spawn_field(def, Vec2::new(x, y), o).unwrap()
+}
+
+fn reactions(w: &mut World) -> Vec<(u16, Vec2)> {
+    let mut ev = Vec::new();
+    w.drain_events(&mut ev);
+    ev.iter()
+        .filter_map(|e| match *e {
+            Event::Reaction { rule, pos, .. } => Some((rule, pos)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn heat_meets_wet_wake_and_it_becomes_steam_once() {
+    let mut w = test_map_world();
+    let p = spawn(&mut w, "player", 100.0, 900.0);
+    let o = origin(&w, p);
+    put(&mut w, "heat_patch", 500.0, 500.0, o);
+    let wake = put(&mut w, "wake", 560.0, 500.0, o); // overlapping (50 + 45 > 60)
+    put(&mut w, "heat_patch", 900.0, 900.0, o); // isolated: no match is valid
+    reactions(&mut w);
+    w.step();
+    let r = reactions(&mut w);
+    assert_eq!(r.len(), 1, "exactly one reaction");
+    assert!(
+        (r[0].1 - Vec2::new(530.0, 500.0)).length() < 1e-3,
+        "contact midpoint"
+    );
+    let steam = w
+        .fields()
+        .get(wake)
+        .expect("wake transformed in place, same id");
+    assert_eq!(steam.def, w.pack().phenomenon("steam").unwrap());
+    assert_eq!((steam.lineage, steam.remaining), (1, 360));
+    assert_eq!(
+        fields_named(&w, "heat_patch").len(),
+        2,
+        "the heat source persists"
+    );
+    steps(&mut w, 120);
+    assert!(
+        reactions(&mut w).is_empty(),
+        "steam (hot+wet) no longer matches; no re-trigger"
+    );
+}
+
+#[test]
+fn ambiguous_equal_priority_rules_are_rejected() {
+    let json = game_core::testing::TEST_PACK_JSON.replace(
+        r#""reactions": ["#,
+        r#""reactions": [
+    { "id": "dup", "a": { "tags_all": ["hot"] }, "b": { "tags_any": ["wet"] },
+      "outputs": [ { "consume": { "who": "b" } } ] },"#,
+    );
+    let e = game_core::Pack::from_json(&json)
+        .unwrap_err()
+        .errors
+        .join("\n");
+    assert!(e.contains("ambiguous"), "{e}");
+    // A higher-priority signature override on the same participants is fine.
+    let json = game_core::testing::TEST_PACK_JSON.replace(
+        r#""reactions": ["#,
+        r#""reactions": [
+    { "id": "sig", "priority": 10, "a": { "tags_all": ["hot"], "def": "heat_patch" }, "b": { "def": "wake" },
+      "outputs": [ { "consume": { "who": "b" } } ] },"#,
+    );
+    let pack = std::sync::Arc::new(game_core::Pack::from_json(&json).unwrap());
+    let mut w = World::from_map(pack, "test_arena", 3).unwrap();
+    let p = spawn(&mut w, "player", 100.0, 900.0);
+    let o = origin(&w, p);
+    put(&mut w, "heat_patch", 500.0, 500.0, o);
+    put(&mut w, "wake", 560.0, 500.0, o);
+    w.step();
+    assert!(
+        fields_named(&w, "steam").is_empty() && fields_named(&w, "wake").is_empty(),
+        "override wins"
+    );
+}
+
+fn variant_world(edit: impl Fn(String) -> String) -> World {
+    let json = edit(game_core::testing::TEST_PACK_JSON.to_string());
+    assert_ne!(json, game_core::testing::TEST_PACK_JSON);
+    let pack = std::sync::Arc::new(game_core::Pack::from_json(&json).unwrap());
+    World::from_map(pack, "test_arena", 3).unwrap()
+}
+
+#[test]
+fn self_propagating_rule_stops_at_lineage_limit() {
+    // Each hot x wet contact spawns another wake on top: a runaway without lineage limits.
+    let mut w = variant_world(|j| {
+        j.replace(
+            r#""outputs": [ { "transform": { "who": "b", "into": "steam" } } ] }"#,
+            r#""outputs": [ { "spawn_field": { "phenomenon": "wake", "at": "b" } } ], "cooldown": 1000 }"#,
+        )
+    });
+    let p = spawn(&mut w, "player", 100.0, 900.0);
+    let o = origin(&w, p);
+    put(&mut w, "heat_patch", 500.0, 500.0, o);
+    put(&mut w, "wake", 560.0, 500.0, o);
+    steps(&mut w, 60);
+    let wakes = fields_named(&w, "wake").len();
+    assert_eq!(wakes, 1 + 4, "lineage depth 4 bounds the cascade");
+}
+
+#[test]
+fn per_tick_budget_defers_in_order_and_revalidates() {
+    let mut w = variant_world(|j| {
+        j.replace(
+            r#""rules": { "friendly_fire": false,"#,
+            r#""rules": { "max_reactions_per_tick": 1, "friendly_fire": false,"#,
+        )
+    });
+    let p = spawn(&mut w, "player", 100.0, 900.0);
+    let o = origin(&w, p);
+    let mut wakes = Vec::new();
+    for k in 0..3 {
+        let x = 200.0 + 250.0 * k as f32;
+        put(&mut w, "heat_patch", x, 500.0, o);
+        wakes.push(put(&mut w, "wake", x + 60.0, 500.0, o));
+    }
+    reactions(&mut w);
+    let mut order = Vec::new();
+    for _ in 0..3 {
+        w.step();
+        let r = reactions(&mut w);
+        assert_eq!(r.len(), 1, "one per tick");
+        order.push(r[0].1.x);
+    }
+    assert_eq!(
+        order,
+        vec![230.0, 480.0, 730.0],
+        "spawn-serial order, deferred FIFO"
+    );
+    // A deferred candidate whose participant vanished is dropped on revalidation.
+    let mut w2 = variant_world(|j| {
+        j.replace(
+            r#""rules": { "friendly_fire": false,"#,
+            r#""rules": { "max_reactions_per_tick": 1, "friendly_fire": false,"#,
+        )
+    });
+    let p = spawn(&mut w2, "player", 100.0, 900.0);
+    let o = origin(&w2, p);
+    put(&mut w2, "heat_patch", 200.0, 500.0, o);
+    put(&mut w2, "wake", 260.0, 500.0, o);
+    put(&mut w2, "heat_patch", 600.0, 500.0, o);
+    let doomed = put(&mut w2, "wake", 660.0, 500.0, o);
+    w2.step(); // first executes, second deferred
+    w2.end_field(doomed, true);
+    reactions(&mut w2);
+    w2.step();
+    assert!(
+        reactions(&mut w2).is_empty(),
+        "stale deferred candidate not applied"
+    );
+}
+
+#[test]
+fn independent_reactions_are_order_invariant() {
+    let run = |swap: bool| {
+        let mut w = test_map_world();
+        let p = spawn(&mut w, "player", 100.0, 900.0);
+        let o = origin(&w, p);
+        let mut pairs = vec![(300.0, 360.0), (700.0, 760.0)];
+        if swap {
+            pairs.reverse();
+        }
+        for (h, x) in pairs {
+            put(&mut w, "heat_patch", h, 400.0, o);
+            put(&mut w, "wake", x, 400.0, o);
+        }
+        steps(&mut w, 5);
+        let mut out: Vec<(u16, i32, i32)> = w
+            .fields()
+            .iter()
+            .map(|(_, f)| (f.def.0, f.pos.x as i32, f.pos.y as i32))
+            .collect();
+        out.sort();
+        out
+    };
+    assert_eq!(run(false), run(true));
+}

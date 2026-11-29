@@ -83,6 +83,13 @@ pub enum Event {
         def: crate::phenomena::PhenomenonId,
         consumed: bool,
     },
+    /// A reaction rule fired between two fields; `pos` is the contact midpoint.
+    Reaction {
+        rule: u16,
+        a: crate::field::FieldId,
+        b: crate::field::FieldId,
+        pos: Vec2,
+    },
     /// A status started or ended on an actor.
     StatusChanged {
         actor: EntityId,
@@ -171,6 +178,7 @@ pub struct World {
     pub(crate) fields: crate::field::Fields,
     /// Field spawns refused by `rules.max_phenomena` (hashed).
     pub(crate) refused_fields: u64,
+    pub(crate) reactions: crate::reaction::ReactionState,
 }
 
 impl World {
@@ -218,6 +226,7 @@ impl World {
             diagnostics: Diagnostics::default(),
             fields: crate::field::Fields::default(),
             refused_fields: 0,
+            reactions: crate::reaction::ReactionState::default(),
         }
     }
 
@@ -411,6 +420,7 @@ impl World {
         // Fields age before actions run, so a field spawned this tick starts next tick.
         self.update_fields();
         self.update_actions();
+        self.react();
 
         let (w, h) = (self.cfg.width, self.cfg.height);
         let pack = Arc::clone(&self.pack);
@@ -1178,6 +1188,7 @@ impl World {
         }
         mix(self.refused_fields);
         self.fields.hash_into(&mut mix);
+        self.reactions.hash_into(&mut mix);
         mix(self.entities.len() as u64);
         for (id, e) in self.entities.iter() {
             mix(((id.index as u64) << 32) | id.generation as u64);

@@ -32,6 +32,11 @@ pub const TEST_PACK_JSON: &str = r#"{
     { "id": "wet_ground", "shape": { "circle": { "radius": 80 } }, "lifetime": 240, "tags": ["wet"],
       "tick": { "every": 10, "status": "soaked", "status_ticks": 30 } }
   ],
+  "reactions": [
+    { "id": "steam", "a": { "tags_all": ["hot"], "tags_none": ["wet"] },
+      "b": { "tags_all": ["wet"], "tags_none": ["hot"] },
+      "outputs": [ { "transform": { "who": "b", "into": "steam" } } ] }
+  ],
   "slots": ["strike", "control", "manipulate", "dodge", "ultimate"],
   "actions": [
     { "id": "strike_1", "windup": 4, "active": 3, "recovery": 10,

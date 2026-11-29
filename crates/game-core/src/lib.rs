@@ -13,6 +13,7 @@ pub mod map;
 pub mod nav;
 pub mod pack;
 pub mod phenomena;
+pub mod reaction;
 pub mod rng;
 pub mod snapshot;
 pub mod spatial;

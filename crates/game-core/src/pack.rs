@@ -98,6 +98,7 @@ pub struct Pack {
     tags: Vec<String>,
     statuses: Vec<StatusDef>,
     phenomena: Vec<PhenomenonDef>,
+    reactions: Vec<crate::reaction::Rule>,
     slots: Vec<String>,
     actions: Vec<Action>,
     archetypes: Vec<Archetype>,
@@ -136,6 +137,8 @@ struct RawPack {
     statuses: Vec<RawStatus>,
     #[serde(default)]
     phenomena: Vec<RawPhenomenon>,
+    #[serde(default)]
+    reactions: Vec<crate::reaction::RawRule>,
     #[serde(default)]
     slots: Vec<String>,
     #[serde(default)]
@@ -214,6 +217,15 @@ impl Pack {
         let pheno_names: Vec<String> = raw.phenomena.iter().map(|p| p.id.clone()).collect();
         check_names("phenomena", &pheno_names, u16::MAX as usize, &mut errors);
         let phenomena = build_phenomena(&raw.phenomena, &raw.tags, &statuses, &mut errors);
+        let rule_names: Vec<String> = raw.reactions.iter().map(|r| r.id.clone()).collect();
+        check_names("reactions", &rule_names, u16::MAX as usize, &mut errors);
+        let reactions = crate::reaction::build_rules(
+            &raw.reactions,
+            &raw.tags,
+            &pheno_names,
+            &status_names,
+            &mut errors,
+        );
         if raw.teams.is_empty() {
             errors.push("teams: at least one team required".into());
         }
@@ -397,6 +409,7 @@ impl Pack {
             tags: raw.tags,
             statuses,
             phenomena,
+            reactions,
             slots: raw.slots,
             actions,
             archetypes,
@@ -445,6 +458,9 @@ impl Pack {
             .iter()
             .position(|s| s.name == name)
             .map(|i| StatusId(i as u16))
+    }
+    pub fn reactions(&self) -> &[crate::reaction::Rule] {
+        &self.reactions
     }
     pub fn phenomena(&self) -> &[PhenomenonDef] {
         &self.phenomena

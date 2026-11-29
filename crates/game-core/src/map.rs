@@ -75,12 +75,44 @@ impl Collider {
         self.push_out(p, r).is_some()
     }
 
-    /// Whether a circle of radius `r` swept from `a` to `b` touches this collider
-    /// (conservative sampling at a step of at most `r`, plus the end point).
+    /// Whether a circle of radius `r` swept from `a` to `b` touches this collider.
+    /// Analytic: segment-to-centre distance for circles; slab test against the box grown
+    /// by `r` for boxes (conservative at the rounded corners).
     pub fn blocks_segment(&self, a: Vec2, b: Vec2, r: f32) -> bool {
-        let len = (b - a).length();
-        let steps = (len / r.max(4.0)).ceil().max(1.0) as u32;
-        (0..=steps).any(|i| self.overlaps(a.lerp(b, i as f32 / steps as f32), r))
+        let d = b - a;
+        match *self {
+            Collider::Circle { center, radius } => {
+                let c = Vec2::new(center[0], center[1]);
+                let l2 = d.length_squared();
+                let t = if l2 > 1e-12 {
+                    ((c - a).dot(d) / l2).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                (a + d * t - c).length_squared() < (radius + r) * (radius + r)
+            }
+            Collider::Aabb { min, max } => {
+                let (mut t0, mut t1) = (0.0f32, 1.0f32);
+                for (o, v, lo, hi) in [
+                    (a.x, d.x, min[0] - r, max[0] + r),
+                    (a.y, d.y, min[1] - r, max[1] + r),
+                ] {
+                    if v.abs() < 1e-9 {
+                        if o <= lo || o >= hi {
+                            return false;
+                        }
+                    } else {
+                        let (u0, u1) = ((lo - o) / v, (hi - o) / v);
+                        t0 = t0.max(u0.min(u1));
+                        t1 = t1.min(u0.max(u1));
+                        if t0 > t1 {
+                            return false;
+                        }
+                    }
+                }
+                true
+            }
+        }
     }
 
     fn valid(&self, w: f32, h: f32) -> bool {
@@ -307,5 +339,12 @@ mod tests {
         };
         assert!(b.blocks_segment(Vec2::new(0.0, 50.0), Vec2::new(200.0, 50.0), 10.0));
         assert!(!b.blocks_segment(Vec2::new(0.0, 150.0), Vec2::new(200.0, 150.0), 10.0));
+        assert!(!b.blocks_segment(Vec2::new(0.0, 50.0), Vec2::new(70.0, 50.0), 10.0));
+        let c = Collider::Circle {
+            center: [50.0, 50.0],
+            radius: 10.0,
+        };
+        assert!(c.blocks_segment(Vec2::new(0.0, 55.0), Vec2::new(100.0, 55.0), 2.0));
+        assert!(!c.blocks_segment(Vec2::new(0.0, 70.0), Vec2::new(100.0, 70.0), 2.0));
     }
 }

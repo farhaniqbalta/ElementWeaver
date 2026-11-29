@@ -54,6 +54,18 @@ pub struct Entity {
     pub actions: Option<ActionState>,
     /// Remaining hitstop ticks: no movement and no action progress while > 0.
     pub hitstop: u32,
+    /// AI controller state (archetypes with an `ai` block).
+    pub brain: Option<Brain>,
+    /// Encounter spawn group that created this actor (live cap and per-group limits).
+    pub group: Option<u16>,
+}
+
+/// Per-actor AI state. Authoritative (hashed): it decides future commands.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Brain {
+    pub target: Option<EntityId>,
+    /// Tick at which the target is next re-read from the flow field.
+    pub retarget_at: u64,
 }
 
 impl Entity {
@@ -77,6 +89,8 @@ impl Entity {
                 .any(Option::is_some)
                 .then(ActionState::default),
             hitstop: 0,
+            brain: def.ai.as_ref().map(|_| Brain::default()),
+            group: None,
         }
     }
 

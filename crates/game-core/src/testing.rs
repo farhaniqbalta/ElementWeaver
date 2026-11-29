@@ -39,7 +39,13 @@ pub const TEST_PACK_JSON: &str = r#"{
       "aim": "point", "point_range": 160 },
     { "id": "ultimate", "windup": 12, "active": 4, "recovery": 20,
       "hitbox": { "shape": "circle", "offset": 0, "radius": 200, "damage": 80 },
-      "movement": { "speed_mul": 0.0 }, "meter_cost": 100 }
+      "movement": { "speed_mul": 0.0 }, "meter_cost": 100 },
+    { "id": "bite", "windup": 10, "active": 2, "recovery": 20,
+      "hitbox": { "shape": "arc", "range": 22, "angle_deg": 90, "damage": 3 },
+      "movement": { "speed_mul": 0.2 } },
+    { "id": "lunge", "windup": 30, "active": 8, "recovery": 40,
+      "hitbox": { "shape": "circle", "offset": 0, "radius": 18, "damage": 10 },
+      "movement": { "speed_mul": 0.0, "lunge_speed": 500, "lunge_from": 30, "lunge_ticks": 8 } }
   ],
   "archetypes": [
     { "id": "player", "team": "player", "motion": "steered", "loadout_capacity": 2,
@@ -52,7 +58,28 @@ pub const TEST_PACK_JSON: &str = r#"{
       "stats": { "max_health": 50, "max_speed": 0, "accel": 0, "radius": 16 } },
     { "id": "ally", "team": "player", "motion": "steered",
       "stats": { "max_health": 80, "max_speed": 250, "accel": 2500, "radius": 12 },
-      "slots": { "strike": "strike_1" } }
+      "slots": { "strike": "strike_1" } },
+    { "id": "swarm", "team": "enemy", "motion": "steered",
+      "stats": { "max_health": 4, "max_speed": 110, "accel": 900, "radius": 9 },
+      "slots": { "strike": "bite" },
+      "ai": { "nav_class": "ground", "role": "swarm", "attack_slot": "strike", "attack_range": 14 } },
+    { "id": "rusher", "team": "enemy", "motion": "steered",
+      "stats": { "max_health": 30, "max_speed": 90, "accel": 600, "radius": 14 },
+      "slots": { "strike": "lunge" },
+      "ai": { "nav_class": "ground", "role": "rusher", "attack_slot": "strike", "attack_range": 120 } }
+  ],
+  "nav_classes": [ { "id": "ground", "clearance": 10 } ],
+  "pressure": [
+    { "id": "default", "max_attackers": 2, "role_caps": { "rusher": 1 }, "attack_gap_ticks": 20, "retarget_ticks": 30 },
+    { "id": "harder", "max_attackers": 5, "role_caps": { "rusher": 2 }, "attack_gap_ticks": 6, "retarget_ticks": 30 }
+  ],
+  "encounters": [
+    { "id": "test_wave", "map": "test_arena", "live_cap": 20, "max_spawns_per_tick": 4,
+      "groups": [
+        { "archetype": "swarm", "count": 30, "pattern": "front", "points": ["north"], "width": 200,
+          "at": 0, "every": 60, "times": 3, "jitter": 5 },
+        { "archetype": "rusher", "count": 2, "pattern": "lanes", "points": ["north", "west"], "stagger": 30, "at": 10 }
+      ] }
   ],
   "maps": [
     { "id": "test_arena", "width": 1000, "height": 1000, "nav_cell": 25, "player_start": [500, 800],

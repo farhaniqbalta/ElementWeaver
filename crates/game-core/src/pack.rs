@@ -2,6 +2,10 @@
 //! Schema: docs/contracts/gameplay-pack-v3.md. Bump SCHEMA_VERSION on breaking change.
 
 use crate::action::{build_actions, Action, ActionId, RawAction, SlotId, MAX_SLOTS};
+use crate::ai::{
+    build_nav_classes, build_pressure, AiDef, NavClass, Pressure, RawAi, RawNavClass, RawPressure,
+};
+use crate::encounter::{build_encounters, Encounter, RawEncounter};
 use crate::entity::Motion;
 use crate::map::{build_map, Map, RawMap};
 use crate::stats::StatId;
@@ -63,6 +67,8 @@ pub struct Archetype {
     pub loadout_capacity: u8,
     /// Base action per slot (index = SlotId); None = slot unused by this archetype.
     pub slots: Vec<Option<ActionId>>,
+    /// Present for AI-driven archetypes.
+    pub ai: Option<AiDef>,
 }
 
 /// Validated, immutable pack. Fields are private and only `from_json` constructs it, so
@@ -76,6 +82,10 @@ pub struct Pack {
     actions: Vec<Action>,
     archetypes: Vec<Archetype>,
     maps: Vec<Map>,
+    nav_classes: Vec<NavClass>,
+    roles: Vec<String>,
+    pressure: Vec<Pressure>,
+    encounters: Vec<Encounter>,
     fingerprint: u64,
 }
 
@@ -107,6 +117,12 @@ struct RawPack {
     archetypes: Vec<RawArchetype>,
     #[serde(default)]
     maps: Vec<RawMap>,
+    #[serde(default)]
+    nav_classes: Vec<RawNavClass>,
+    #[serde(default)]
+    pressure: Vec<RawPressure>,
+    #[serde(default)]
+    encounters: Vec<RawEncounter>,
 }
 
 #[derive(Deserialize)]
@@ -121,6 +137,8 @@ struct RawArchetype {
     /// slot name -> base action id
     #[serde(default)]
     slots: BTreeMap<String, String>,
+    #[serde(default)]
+    ai: Option<RawAi>,
 }
 
 impl Pack {
@@ -164,6 +182,20 @@ impl Pack {
         check_names("actions", &action_names, u16::MAX as usize, &mut errors);
         let actions = build_actions(&raw.actions, &raw.slots, r.meter_max, &mut errors);
 
+        let nav_names: Vec<String> = raw.nav_classes.iter().map(|n| n.id.clone()).collect();
+        check_names("nav_classes", &nav_names, 255, &mut errors);
+        let nav_classes = build_nav_classes(&raw.nav_classes, &mut errors);
+        let mut roles: Vec<String> = Vec::new();
+        for a in &raw.archetypes {
+            if let Some(ai) = &a.ai {
+                if !roles.contains(&ai.role) {
+                    roles.push(ai.role.clone());
+                }
+            }
+        }
+        if roles.len() > 255 {
+            errors.push("archetypes: at most 255 ai roles".into());
+        }
         let mut archetypes = Vec::new();
         let ids: Vec<String> = raw.archetypes.iter().map(|a| a.id.clone()).collect();
         check_names("archetypes", &ids, u16::MAX as usize, &mut errors);
@@ -201,8 +233,42 @@ impl Pack {
                     (Some(si), Some(ai)) => slots[si] = Some(ActionId(ai as u16)),
                 }
             }
+            let ai = a.ai.as_ref().map(|r| {
+                let nav = nav_names.iter().position(|n| *n == r.nav_class);
+                let slot = raw.slots.iter().position(|s| *s == r.attack_slot);
+                if nav.is_none() {
+                    errors.push(format!("{at}: ai.nav_class {:?} unknown", r.nav_class));
+                }
+                match slot {
+                    None => {
+                        errors.push(format!("{at}: ai.attack_slot {:?} unknown", r.attack_slot))
+                    }
+                    Some(si) if slots[si].is_none() => errors.push(format!(
+                        "{at}: ai.attack_slot {:?} has no action for this archetype",
+                        r.attack_slot
+                    )),
+                    _ => {}
+                }
+                if r.role.trim().is_empty()
+                    || !(r.attack_range.is_finite() && (0.0..=1024.0).contains(&r.attack_range))
+                {
+                    errors.push(format!(
+                        "{at}: ai.role must be set and attack_range in [0, 1024]"
+                    ));
+                }
+                if a.motion != Motion::Steered {
+                    errors.push(format!("{at}: ai requires motion \"steered\""));
+                }
+                AiDef {
+                    nav_class: nav.unwrap_or(0) as u8,
+                    role: roles.iter().position(|x| *x == r.role).unwrap_or(0) as u8,
+                    attack_slot: SlotId(slot.unwrap_or(0) as u8),
+                    attack_range: r.attack_range,
+                }
+            });
             archetypes.push(Archetype {
                 name: a.id.clone(),
+                ai,
                 team: TeamId(team.unwrap_or(0) as u8),
                 motion: a.motion,
                 base_stats: base,
@@ -213,6 +279,26 @@ impl Pack {
         let map_names: Vec<String> = raw.maps.iter().map(|m| m.id().to_string()).collect();
         check_names("maps", &map_names, u16::MAX as usize, &mut errors);
         let maps: Vec<Map> = raw.maps.iter().map(|m| build_map(m, &mut errors)).collect();
+        let pressure_names: Vec<String> = raw.pressure.iter().map(|p| p.id.clone()).collect();
+        check_names("pressure", &pressure_names, 255, &mut errors);
+        let pressure = build_pressure(&raw.pressure, &roles, &mut errors);
+        let encounter_names: Vec<String> = raw.encounters.iter().map(|e| e.id.clone()).collect();
+        check_names(
+            "encounters",
+            &encounter_names,
+            u16::MAX as usize,
+            &mut errors,
+        );
+        let encounters = build_encounters(
+            &raw.encounters,
+            &maps,
+            |n| {
+                ids.iter()
+                    .position(|x| x == n)
+                    .map(|i| ArchetypeId(i as u16))
+            },
+            &mut errors,
+        );
         if !errors.is_empty() {
             return Err(PackError { errors });
         }
@@ -224,6 +310,10 @@ impl Pack {
             actions,
             archetypes,
             maps,
+            nav_classes,
+            roles,
+            pressure,
+            encounters,
             fingerprint: text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
                 (h ^ b as u64).wrapping_mul(0x100_0000_01b3)
             }),
@@ -259,6 +349,24 @@ impl Pack {
             .iter()
             .position(|s| s == name)
             .map(|i| SlotId(i as u8))
+    }
+    pub fn nav_classes(&self) -> &[NavClass] {
+        &self.nav_classes
+    }
+    pub fn roles(&self) -> &[String] {
+        &self.roles
+    }
+    pub fn pressures(&self) -> &[Pressure] {
+        &self.pressure
+    }
+    pub fn pressure(&self, name: &str) -> Option<usize> {
+        self.pressure.iter().position(|p| p.name == name)
+    }
+    pub fn encounters(&self) -> &[Encounter] {
+        &self.encounters
+    }
+    pub fn encounter(&self, name: &str) -> Option<usize> {
+        self.encounters.iter().position(|e| e.name == name)
     }
     pub fn maps(&self) -> &[Map] {
         &self.maps

@@ -33,6 +33,15 @@ impl Default for WorldConfig {
     }
 }
 
+/// Benchmark diagnostics (wall-clock; never affects simulation).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Diagnostics {
+    pub nav_rebuilds: u64,
+    pub nav_rebuild_us_last: f32,
+    pub nav_rebuild_us_max: f32,
+    pub nav_rebuild_us_total: f64,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
     Spawned {
@@ -106,24 +115,36 @@ pub struct Hit {
 }
 
 pub struct World {
-    cfg: WorldConfig,
-    pack: Arc<Pack>,
-    tick: u64,
-    entities: Entities,
-    grid: Grid,
-    grid_dirty: bool,
-    max_radius: f32,
-    commands: CommandQueue,
-    cmd_buf: Vec<Command>,
-    corrections: Vec<Vec2>,
-    events: Vec<Event>,
-    rng: Rng,
+    pub(crate) cfg: WorldConfig,
+    pub(crate) pack: Arc<Pack>,
+    pub(crate) tick: u64,
+    pub(crate) entities: Entities,
+    pub(crate) grid: Grid,
+    pub(crate) grid_dirty: bool,
+    pub(crate) max_radius: f32,
+    pub(crate) commands: CommandQueue,
+    pub(crate) cmd_buf: Vec<Command>,
+    pub(crate) corrections: Vec<Vec2>,
+    pub(crate) events: Vec<Event>,
+    pub(crate) rng: Rng,
     /// Map the world was built from (index into the pack's maps), if any.
-    map: Option<usize>,
+    pub(crate) map: Option<usize>,
     /// Per map collider: currently blocking. Runtime changes trigger nav rebuilds.
-    obstacles: Vec<bool>,
+    pub(crate) obstacles: Vec<bool>,
     /// Reused by `query_radius` (no per-call allocation).
-    query_scratch: Vec<u32>,
+    pub(crate) query_scratch: Vec<u32>,
+    /// Active pressure profile (index into the pack); None = unbounded.
+    pub(crate) pressure: Option<usize>,
+    pub(crate) encounter: Option<crate::spawner::EncounterState>,
+    /// Per target: tick of the last admitted attack start (attack gap). Slot order.
+    pub(crate) last_admit: Vec<(EntityId, u64)>,
+    /// Derived navigation caches: one flow field per (attacking team, nav class).
+    pub(crate) nav: Vec<(TeamId, u8, crate::nav::FlowField)>,
+    /// Bumped whenever obstacles change (nav cache key; obstacles themselves are hashed).
+    pub(crate) obstacle_epoch: u64,
+    pub(crate) ai_cmds: Vec<Command>,
+    /// Timing and counters for benchmarks. Not gameplay state, not hashed.
+    pub diagnostics: Diagnostics,
 }
 
 impl World {
@@ -145,6 +166,7 @@ impl World {
     }
 
     pub fn new(cfg: WorldConfig, pack: Arc<Pack>) -> Self {
+        let pack_has_no_pressure = pack.pressures().is_empty();
         Self {
             cfg,
             pack,
@@ -161,6 +183,13 @@ impl World {
             map: None,
             obstacles: Vec::new(),
             query_scratch: Vec::new(),
+            pressure: (!pack_has_no_pressure).then_some(0),
+            encounter: None,
+            last_admit: Vec::new(),
+            nav: Vec::new(),
+            obstacle_epoch: 0,
+            ai_cmds: Vec::new(),
+            diagnostics: Diagnostics::default(),
         }
     }
 
@@ -175,7 +204,7 @@ impl World {
     }
 
     /// Enabled static colliders.
-    fn active_colliders(&self) -> impl Iterator<Item = &Collider> + '_ {
+    pub(crate) fn active_colliders(&self) -> impl Iterator<Item = &Collider> + '_ {
         let cs = self.map().map_or(&[][..], |m| &m.colliders[..]);
         cs.iter()
             .zip(&self.obstacles)
@@ -349,6 +378,8 @@ impl World {
         }
         self.cmd_buf = cmds;
 
+        self.run_spawner();
+        self.think();
         self.update_actions();
 
         let (w, h) = (self.cfg.width, self.cfg.height);
@@ -779,7 +810,7 @@ impl World {
     }
 
     /// Commands from untrusted sources (bridge) are validated here; invalid ones are ignored.
-    fn apply(&mut self, c: Command) {
+    pub(crate) fn apply(&mut self, c: Command) {
         match c.kind {
             CommandKind::Move { x, y } => {
                 if let Some(e) = self.entities.get_mut(c.actor) {
@@ -913,7 +944,10 @@ impl World {
             }
             CommandKind::SetObstacle { index, enabled } => {
                 if let Some(o) = self.obstacles.get_mut(index as usize) {
-                    *o = enabled;
+                    if *o != enabled {
+                        *o = enabled;
+                        self.obstacle_epoch += 1;
+                    }
                 }
             }
             CommandKind::GrantElement { element } => {
@@ -1030,6 +1064,16 @@ impl World {
             mix(((cmd.actor.index as u64) << 32) | cmd.actor.generation as u64);
             cmd.kind.hash_into(&mut mix);
         }
+        mix(self.pressure.map_or(u64::MAX, |p| p as u64));
+        mix(self.last_admit.len() as u64);
+        for &(t, at) in &self.last_admit {
+            mix(((t.index as u64) << 32) | t.generation as u64);
+            mix(at);
+        }
+        match &self.encounter {
+            None => mix(u64::MAX),
+            Some(enc) => enc.hash_into(&mut mix),
+        }
         mix(self.entities.len() as u64);
         for (id, e) in self.entities.iter() {
             mix(((id.index as u64) << 32) | id.generation as u64);
@@ -1038,6 +1082,16 @@ impl World {
             mix(e.motion as u64);
             mix(e.health as u32 as u64);
             mix(e.hitstop as u64);
+            mix(e.group.map_or(u64::MAX, |g| g as u64));
+            match e.brain {
+                None => mix(u64::MAX),
+                Some(b) => {
+                    mix(b
+                        .target
+                        .map_or(u64::MAX, |t| ((t.index as u64) << 32) | t.generation as u64));
+                    mix(b.retarget_at);
+                }
+            }
             for f in [
                 e.pos.x,
                 e.pos.y,

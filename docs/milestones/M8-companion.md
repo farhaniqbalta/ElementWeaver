@@ -26,3 +26,9 @@ Exit:
   - enemies retarget between player and companion deterministically.
 
 iPad check: smoke test plus the horde benchmark with the companion active.
+
+## Design direction (addendum 002)
+- **[A]** Companions complement player agency and must not disrupt player-prepared elemental setups.
+- **[P]** Data-defined combat personalities (primer, finisher, guardian, aggressor, controller) select AI behaviour weights. **The first companion is a simple primer**: it creates setups and doesn't detonate the player's.
+- **[P]** Rule: a companion only detonates player-primed effects if its personality allows it (finisher), and never within a short grace window after the player primed.
+- **[U]** Downed/revive rules (unchanged, owner discussion).

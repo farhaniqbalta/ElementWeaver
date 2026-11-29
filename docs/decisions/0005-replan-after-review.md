@@ -9,6 +9,7 @@
 | M4 Horde slice (early benchmark, map data) | part of M6 + M7 |
 | M5 Elements, fields & reactions (+ force, redirection) | M4 |
 | M6 Loadout, stealing & swapping | M5 |
+| M6.5 Gameplay vertical slice **[gameplay gate]** | new (game-design review, [addendum 002](../requirements-addendum-002-game-design.md)) |
 | M7 Hordes, full **[gate]** | M6 |
 | M8 Companion | new |
 | M9 Arena systems | M7 |

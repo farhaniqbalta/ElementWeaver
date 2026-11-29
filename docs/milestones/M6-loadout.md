@@ -33,3 +33,10 @@ Exit:
 iPad check:
 - Swap touch playtest.
 - M4 horde benchmark re-run.
+
+## Design direction (addendum 002)
+- **[A]** Frictionless stealing and switching **during combat pressure**. No inventory screens mid-encounter.
+- **[P]** Steal on overlap (auto-pickup) by default. Switching via the M3b chip prototype (two elements next to Strike), refined with playtest data. Manual drop is off the primary screen (long-press or a secondary gesture).
+- **[A]** Combo continuity and committed effects are preserved (already tested in M3b).
+- **[T]** Pickup radius, swap cooldown or cost, chip placement.
+- Touch validation is under real horde pressure (M4 encounter), not in an empty sandbox.

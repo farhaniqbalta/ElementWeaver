@@ -10,3 +10,6 @@ Exit tests:
 - replay hash.
 
 iPad check: smoke test plus the horde benchmark re-run.
+
+## Design direction (addendum 002)
+- **[A]** Difficulty through encounter composition, pressure and tactics. Health scaling is a last resort, capped in data.

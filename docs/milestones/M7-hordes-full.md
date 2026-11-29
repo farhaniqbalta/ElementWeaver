@@ -30,3 +30,8 @@ Exit: gate results in `docs/bench/`. Tests:
 - spawn/despawn churn;
 - ranged attacks;
 - hazard cost avoidance.
+
+## Design direction (addendum 002)
+- **[A]** Keep the physical-device performance gate unchanged.
+- **[A]** Encounter variety and pacing: mixed archetypes, spatial pressure, rest beats. Difficulty must **not** come only from count or health.
+- **[P]** Add the remaining archetypes as needed (ranged, shield bearer, summoner via nests, elite), each justified by an encounter role.

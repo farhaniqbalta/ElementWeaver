@@ -31,3 +31,19 @@ Exit:
   - replay hash.
 
 iPad check: 300 and 500 enemy benchmark recorded (frame p50/p99/max, sim per-tick p99). This benchmark is re-run at the end of **every later milestone** to catch regressions.
+
+## Design direction (addendum 002)
+- **[A]** Validate an **enjoyable encounter**, not only enemy count. Keep two separate workloads:
+  - the **stress workload** (benchmark: count, churn, packed crowd);
+  - a **designed encounter** (a few scripted waves mixing archetypes).
+- **[A]** Enemy archetypes are data: archetype, behaviour, and actions reusing the M3b action system. No per-enemy code.
+- **[P]** Smallest representative set, all melee so it needs no M5/M6 primitives:
+  - **swarm**: weak and numerous, the horde spectacle;
+  - **rusher**: telegraphed charge (lunge action), which tests dodge and timing;
+  - **tank**: slow and resilient, rewarding heavy attacks and knockback.
+- Later, not in M4: ranged attacker (needs projectiles, M5), element carrier (M6), shield bearer, summoner (spawners, M7), elite.
+- **[P]** Enemy hit reaction: data `poise`, where enough damage staggers (interrupts windup). This was deferred from M3b and needs enemy actions.
+- **[T]** Archetype stats, telegraph lengths, wave composition.
+- **[U]** Owner confirms the M4 archetype set.
+
+**Gameplay check (informal; the formal gate is M6.5):** the designed encounter is readable and asks for different responses (dodge the rusher, focus or knock back the tank, sweep the swarm).

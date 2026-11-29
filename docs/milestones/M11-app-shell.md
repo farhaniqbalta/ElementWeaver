@@ -16,3 +16,8 @@ Exit:
 - The settings persist.
 
 iPad check: full playthrough on device.
+
+## Design direction (addendum 002)
+- **[A]** Onboarding and gradual mechanic discovery (introduce reactions and stealing in play, not in text walls).
+- **[A]** Keep the accessibility requirements. Revisit touch customisation (layout and gesture settings from ADR 0007), feedback settings (`shake_scale` and others from ADR 0008) and combat readability.
+- **[A]** Prepare the production-presentation handoff. **Combat-feel validation is not postponed to M11**: it happens at M3b, M5 and M6.5.

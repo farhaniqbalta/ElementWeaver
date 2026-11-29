@@ -15,3 +15,10 @@ Exit tests:
 iPad check:
 - Shop touch playtest.
 - Background kill and restore.
+
+## Design direction (addendum 002)
+- **[A]** Prioritise meaningful build diversity: numeric, behaviour-changing and elemental-synergy upgrades.
+- **[P]** **Bounded behaviour hooks:** a small fixed set of data-driven upgrade effects beyond stat modifiers. Examples: on-hit apply status, extra hitbox, action variant swap, reaction modifier. No scripting language.
+- **[A]** Run-only progression first. **[U]** Meta progression needs owner approval.
+
+**Gameplay gate: replayability** (ADR 0009).

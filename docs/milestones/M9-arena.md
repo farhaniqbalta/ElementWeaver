@@ -15,3 +15,7 @@ Exit tests:
 - replay hash.
 
 iPad check: smoke test plus the horde benchmark re-run.
+
+## Design direction (addendum 002)
+- **[A]** Environmental sources are combat opportunities that invite creative manipulation (e.g. kick an oil drum into a fire field).
+- **[A]** Hazards, containers and sources stay readable in large encounters: distinct silhouettes and telegraphs in the debug presentation, with readability checked at 300 enemies.

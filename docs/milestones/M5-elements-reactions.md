@@ -39,3 +39,16 @@ Exit:
 - A Mac-relative perf check with many overlapping fields.
 
 iPad check: smoke test plus a re-run of the M4 horde benchmark.
+
+## Design direction (addendum 002)
+- **[A]** Each element has a **mechanical identity**, not a recolour. **[P]** Starting identities:
+  - **fire**: aggressive area damage and burning fields;
+  - **water**: displacement, slowing and freezing;
+  - **earth**: barriers, terrain and heavy impact;
+  - **air**: mobility, push/pull, crowd shaping.
+- **[A]** Reactions serve **different tactical purposes** beyond damage: control, area denial, displacement, mobility, vision. They come from the existing fixed output primitives (spawn field, transform, status, damage, impulse). The property-driven resolver and signature overrides are unchanged.
+- **[A]** Readable: every reaction has a semantic `reaction.<id>` event, a debug visual, and a short telegraph before outcomes that hurt the player.
+- **[A]** No universally superior reaction: per-reaction costs, cooldowns or lifetimes in data. **[P]** A headless "reaction efficiency" report from the replay harness (damage, control time, area per input) as a balancing aid. It's optional, flagged as cost-sensitive, and should stay a test-time tool.
+- **[T]** All reaction thresholds, magnitudes and lifetimes.
+
+**Gameplay gate: elemental identity** (ADR 0009).

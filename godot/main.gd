@@ -35,6 +35,7 @@ var bench_frames := 0
 var bench_ticks := 0
 var last_ticks := 0
 var bench_lines := PackedStringArray()
+var bench_run_id := "manual" # set via --bench-id=<id> so scripts can reject stale result files
 
 
 func _ready() -> void:
@@ -57,6 +58,9 @@ func _ready() -> void:
 
 	_build_ui()
 	_set_count(bouncer_count)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--bench-id="):
+			bench_run_id = arg.trim_prefix("--bench-id=")
 	if "--bench" in OS.get_cmdline_user_args():
 		_start_bench()
 
@@ -140,8 +144,8 @@ func _start_bench() -> void:
 	bench_lines.clear()
 	var v := Engine.get_version_info()
 	# Header makes every result file self-describing (device, engine, build type, contract).
-	bench_lines.append("BENCH-HEADER model=%s os=%s godot=%s build=%s contract=v%d renderer=%s screen_hz=%.0f warmup=%.1fs window=%.1fs" % [
-		OS.get_model_name(), OS.get_name(), v.string, "debug" if OS.is_debug_build() else "release",
+	bench_lines.append("BENCH-HEADER run_id=%s model=%s os=%s godot=%s build=%s contract=v%d renderer=%s screen_hz=%.0f warmup=%.1fs window=%.1fs" % [
+		bench_run_id, OS.get_model_name(), OS.get_name(), v.string, "debug" if OS.is_debug_build() else "release",
 		sim.CONTRACT_VERSION, ProjectSettings.get_setting("rendering/renderer/rendering_method"),
 		DisplayServer.screen_get_refresh_rate(), BENCH_WARMUP, BENCH_SECONDS])
 	print(bench_lines[-1])
@@ -152,7 +156,7 @@ func _start_bench() -> void:
 func _next_bench_phase() -> void:
 	bench_i += 1
 	if bench_i >= BENCH_COUNTS.size():
-		bench_lines.append("BENCH done")
+		bench_lines.append("BENCH done run_id=%s" % bench_run_id)
 		var f := FileAccess.open("user://bench.txt", FileAccess.WRITE)
 		f.store_string("\n".join(bench_lines) + "\n")
 		print("BENCH written to ", ProjectSettings.globalize_path("user://bench.txt"))

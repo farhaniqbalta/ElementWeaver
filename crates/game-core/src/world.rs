@@ -239,13 +239,30 @@ impl World {
         self.grid_dirty = true;
     }
 
-    /// Order-sensitive FNV-1a hash of all authoritative state: tick, RNG, pending
-    /// commands and every entity field. Any new state field must be added here.
+    /// Order-sensitive FNV-1a hash of all authoritative state: config, tick, RNG, entity
+    /// store layout (vacant generations, free-list order), pending commands and every
+    /// entity field. Excluded: derived caches (grid, corrections) and undrained events
+    /// (output, not state). Any new state field must be added here.
     pub fn state_hash(&self) -> u64 {
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
         let mut mix = |v: u64| h = (h ^ v).wrapping_mul(0x100_0000_01b3);
+        let c = &self.cfg;
+        for f in [c.width, c.height, c.cell_size] {
+            mix(f.to_bits() as u64);
+        }
+        mix(c.seed as u64);
+        mix(self.max_radius.to_bits() as u64); // collision query reach
         mix(self.tick);
         mix(self.rng.state() as u64);
+        // Store layout: vacant generations and free-list order decide future ids.
+        mix(self.entities.capacity() as u64);
+        for (generation, occupied) in self.entities.slot_states() {
+            mix(((generation as u64) << 1) | occupied as u64);
+        }
+        mix(self.entities.free_list().len() as u64);
+        for &i in self.entities.free_list() {
+            mix(i as u64);
+        }
         mix(((self.player.index as u64) << 32) | self.player.generation as u64);
         for (tick, kind) in self.commands.pending() {
             mix(tick);
@@ -408,6 +425,86 @@ mod tests {
         w.despawn(a);
         w.query_radius(Vec2::new(210.0, 200.0), 25.0, &mut out);
         assert_eq!(out, vec![b]);
+    }
+
+    fn dummy() -> Entity {
+        Entity::new(Kind::Bouncer, Vec2::new(300.0, 300.0))
+    }
+
+    #[test]
+    fn hash_covers_world_config() {
+        let base = WorldConfig {
+            width: 1000.0,
+            height: 1000.0,
+            seed: 3,
+            cell_size: 32.0,
+        };
+        let h = World::new(base).state_hash();
+        assert_ne!(
+            h,
+            World::new(WorldConfig {
+                cell_size: 64.0,
+                ..base
+            })
+            .state_hash()
+        );
+        assert_ne!(
+            h,
+            World::new(WorldConfig {
+                width: 1001.0,
+                ..base
+            })
+            .state_hash()
+        );
+        assert_ne!(
+            h,
+            World::new(WorldConfig {
+                height: 999.0,
+                ..base
+            })
+            .state_hash()
+        );
+    }
+
+    #[test]
+    fn hash_covers_vacant_slot_generations() {
+        // Same live entities and RNG; only the vacant slot's generation differs.
+        let (mut a, mut b) = (world(), world());
+        let id = a.spawn(dummy());
+        a.despawn(id);
+        for _ in 0..2 {
+            let id = b.spawn(dummy());
+            b.despawn(id);
+        }
+        assert_ne!(a.state_hash(), b.state_hash());
+        // And it matters: the next spawn gets a different id.
+        assert_ne!(a.spawn(dummy()), b.spawn(dummy()));
+    }
+
+    #[test]
+    fn hash_covers_free_list_order() {
+        let (mut a, mut b) = (world(), world());
+        let (ax, ay) = (a.spawn(dummy()), a.spawn(dummy()));
+        let (bx, by) = (b.spawn(dummy()), b.spawn(dummy()));
+        a.despawn(ax);
+        a.despawn(ay);
+        b.despawn(by);
+        b.despawn(bx);
+        assert_ne!(a.state_hash(), b.state_hash());
+        assert_ne!(a.spawn(dummy()), b.spawn(dummy()));
+    }
+
+    #[test]
+    fn identical_histories_hash_equal() {
+        let run = || {
+            let mut w = world();
+            let ids: Vec<_> = (0..5).map(|_| w.spawn_random_bouncer()).collect();
+            w.despawn(ids[1]);
+            w.despawn(ids[3]);
+            w.step();
+            w.state_hash()
+        };
+        assert_eq!(run(), run());
     }
 
     #[test]

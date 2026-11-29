@@ -132,6 +132,19 @@ impl Entities {
         self.slots.len()
     }
 
+    /// Every slot's (generation, occupied) in slot order, including vacant slots.
+    /// Vacant generations decide the ids future spawns receive, so they are hashed state.
+    pub fn slot_states(&self) -> impl Iterator<Item = (u32, bool)> + '_ {
+        self.slots
+            .iter()
+            .map(|s| (s.generation, s.entity.is_some()))
+    }
+
+    /// Free-list in pop order (last element is reused next). Decides future slot reuse.
+    pub fn free_list(&self) -> &[u32] {
+        &self.free
+    }
+
     /// Live entities in stable slot order.
     pub fn iter(&self) -> impl Iterator<Item = (EntityId, &Entity)> {
         self.slots.iter().enumerate().filter_map(|(i, s)| {

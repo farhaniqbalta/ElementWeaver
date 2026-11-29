@@ -34,7 +34,7 @@ Reviewed research baseline `21a9eed8af306e65fc7e936f69f7ace81bdbd91d`. GitHub re
 | --- | --- | --- |
 | R4.1 | COMPLETE for research and independent review | [Mass destruction](R04.1-mass-destruction.md) extends R1/R3/R4/R11. Device trials await M4. |
 | Targeted synthesis | OWNER APPROVED · DESIGNER REVIEW PENDING | [Resolution log](synthesis/designer-review-resolution.md) and [M4 brief](synthesis/m4-scope-brief.md) record approval of M4 destruction acceptance, M6.5 discovery and gate policy. |
-| R5.1 | DEFERRED · brief ready | [Magic workshop](followups/R05.1-creative-magic-workshop.md), after M4 validation and before M5 implementation. |
+| R5.1 | DESK WORKSHOP DONE · owner and designer review pending | [Brief](followups/R05.1-creative-magic-workshop.md) · [Results, shortlist and questionnaire](R05.1-creative-magic-workshop.md) (2026-11-30). Precedes the M5 implementation decision. |
 | R11.1 | DEFERRED · brief ready | [Spectacle workshop](followups/R11.1-magical-spectacle.md), alongside M5 design before M6.5 validation. |
 | R8.1 | DEFERRED · brief ready | [Survival escalation](followups/R08.1-survival-power-escalation.md), after M6.5 before survival design lock. |
 

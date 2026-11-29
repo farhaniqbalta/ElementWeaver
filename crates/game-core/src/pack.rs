@@ -34,14 +34,15 @@ pub struct Archetype {
     pub loadout_capacity: u8,
 }
 
+/// Validated, immutable pack. Fields are private and only `from_json` constructs it, so
+/// contents can't drift from what was validated or from the fingerprint.
 #[derive(Clone, Debug)]
 pub struct Pack {
-    pub rules: Rules,
-    pub teams: Vec<String>,
-    pub elements: Vec<String>,
-    pub archetypes: Vec<Archetype>,
-    /// FNV-1a of the source text; part of the world state hash.
-    pub fingerprint: u64,
+    rules: Rules,
+    teams: Vec<String>,
+    elements: Vec<String>,
+    archetypes: Vec<Archetype>,
+    fingerprint: u64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -113,10 +114,12 @@ impl Pack {
             for (name, &v) in &a.stats {
                 match StatId::from_name(name) {
                     None => errors.push(format!("{at}: unknown stat {name:?}")),
-                    Some(s) if !v.is_finite() || v < s.min_value() => errors.push(format!(
-                        "{at}: stat {name} = {v} out of range (min {})",
-                        s.min_value()
-                    )),
+                    Some(s) if !v.is_finite() || v < s.min_value() || v > s.max_value() => errors
+                        .push(format!(
+                            "{at}: stat {name} = {v} out of range [{}, {}]",
+                            s.min_value(),
+                            s.max_value()
+                        )),
                     Some(s) => base[s as usize] = v,
                 }
             }
@@ -145,6 +148,23 @@ impl Pack {
                 (h ^ b as u64).wrapping_mul(0x100_0000_01b3)
             }),
         })
+    }
+
+    pub fn rules(&self) -> &Rules {
+        &self.rules
+    }
+    pub fn teams(&self) -> &[String] {
+        &self.teams
+    }
+    pub fn elements(&self) -> &[String] {
+        &self.elements
+    }
+    pub fn archetypes(&self) -> &[Archetype] {
+        &self.archetypes
+    }
+    /// FNV-1a of the source text; part of the world state hash.
+    pub fn fingerprint(&self) -> u64 {
+        self.fingerprint
     }
 
     pub fn archetype(&self, name: &str) -> Option<ArchetypeId> {
@@ -212,7 +232,9 @@ mod tests {
             {"id": "a", "team": "monsters", "motion": "static",
              "stats": {"max_health": 0, "max_speed": 0, "accel": 0, "radius": 4, "mana": 3}},
             {"id": "a", "team": "player", "motion": "static",
-             "stats": {"max_health": 10, "max_speed": 0, "accel": 0}}
+             "stats": {"max_health": 10, "max_speed": 0, "accel": 0}},
+            {"id": "b", "team": "player", "motion": "static",
+             "stats": {"max_health": 10, "max_speed": 0, "accel": 0, "radius": 9999}}
           ]
         }"#;
         let e = errors_for(json).join("\n");
@@ -220,7 +242,8 @@ mod tests {
             "teams[1]: duplicate id \"player\"",
             "archetypes[1]: duplicate id \"a\"",
             "unknown team \"monsters\"",
-            "stat max_health = 0 out of range",
+            "stat max_health = 0 out of range [1, 1000000]",
+            "stat radius = 9999 out of range [0.5, 256]",
             "unknown stat \"mana\"",
             "missing stat radius",
         ] {

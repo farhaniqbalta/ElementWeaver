@@ -21,7 +21,7 @@
 | `teams` | Team ids. Index = `TeamId`. At least 1, at most 255. |
 | `elements` | Opaque element ids for the stub loadout. Properties and reactions come in schema v2 (M5). |
 | `archetypes[].motion` | Core behaviour primitive: `steered` (accelerates toward commanded intent), `ballistic` (constant velocity, reflects), `static` (immovable). |
-| `archetypes[].stats` | **All** of `max_health` (≥1), `max_speed` (≥0), `accel` (≥0), `radius` (≥0.5). Read at runtime only through the stat/modifier resolver. |
+| `archetypes[].stats` | **All** of `max_health` [1, 1e6], `max_speed` [0, 1e4], `accel` [0, 1e6], `radius` [0.5, 256]. Read at runtime only through the stat/modifier resolver. |
 | `archetypes[].loadout_capacity` | 0 means no loadout component. |
 
 **Validation** happens at load and collects every error, each with a path:
@@ -31,4 +31,8 @@
 
 The pack's text fingerprint is part of the world state hash.
 
-**Stat resolution:** `value = max(min, (base + Σ add) × Π mul)`. Adds are always applied before muls, each in insertion order.
+**Stat resolution:** `value = clamp((base + Σ add) × Π mul, min, max)`. Adds are always applied before muls, each in insertion order.
+- Every intermediate step saturates (±1e30), so resolved stats are **always finite and within bounds**, even after modifiers are removed.
+- A single modifier must be finite, with Add |v| ≤ 1e6 and Mul in [0, 100]. Otherwise it is rejected and state is unchanged.
+
+**Immutability:** `Pack` fields are private and only `Pack::from_json` builds one, so the validated contents can't drift from the fingerprint.

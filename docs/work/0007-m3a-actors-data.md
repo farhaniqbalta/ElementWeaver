@@ -36,3 +36,5 @@
 ## Notes
 - The pack is embedded in the bridge (a marked shortcut). It moves to a runtime load when content tuning needs it.
 - `query_radius` still allocates per call. Fix scheduled in M4.
+
+**Review:** PR #4 review fixes are in [work/0008](0008-pr4-review-fixes.md).

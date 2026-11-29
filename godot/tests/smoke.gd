@@ -1,7 +1,8 @@
 extends SceneTree
 ## Headless integration smoke test, run by scripts/check.sh when Godot is installed:
 ## the extension loads, the contract version matches, buffers have contract sizes, and
-## debug commands are off by default and work through the core when enabled.
+## debug commands are absent from production builds (--mode=production) and work through
+## the core in dev builds (--mode=dev).
 
 const EXPECTED_CONTRACT := 2
 const INT_STRIDE := 6
@@ -35,9 +36,15 @@ func _init() -> void:
 	ok = _expect(sim.drain_events().is_empty(), "events drained") and ok
 	ok = _expect(sim.player_position().x > 500.0, "player moved right") and ok
 
-	# Debug commands: disabled by default, then routed through core commands.
-	ok = _expect(not sim.debug_spawn("dummy", Vector2(600, 400)), "debug off by default") and ok
-	sim.debug_commands = true
+	var production := "--mode=production" in OS.get_cmdline_user_args()
+	if production:
+		# Compile-time restriction: the cheat entry points must not exist at all.
+		for m in ["debug_spawn", "debug_pulse", "debug_grant_element", "debug_add_modifier"]:
+			ok = _expect(not sim.has_method(m), "production build exposes %s" % m) and ok
+		ok = _expect(not sim.has_debug_commands(), "production reports no debug commands") and ok
+		_finish(sim, ok, "production")
+		return
+	ok = _expect(sim.has_debug_commands() and sim.has_method("debug_spawn"), "dev build has debug commands") and ok
 	ok = _expect(not sim.debug_spawn("no_such_archetype", Vector2.ZERO), "unknown archetype refused") and ok
 	ok = _expect(sim.debug_spawn("dummy", sim.player_position() + Vector2(30, 0)), "debug spawn queued") and ok
 	sim.advance(DT + 0.001)
@@ -54,9 +61,13 @@ func _init() -> void:
 	ok = _expect(died >= 1, "pulse killed the dummy") and ok
 	ok = _expect(not damaged_player and sim.player_alive(), "team filter spared the player") and ok
 
+	_finish(sim, ok, "dev")
+
+
+func _finish(sim, ok: bool, mode: String) -> void:
 	sim.set_paused(true)
 	ok = _expect(sim.advance(1.0) == 0, "paused runs no ticks") and ok
-	print("SMOKE %s" % ("OK" if ok else "FAIL"))
+	print("SMOKE %s (%s)" % ["OK" if ok else "FAIL", mode])
 	quit(0 if ok else 1)
 
 

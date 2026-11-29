@@ -45,8 +45,6 @@ func _ready() -> void:
 		return
 	sim = ClassDB.instantiate("Sim")
 	sim.setup(get_viewport_rect().size, 42)
-	# Dev cheats only in debug builds or on request; release has no grant path.
-	sim.debug_commands = OS.is_debug_build() or "--debug-commands" in OS.get_cmdline_user_args()
 
 	var quad := QuadMesh.new()
 	quad.size = Vector2(1, 1) # core transforms scale the unit quad to entity diameter
@@ -89,7 +87,7 @@ func _build_ui() -> void:
 		var d := Button.new()
 		d.text = spec[0]
 		d.custom_minimum_size = Vector2(120, 70)
-		d.disabled = not sim.debug_commands
+		d.disabled = not sim.has_debug_commands() # compiled in only with build-bridge.sh --dev
 		d.pressed.connect(spec[1])
 		box.add_child(d)
 	var bench := Button.new()
@@ -105,11 +103,13 @@ func _set_count(n: int, relative := false) -> void:
 
 
 func _spawn_dummy() -> void:
-	sim.debug_spawn("dummy", sim.player_position() + Vector2(80, 0))
+	if sim.has_debug_commands():
+		sim.call("debug_spawn", "dummy", sim.player_position() + Vector2(80, 0))
 
 
 func _pulse() -> void:
-	sim.debug_pulse(150.0, 40) # player damages everything nearby; team filter spares allies
+	if sim.has_debug_commands(): # player damages everything nearby; team filter spares allies
+		sim.call("debug_pulse", 150.0, 40)
 
 
 func _notification(what: int) -> void:

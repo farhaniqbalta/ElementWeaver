@@ -175,18 +175,27 @@ impl World {
         out.append(&mut self.events);
     }
 
-    /// Apply a hit: team filter, damage, death. Returns whether damage was applied.
+    /// Apply a committed hit: team filter (using the team captured in the hit, never a
+    /// live lookup of the owner), damage, death. Returns whether damage was applied.
+    ///
+    /// Semantics (contract v2, ADR 0006):
+    /// - zero or negative requested damage is a no-op: no state change, no event;
+    /// - `Damaged.amount` is the health actually removed, so overkill is capped at the
+    ///   target's remaining health; health never goes below 0.
     pub fn deal_damage(&mut self, hit: Hit) -> bool {
-        let friendly_fire = self.pack.rules.friendly_fire;
+        if hit.amount <= 0 {
+            return false;
+        }
+        let friendly_fire = self.pack.rules().friendly_fire;
         let Some(t) = self.entities.get_mut(hit.target) else {
             return false;
         };
         if !friendly_fire && hit.owner_team == Some(t.team) {
             return false;
         }
-        let amount = hit.amount.max(0);
+        let amount = hit.amount.min(t.health);
         t.health -= amount;
-        let dead = t.health <= 0;
+        let dead = t.health == 0;
         self.events.push(Event::Damaged {
             target: hit.target,
             owner: hit.owner,
@@ -268,7 +277,12 @@ impl World {
                 }
             }
             CommandKind::Damage { target, amount } => {
-                let owner_team = self.entities.get(c.actor).map(|e| e.team);
+                // Only a live actor can issue a direct damage command; its team is
+                // captured into the hit here, so the hit stands on its own afterwards.
+                let Some(owner) = self.entities.get(c.actor) else {
+                    return;
+                };
+                let owner_team = Some(owner.team);
                 self.deal_damage(Hit {
                     target,
                     amount,
@@ -279,19 +293,21 @@ impl World {
             }
             CommandKind::AddModifier { modifier } => {
                 if let Some(e) = self.entities.get_mut(c.actor) {
-                    e.stats.add(modifier);
-                    e.health = e.health.min(e.max_health());
-                    self.max_radius = self.max_radius.max(e.radius());
+                    if e.stats.add(modifier).is_ok() {
+                        let r = after_stats_change(e);
+                        self.max_radius = self.max_radius.max(r);
+                    }
                 }
             }
             CommandKind::RemoveModifiers { source } => {
                 if let Some(e) = self.entities.get_mut(c.actor) {
                     e.stats.remove_source(source);
-                    e.health = e.health.min(e.max_health());
+                    let r = after_stats_change(e);
+                    self.max_radius = self.max_radius.max(r);
                 }
             }
             CommandKind::GrantElement { element } => {
-                let valid = (element.0 as usize) < self.pack.elements.len();
+                let valid = (element.0 as usize) < self.pack.elements().len();
                 if let Some(l) = self
                     .entities
                     .get_mut(c.actor)
@@ -379,7 +395,7 @@ impl World {
             mix(f.to_bits() as u64);
         }
         mix(c.seed as u64);
-        mix(self.pack.fingerprint);
+        mix(self.pack.fingerprint());
         mix(self.max_radius.to_bits() as u64); // collision query reach
         mix(self.tick);
         mix(self.rng.state() as u64);
@@ -392,11 +408,14 @@ impl World {
         for &i in self.entities.free_list() {
             mix(i as u64);
         }
+        // Variable-length collections are prefixed with their length (structural delimiter).
+        mix(self.commands.pending().count() as u64);
         for cmd in self.commands.pending() {
             mix(cmd.tick);
             mix(((cmd.actor.index as u64) << 32) | cmd.actor.generation as u64);
             cmd.kind.hash_into(&mut mix);
         }
+        mix(self.entities.len() as u64);
         for (id, e) in self.entities.iter() {
             mix(((id.index as u64) << 32) | id.generation as u64);
             mix(e.archetype.0 as u64);
@@ -419,6 +438,7 @@ impl World {
             for s in StatId::ALL {
                 mix(e.stats.get(s).to_bits() as u64);
             }
+            mix(e.stats.modifiers().len() as u64);
             for m in e.stats.modifiers() {
                 mix(m.stat as u64);
                 mix(matches!(m.op, ModOp::Mul) as u64);
@@ -430,6 +450,7 @@ impl World {
                 Some(l) => {
                     mix(l.capacity() as u64);
                     mix(l.active_index() as u64);
+                    mix(l.elements().len() as u64);
                     for el in l.elements() {
                         mix(el.0 as u64);
                     }
@@ -438,6 +459,14 @@ impl World {
         }
         h
     }
+}
+
+/// Re-establish invariants after any stat change: health clamped to the new max (never
+/// refilled), and return the new radius so the caller keeps the collision
+/// broad-phase bound (`max_radius`) >= every live radius.
+fn after_stats_change(e: &mut Entity) -> f32 {
+    e.health = e.health.min(e.max_health());
+    e.radius()
 }
 
 /// Clamp inside the arena. With `react`, ballistic actors reflect and steered ones stop on that axis.
@@ -741,7 +770,7 @@ mod tests {
         let e = w.entity(b).unwrap();
         assert_eq!((e.health, e.radius()), (400, 30.0));
         assert!((e.vel.x + 90.0).abs() < 1e-3);
-        assert_eq!(w.pack().teams[e.team.0 as usize], "enemy");
+        assert_eq!(w.pack().teams()[e.team.0 as usize], "enemy");
     }
 
     #[test]
@@ -807,6 +836,163 @@ mod tests {
                     archetype: bouncer
                 }
             ]
+        );
+    }
+
+    // --- PR #4 review regressions ---
+
+    fn events(w: &mut World) -> Vec<Event> {
+        let mut ev = Vec::new();
+        w.drain_events(&mut ev);
+        ev
+    }
+
+    #[test]
+    fn damage_command_from_dead_or_absent_actor_is_rejected() {
+        let mut w = test_world();
+        let p = spawn(&mut w, "player", 100.0, 100.0);
+        let d = spawn(&mut w, "dummy", 300.0, 100.0);
+        // Queued while p was alive, applied after p died.
+        let c = cmd(
+            &w,
+            p,
+            CommandKind::Damage {
+                target: d,
+                amount: 10,
+            },
+        );
+        w.submit(c);
+        w.despawn(p);
+        let c = cmd(
+            &w,
+            EntityId::NONE,
+            CommandKind::Damage {
+                target: d,
+                amount: 10,
+            },
+        );
+        w.submit(c);
+        events(&mut w);
+        w.step();
+        assert_eq!(w.entity(d).unwrap().health, 50);
+        assert!(events(&mut w).is_empty());
+    }
+
+    #[test]
+    fn committed_hit_keeps_captured_team_after_owner_dies() {
+        let mut w = test_world();
+        let p = spawn(&mut w, "player", 100.0, 100.0);
+        let ally = spawn(&mut w, "ally", 200.0, 100.0);
+        let d = spawn(&mut w, "dummy", 300.0, 100.0);
+        let on_ally = hit(&w, p, ally, 10);
+        let on_dummy = hit(&w, p, d, 10);
+        w.despawn(p);
+        // Same slot reused by an enemy: a live owner lookup would now see the wrong team.
+        let impostor = spawn(&mut w, "dummy", 900.0, 900.0);
+        assert_eq!(impostor.index, p.index);
+        assert!(!w.deal_damage(on_ally), "still filtered as player-team hit");
+        assert!(w.deal_damage(on_dummy));
+        assert_eq!(w.entity(ally).unwrap().health, 80);
+        assert_eq!(w.entity(d).unwrap().health, 40);
+    }
+
+    #[test]
+    fn zero_damage_is_a_noop_without_event() {
+        let mut w = test_world();
+        let p = spawn(&mut w, "player", 100.0, 100.0);
+        let d = spawn(&mut w, "dummy", 300.0, 100.0);
+        events(&mut w);
+        let before = w.state_hash();
+        assert!(!w.deal_damage(hit(&w, p, d, 0)));
+        assert!(!w.deal_damage(hit(&w, p, d, -7)));
+        assert!(events(&mut w).is_empty());
+        assert_eq!(w.state_hash(), before);
+    }
+
+    #[test]
+    fn overkill_reports_health_actually_removed() {
+        let mut w = test_world();
+        let p = spawn(&mut w, "player", 100.0, 100.0);
+        let d = spawn(&mut w, "dummy", 300.0, 100.0);
+        w.deal_damage(hit(&w, p, d, 45));
+        events(&mut w);
+        assert!(w.deal_damage(hit(&w, p, d, 1000)));
+        let ev = events(&mut w);
+        assert_eq!(
+            ev[0],
+            Event::Damaged {
+                target: d,
+                owner: p,
+                credited: p,
+                amount: 5
+            }
+        );
+        assert_eq!(ev[1], Event::Died { id: d, credited: p });
+    }
+
+    #[test]
+    fn invalid_modifier_command_leaves_state_unchanged() {
+        let mut w = test_world();
+        let p = spawn(&mut w, "player", 500.0, 500.0);
+        let before = w.state_hash();
+        for value in [f32::NAN, f32::INFINITY, -2.0, 1.0e9] {
+            let c = cmd(
+                &w,
+                p,
+                CommandKind::AddModifier {
+                    modifier: Modifier {
+                        stat: StatId::Radius,
+                        op: ModOp::Mul,
+                        value,
+                        source: 1,
+                    },
+                },
+            );
+            w.submit(c);
+        }
+        w.step();
+        let e = w.entity(p).unwrap();
+        assert!(e.stats.modifiers().is_empty());
+        assert_eq!(e.radius(), 14.0);
+        assert_ne!(w.state_hash(), before, "tick advanced");
+    }
+
+    #[test]
+    fn modifier_removal_restoring_radius_keeps_broad_phase_bound() {
+        // Order matters: shrink first (x0.1), then +100 while shrunk => radius 11.4 and
+        // max_radius stays at the spawn value. Removing the shrink restores radius 114,
+        // which must raise max_radius or collision queries would miss contacts.
+        let mut w = test_world();
+        let p = spawn(&mut w, "player", 300.0, 500.0);
+        let other = spawn(&mut w, "ally", 410.0, 500.0); // within 114 + 12 of p
+        let m = |op, value, source| CommandKind::AddModifier {
+            modifier: Modifier {
+                stat: StatId::Radius,
+                op,
+                value,
+                source,
+            },
+        };
+        for k in [m(ModOp::Mul, 0.1, 1), m(ModOp::Add, 100.0, 2)] {
+            let c = cmd(&w, p, k);
+            w.submit(c);
+        }
+        w.step();
+        assert!((w.entity(p).unwrap().radius() - 11.4).abs() < 1e-3);
+        let c = cmd(&w, p, CommandKind::RemoveModifiers { source: 1 });
+        w.submit(c);
+        w.step();
+        let r = w.entity(p).unwrap().radius();
+        assert_eq!(r, 114.0);
+        assert!(
+            w.max_radius >= r,
+            "broad-phase bound {} < radius {r}",
+            w.max_radius
+        );
+        let gap = (w.entity(other).unwrap().pos - w.entity(p).unwrap().pos).length();
+        assert!(
+            gap >= r + 12.0 - 1e-3,
+            "restored radius collides: gap {gap}"
         );
     }
 
@@ -879,12 +1065,17 @@ mod tests {
         let (mut w1, p1) = base();
         w1.entities.get_mut(p1).unwrap().health -= 1;
         let (mut w2, p2) = base();
-        w2.entities.get_mut(p2).unwrap().stats.add(Modifier {
-            stat: StatId::Accel,
-            op: ModOp::Add,
-            value: 0.0, // resolved value unchanged; the modifier itself is state
-            source: 1,
-        });
+        w2.entities
+            .get_mut(p2)
+            .unwrap()
+            .stats
+            .add(Modifier {
+                stat: StatId::Accel,
+                op: ModOp::Add,
+                value: 0.0, // resolved value unchanged; the modifier itself is state
+                source: 1,
+            })
+            .unwrap();
         let (mut w3, p3) = base();
         w3.entities
             .get_mut(p3)

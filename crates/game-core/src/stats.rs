@@ -1,5 +1,6 @@
 //! Stat/modifier resolver. Every system reads stats through `Stats::get`, so upgrades,
 //! buffs and companion bonuses are modifiers, never edits to base values.
+//! Resolved values are always finite and within each stat's [min, max].
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
@@ -41,7 +42,25 @@ impl StatId {
             StatId::MaxSpeed | StatId::Accel => 0.0,
         }
     }
+
+    /// Ceiling for base values (validation) and resolved values (clamp). Radius is capped
+    /// so the collision broad-phase reach stays bounded.
+    pub fn max_value(self) -> f32 {
+        match self {
+            StatId::MaxHealth => 1_000_000.0,
+            StatId::MaxSpeed => 10_000.0,
+            StatId::Accel => 1_000_000.0,
+            StatId::Radius => 256.0,
+        }
+    }
 }
+
+/// Bounds on a single modifier's value (validated per transaction).
+pub const MAX_ADD_MAGNITUDE: f32 = 1_000_000.0;
+pub const MAX_MUL: f32 = 100.0;
+/// Intermediate saturation: no add/mul chain can reach inf, so NaN (inf*0, inf-inf) can't
+/// occur even after removals change which factors remain.
+const SATURATE: f32 = 1.0e30;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ModOp {
@@ -58,6 +77,12 @@ pub struct Modifier {
     pub source: u32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModifierError {
+    NonFinite,
+    OutOfRange,
+}
+
 #[derive(Clone, Debug)]
 pub struct Stats {
     base: [f32; StatId::COUNT],
@@ -66,6 +91,7 @@ pub struct Stats {
 }
 
 impl Stats {
+    /// `base` must already be validated (pack loader enforces [min, max]).
     pub fn new(base: [f32; StatId::COUNT]) -> Self {
         let mut s = Self {
             base,
@@ -84,12 +110,22 @@ impl Stats {
         &self.mods
     }
 
-    /// Non-finite values are ignored (they would poison determinism checks).
-    pub fn add(&mut self, m: Modifier) {
-        if m.value.is_finite() {
-            self.mods.push(m);
-            self.resolve();
+    /// Validated transaction: an invalid modifier is rejected and state is unchanged.
+    /// Add: |value| <= MAX_ADD_MAGNITUDE. Mul: 0 <= value <= MAX_MUL.
+    pub fn add(&mut self, m: Modifier) -> Result<(), ModifierError> {
+        if !m.value.is_finite() {
+            return Err(ModifierError::NonFinite);
         }
+        let in_range = match m.op {
+            ModOp::Add => m.value.abs() <= MAX_ADD_MAGNITUDE,
+            ModOp::Mul => (0.0..=MAX_MUL).contains(&m.value),
+        };
+        if !in_range {
+            return Err(ModifierError::OutOfRange);
+        }
+        self.mods.push(m);
+        self.resolve();
+        Ok(())
     }
 
     pub fn remove_source(&mut self, source: u32) -> usize {
@@ -99,27 +135,22 @@ impl Stats {
         before - self.mods.len()
     }
 
-    /// value = max(min, (base + Σadd) × Πmul). Adds always before muls, each in
-    /// insertion order, so the result doesn't depend on add/mul interleaving.
+    /// value = clamp((base + Σadd) × Πmul, min, max). Adds always before muls, each in
+    /// insertion order, so the result doesn't depend on add/mul interleaving. Every step
+    /// saturates, so the result is always finite.
     fn resolve(&mut self) {
         for s in StatId::ALL {
             let i = s as usize;
             let mut v = self.base[i];
-            for m in self
-                .mods
-                .iter()
-                .filter(|m| m.stat == s && m.op == ModOp::Add)
-            {
-                v += m.value;
+            let of = |op| self.mods.iter().filter(move |m| m.stat == s && m.op == op);
+            for m in of(ModOp::Add) {
+                v = (v + m.value).clamp(-SATURATE, SATURATE);
             }
-            for m in self
-                .mods
-                .iter()
-                .filter(|m| m.stat == s && m.op == ModOp::Mul)
-            {
-                v *= m.value;
+            for m in of(ModOp::Mul) {
+                v = (v * m.value).clamp(-SATURATE, SATURATE);
             }
-            self.resolved[i] = v.max(s.min_value());
+            debug_assert!(v.is_finite());
+            self.resolved[i] = v.clamp(s.min_value(), s.max_value());
         }
     }
 }
@@ -137,14 +168,25 @@ mod tests {
         }
     }
 
+    fn base() -> Stats {
+        Stats::new([100.0, 300.0, 3000.0, 10.0])
+    }
+
+    fn all_finite_in_bounds(s: &Stats) -> bool {
+        StatId::ALL.iter().all(|&st| {
+            let v = s.get(st);
+            v.is_finite() && v >= st.min_value() && v <= st.max_value()
+        })
+    }
+
     #[test]
     fn adds_before_muls_regardless_of_insertion_order() {
-        let mut a = Stats::new([100.0, 300.0, 3000.0, 10.0]);
-        a.add(m(StatId::MaxSpeed, ModOp::Mul, 1.5, 1));
-        a.add(m(StatId::MaxSpeed, ModOp::Add, 100.0, 2));
-        let mut b = Stats::new([100.0, 300.0, 3000.0, 10.0]);
-        b.add(m(StatId::MaxSpeed, ModOp::Add, 100.0, 2));
-        b.add(m(StatId::MaxSpeed, ModOp::Mul, 1.5, 1));
+        let mut a = base();
+        a.add(m(StatId::MaxSpeed, ModOp::Mul, 1.5, 1)).unwrap();
+        a.add(m(StatId::MaxSpeed, ModOp::Add, 100.0, 2)).unwrap();
+        let mut b = base();
+        b.add(m(StatId::MaxSpeed, ModOp::Add, 100.0, 2)).unwrap();
+        b.add(m(StatId::MaxSpeed, ModOp::Mul, 1.5, 1)).unwrap();
         assert_eq!(a.get(StatId::MaxSpeed), 600.0);
         assert_eq!(a.get(StatId::MaxSpeed), b.get(StatId::MaxSpeed));
         assert_eq!(a.get(StatId::Accel), 3000.0); // other stats untouched
@@ -152,12 +194,58 @@ mod tests {
 
     #[test]
     fn remove_by_source_and_clamp_floor() {
-        let mut s = Stats::new([100.0, 300.0, 3000.0, 10.0]);
-        s.add(m(StatId::Radius, ModOp::Add, -50.0, 7));
+        let mut s = base();
+        s.add(m(StatId::Radius, ModOp::Add, -50.0, 7)).unwrap();
         assert_eq!(s.get(StatId::Radius), 0.5);
-        s.add(m(StatId::Radius, ModOp::Mul, f32::NAN, 7));
-        assert_eq!(s.modifiers().len(), 1);
         assert_eq!(s.remove_source(7), 1);
         assert_eq!(s.get(StatId::Radius), 10.0);
+    }
+
+    #[test]
+    fn invalid_modifiers_rejected_without_state_change() {
+        let mut s = base();
+        for (op, v, want) in [
+            (ModOp::Mul, f32::NAN, ModifierError::NonFinite),
+            (ModOp::Add, f32::INFINITY, ModifierError::NonFinite),
+            (
+                ModOp::Add,
+                MAX_ADD_MAGNITUDE * 2.0,
+                ModifierError::OutOfRange,
+            ),
+            (ModOp::Mul, -1.0, ModifierError::OutOfRange),
+            (ModOp::Mul, MAX_MUL + 1.0, ModifierError::OutOfRange),
+        ] {
+            assert_eq!(s.add(m(StatId::MaxSpeed, op, v, 1)), Err(want));
+        }
+        assert!(s.modifiers().is_empty());
+        assert_eq!(s.get(StatId::MaxSpeed), 300.0);
+    }
+
+    #[test]
+    fn extreme_stacks_stay_finite_and_bounded() {
+        let mut s = base();
+        for _ in 0..200 {
+            s.add(m(StatId::MaxSpeed, ModOp::Mul, MAX_MUL, 1)).unwrap();
+            s.add(m(StatId::Radius, ModOp::Add, MAX_ADD_MAGNITUDE, 2))
+                .unwrap();
+        }
+        assert!(all_finite_in_bounds(&s));
+        assert_eq!(s.get(StatId::MaxSpeed), StatId::MaxSpeed.max_value());
+        assert_eq!(s.get(StatId::Radius), StatId::Radius.max_value());
+    }
+
+    #[test]
+    fn removal_cannot_unmask_overflow() {
+        // A zero factor first keeps the product finite; removing it leaves 100^200, which
+        // would overflow to inf (and inf*0 = NaN) without per-step saturation.
+        let mut s = base();
+        s.add(m(StatId::Accel, ModOp::Mul, 0.0, 9)).unwrap();
+        for _ in 0..200 {
+            s.add(m(StatId::Accel, ModOp::Mul, MAX_MUL, 1)).unwrap();
+        }
+        assert_eq!(s.get(StatId::Accel), 0.0);
+        s.remove_source(9);
+        assert!(all_finite_in_bounds(&s));
+        assert_eq!(s.get(StatId::Accel), StatId::Accel.max_value());
     }
 }

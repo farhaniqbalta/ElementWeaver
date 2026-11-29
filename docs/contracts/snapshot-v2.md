@@ -24,7 +24,11 @@ Every per-entity buffer lists live entities in the **same stable slot order**. O
 | 2 damaged | target | owner (caused it) | credited (gets credit) | amount |
 | 3 died | entity | credited (killer) | – | 0 |
 
-- **Damaged** events are emitted only for hits that pass the team filter.
+- **Damage semantics:**
+  - **Zero or negative** requested damage is a no-op: no state change and **no event**. A future "blocked/immune" feedback event would be a new event type.
+  - **Overkill:** `damaged.value` is the health **actually removed**, capped at the target's remaining health. Health never goes below 0, and a target reaching 0 dies.
+  - **Damaged** is emitted only for hits that pass the team filter. The filter uses the team captured when the hit was created, never a live lookup of the owner.
+  - A direct `Damage` command from a dead or absent actor is rejected.
 - **Died** precedes the entity's `despawned` event.
 - Events accumulate until drained; the presentation must drain them every frame.
 - **Coordinates:** world units are viewport pixels for now (arena = viewport size at `setup`), with +y pointing down. Arena size moves to map data in M4.
@@ -36,11 +40,13 @@ Every command has a `tick`, an `actor` and a `kind`. Touch input and AI controll
 | --- | --- | --- |
 | `Move{x,y}` | `submit_move(dir)` (actor = the player) | Clamped to unit length; ignored for non-steered or dead actors; persists until replaced. |
 | `Spawn{archetype,x,y}` | `debug_spawn(name, pos)` | Dev only. Validated (unknown archetype ignored). |
-| `Damage{target,amount}` | `debug_pulse(radius, amount)` | Dev only. The actor is owner and credited; team filter applies; negative amounts clamp to 0. |
-| `AddModifier` / `RemoveModifiers` | `debug_add_modifier(stat, mul, value, source)` | Dev only now; upgrades use the same path in M10b. |
+| `Damage{target,amount}` | `debug_pulse(radius, amount)` | Dev only. The actor must be alive; it is owner and credited. The team filter applies; amounts ≤ 0 are no-ops. |
+| `AddModifier` / `RemoveModifiers` | `debug_add_modifier(stat, mul, value, source)` | Dev only now; upgrades use the same path in M10b. Validated when executed: the value must be finite, Add needs \|v\| ≤ 1e6 and Mul needs 0–100, or the modifier is rejected with no state change. |
 | `GrantElement{element}` | `debug_grant_element(name)` | Dev only. Refused when the loadout is full or the element is unknown. |
 
-Dev entries are no-ops unless `Sim.debug_commands` is true. `main.gd` sets it only in debug builds or with `--debug-commands`.
+Dev entries exist **only in builds with the `debug-commands` Cargo feature** (`scripts/build-bridge.sh --dev`, `scripts/build-ios.sh <udid> --dev`). Production builds don't contain them; `check.sh` verifies this with the Godot smoke test in production mode. `Sim.has_debug_commands()` reports which flavor is loaded.
+
+Their return values mean **the submission was accepted** (well-formed and queued), not that it executed. The core may still reject or no-op the command when it runs.
 
 ## Time
 `advance(delta)` runs 0–5 fixed 60 Hz ticks; a backlog beyond 5 is dropped. `set_paused` stops ticks and clears the backlog.

@@ -4,10 +4,7 @@
 mod multimesh;
 
 use game_core::snapshot;
-use game_core::{
-    Clock, Command, CommandKind, EntityId, Event, ModOp, Modifier, Pack, StatId, Vec2, World,
-    WorldConfig,
-};
+use game_core::{Clock, Command, CommandKind, EntityId, Event, Pack, Vec2, World, WorldConfig};
 use godot::prelude::*;
 use std::sync::Arc;
 use std::time::Instant;
@@ -39,10 +36,6 @@ struct Sim {
     events: Vec<Event>,
     event_ints: Vec<i32>,
     last_step_usec: f64,
-    /// Dev cheats (spawn/damage/grant/modify). GDScript enables them only in debug builds
-    /// or with --debug-commands, so release builds expose no grant path (rule 9).
-    #[var]
-    debug_commands: bool,
 }
 
 #[godot_api]
@@ -62,7 +55,6 @@ impl IRefCounted for Sim {
             events: Vec::new(),
             event_ints: Vec::new(),
             last_step_usec: 0.0,
-            debug_commands: false,
         };
         sim.spawn_player();
         sim
@@ -87,6 +79,12 @@ impl Sim {
 impl Sim {
     #[constant]
     const CONTRACT_VERSION: i32 = snapshot::CONTRACT_VERSION as i32;
+
+    /// True when this build includes the dev-cheat functions (`debug-commands` feature).
+    #[func]
+    fn has_debug_commands(&self) -> bool {
+        cfg!(feature = "debug-commands")
+    }
 
     /// shortcut: arena = viewport size; map data defines the arena from M4.
     #[func]
@@ -208,7 +206,7 @@ impl Sim {
     #[func]
     fn archetype_name(&self, index: i64) -> GString {
         self.pack
-            .archetypes
+            .archetypes()
             .get(index as usize)
             .map_or(GString::new(), |a| GString::from(a.name.as_str()))
     }
@@ -216,7 +214,7 @@ impl Sim {
     #[func]
     fn team_name(&self, index: i64) -> GString {
         self.pack
-            .teams
+            .teams()
             .get(index as usize)
             .map_or(GString::new(), |t| GString::from(t.as_str()))
     }
@@ -235,17 +233,22 @@ impl Sim {
     fn last_step_usec(&self) -> f64 {
         self.last_step_usec
     }
+}
 
-    // --- dev cheats: queued as core commands (replayable), no-ops unless enabled ---
-
-    /// Spawn an archetype by pack id at the next tick. False if disabled or unknown.
+/// Dev cheats, compiled only with the `debug-commands` feature: production builds contain
+/// no spawn/damage/grant/modify entry points at all (requirements rule 9). Each call is
+/// queued as a core command, so it is replayable and validated like any other input.
+///
+/// Return values report **submission acceptance only** (well-formed and queued), not
+/// successful execution: when the command runs, the core may still reject or no-op it
+/// (dead actor, full loadout, team filter, invalid modifier).
+#[cfg(feature = "debug-commands")]
+#[godot_api(secondary)]
+impl Sim {
+    /// Queue a spawn of an archetype (by pack id) for the next tick. False if the id is unknown.
     #[func]
     fn debug_spawn(&mut self, archetype: GString, pos: Vector2) -> bool {
-        let Some(a) = self
-            .debug_commands
-            .then(|| self.pack.archetype(&archetype.to_string()))
-            .flatten()
-        else {
+        let Some(a) = self.pack.archetype(&archetype.to_string()) else {
             return false;
         };
         self.submit(
@@ -259,14 +262,11 @@ impl Sim {
         true
     }
 
-    /// The player damages every entity within `radius` (team filter applies). Returns targets queued.
+    /// Queue a Damage command from the player to every entity within `radius`.
+    /// Returns how many commands were queued (the team filter applies when they execute).
     #[func]
     fn debug_pulse(&mut self, radius: f32, amount: i64) -> i64 {
-        let Some(p) = self
-            .debug_commands
-            .then(|| self.world.entity(self.player).map(|e| e.pos))
-            .flatten()
-        else {
+        let Some(p) = self.world.entity(self.player).map(|e| e.pos) else {
             return 0;
         };
         let mut targets = Vec::new();
@@ -283,27 +283,22 @@ impl Sim {
         targets.len() as i64
     }
 
+    /// Queue granting an element (by pack id) to the player. False if the id is unknown.
     #[func]
     fn debug_grant_element(&mut self, element: GString) -> bool {
-        let Some(e) = self
-            .debug_commands
-            .then(|| self.pack.element(&element.to_string()))
-            .flatten()
-        else {
+        let Some(e) = self.pack.element(&element.to_string()) else {
             return false;
         };
         self.submit(self.player, CommandKind::GrantElement { element: e });
         true
     }
 
-    /// Add a stat modifier to the player (`mul` false = additive).
+    /// Queue a stat modifier for the player (`mul` false = additive). False if the stat name
+    /// is unknown; bounds and finiteness are validated by the core when it executes.
     #[func]
     fn debug_add_modifier(&mut self, stat: GString, mul: bool, value: f32, source: i64) -> bool {
-        let Some(stat) = self
-            .debug_commands
-            .then(|| StatId::from_name(&stat.to_string()))
-            .flatten()
-        else {
+        use game_core::{ModOp, Modifier, StatId};
+        let Some(stat) = StatId::from_name(&stat.to_string()) else {
             return false;
         };
         let op = if mul { ModOp::Mul } else { ModOp::Add };

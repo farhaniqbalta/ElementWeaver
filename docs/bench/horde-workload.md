@@ -1,6 +1,7 @@
-# Horde workload spec v1 (M4)
+# Horde workload spec v2 (M4)
 
-**Version:** `WORKLOAD_SPEC_VERSION = 1` in `crates/game-core/src/workload.rs`.
+**Version:** `WORKLOAD_SPEC_VERSION = 2` in `crates/game-core/src/workload.rs`.
+- **v2 (pilot round 1):** adds `dense_designed`, the tuned designed Dense fixture. v1 workloads are unchanged.
 - **v1 (PR #7 review):** workloads, input script and windows are unchanged. AI behaviour was corrected (admission reservations, clear-path attacks, encounter teardown, spawn validation), and device measurement was corrected:
   - true per-tick samples;
   - frame statistics over the whole window;
@@ -36,6 +37,7 @@ Every press is a tap (press and release on the same tick) with zero aim, so Stri
 | `horde300` | `bench_300` | `live_cap` 300, budget 30 spawns/tick. Swarm waves of 120 over 6 edge lanes every 30 ticks (unlimited). 3 rushers every 120 ticks, at most 15 alive. Kills by the player are refilled immediately (spawn/despawn churn). |
 | `horde500` | `bench_500` | The same with `live_cap` 500, budget 40, swarm waves of 160, at most 25 rushers. |
 | `concentrated300` | `bench_concentrated` | 300 swarm spawned within 140 units of the player (spawn point `center`), refilled every 60 ticks. The player stands still. Exercises dense same-cell collision and query cost. Repeat with the real M5 force primitive when it exists. |
+| `dense_designed` | `dense` (the designed fixture as currently tuned) | After pilot round 1: 630 swarm + 4 rushers in 6 groups over ~50 s, live cap 400. The device window (3 s warm-up + 20 s) covers the early peak (~360 live, two 200/160 fronts). The headless default warm-up (600 ticks) skips it. Record the pack commit with each capture, because the fixture changes with balancing. |
 | `dense` | `bench_dense`: a frozen copy of the pre-pilot designed Dense fixture. The designed `dense` fixture is retuned during pilots without changing this workload | 90-swarm front (north), 2 rushers, then a 70-swarm front (south), under default pressure. **Benchmark-only cycling:** once every wave has run and at most 2 actors remain, the stragglers are removed and the encounter restarts, so defeat bursts recur through the window. |
 
 ## Measurement

@@ -1,4 +1,4 @@
-//! Horde benchmark workloads, spec v1 (docs/bench/horde-workload.md). Shared by the
+//! Horde benchmark workloads, spec v2 (docs/bench/horde-workload.md). Shared by the
 //! headless Rust runner (`examples/horde_bench.rs`) and the Godot `--bench horde` scene,
 //! so both replay the same deterministic player inputs against the same encounters.
 
@@ -8,10 +8,11 @@ use crate::pack::Pack;
 use crate::world::World;
 use std::sync::Arc;
 
+/// v2: adds `dense_designed` (the tuned designed Dense fixture); v1 workloads unchanged.
 /// v1 (PR #7 review): same workloads and windows; AI behaviour corrected (reservations,
 /// clear-path attacks, encounter teardown) and device metrics corrected (per-tick samples,
 /// whole-window frame stats). v0 results are historical.
-pub const WORKLOAD_SPEC_VERSION: u32 = 1;
+pub const WORKLOAD_SPEC_VERSION: u32 = 2;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Workload {
@@ -21,7 +22,7 @@ pub struct Workload {
     pub moving: bool,
 }
 
-pub const WORKLOADS: [Workload; 4] = [
+pub const WORKLOADS: [Workload; 5] = [
     Workload {
         name: "horde300",
         encounter: "bench_300",
@@ -40,6 +41,13 @@ pub const WORKLOADS: [Workload; 4] = [
     Workload {
         name: "dense",
         encounter: "bench_dense",
+        moving: true,
+    },
+    // The designed Dense fixture as currently tuned (changes with pilot balancing; record
+    // the pack commit with each capture).
+    Workload {
+        name: "dense_designed",
+        encounter: "dense",
         moving: true,
     },
 ];

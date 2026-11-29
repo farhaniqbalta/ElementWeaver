@@ -5,6 +5,8 @@ pub mod clock;
 pub mod command;
 pub mod entity;
 pub mod loadout;
+pub mod map;
+pub mod nav;
 pub mod pack;
 pub mod rng;
 pub mod snapshot;

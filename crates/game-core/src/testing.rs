@@ -8,7 +8,7 @@ use crate::world::{World, WorldConfig};
 use std::sync::Arc;
 
 pub const TEST_PACK_JSON: &str = r#"{
-  "schema_version": 2,
+  "schema_version": 3,
   "rules": { "friendly_fire": false, "input_buffer_ticks": 8, "meter_max": 100,
              "meter_per_damage": 1.0, "auto_aim_range": 300, "auto_aim_cone_deg": 120 },
   "teams": ["player", "enemy"],
@@ -53,6 +53,15 @@ pub const TEST_PACK_JSON: &str = r#"{
     { "id": "ally", "team": "player", "motion": "steered",
       "stats": { "max_health": 80, "max_speed": 250, "accel": 2500, "radius": 12 },
       "slots": { "strike": "strike_1" } }
+  ],
+  "maps": [
+    { "id": "test_arena", "width": 1000, "height": 1000, "nav_cell": 25, "player_start": [500, 800],
+      "colliders": [
+        { "shape": "aabb", "min": [200, 480], "max": [800, 520] },
+        { "shape": "circle", "center": [150, 200], "radius": 40 }
+      ],
+      "spawn_points": [ { "id": "north", "pos": [500, 100] }, { "id": "west", "pos": [60, 500] } ],
+      "sources": [ { "id": "pool", "kind": "water", "pos": [850, 850] } ] }
   ]
 }"#;
 
@@ -71,6 +80,11 @@ pub fn test_config() -> WorldConfig {
 
 pub fn test_world() -> World {
     World::new(test_config(), test_pack())
+}
+
+/// World built from the test pack's `test_arena` map.
+pub fn test_map_world() -> World {
+    World::from_map(test_pack(), "test_arena", 3).expect("test map")
 }
 
 pub fn archetype(world: &World, name: &str) -> ArchetypeId {

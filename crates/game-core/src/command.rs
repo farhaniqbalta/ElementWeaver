@@ -45,6 +45,9 @@ pub enum CommandKind {
     /// Release all held slots, drop the input buffer and zero the move intent
     /// (app pause/resume, focus loss).
     ClearInput,
+    /// System: enable or disable a map collider (index into the map's colliders).
+    /// Navigation rebuilds from the new walkability. Unknown indexes are ignored.
+    SetObstacle { index: u16, enabled: bool },
 }
 
 impl CommandKind {
@@ -105,6 +108,11 @@ impl CommandKind {
             CommandKind::SelectElement { index } => {
                 mix(10);
                 mix(index as u64);
+            }
+            CommandKind::SetObstacle { index, enabled } => {
+                mix(11);
+                mix(index as u64);
+                mix(enabled as u64);
             }
         }
     }

@@ -1,14 +1,15 @@
 //! Gameplay pack loader: versioned declarative JSON, validated at load.
-//! Schema: docs/contracts/gameplay-pack-v2.md. Bump SCHEMA_VERSION on breaking change.
+//! Schema: docs/contracts/gameplay-pack-v3.md. Bump SCHEMA_VERSION on breaking change.
 
 use crate::action::{build_actions, Action, ActionId, RawAction, SlotId, MAX_SLOTS};
 use crate::entity::Motion;
+use crate::map::{build_map, Map, RawMap};
 use crate::stats::StatId;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ArchetypeId(pub u16);
@@ -74,6 +75,7 @@ pub struct Pack {
     slots: Vec<String>,
     actions: Vec<Action>,
     archetypes: Vec<Archetype>,
+    maps: Vec<Map>,
     fingerprint: u64,
 }
 
@@ -103,6 +105,8 @@ struct RawPack {
     #[serde(default)]
     actions: Vec<RawAction>,
     archetypes: Vec<RawArchetype>,
+    #[serde(default)]
+    maps: Vec<RawMap>,
 }
 
 #[derive(Deserialize)]
@@ -206,6 +210,9 @@ impl Pack {
                 slots,
             });
         }
+        let map_names: Vec<String> = raw.maps.iter().map(|m| m.id().to_string()).collect();
+        check_names("maps", &map_names, u16::MAX as usize, &mut errors);
+        let maps: Vec<Map> = raw.maps.iter().map(|m| build_map(m, &mut errors)).collect();
         if !errors.is_empty() {
             return Err(PackError { errors });
         }
@@ -216,6 +223,7 @@ impl Pack {
             slots: raw.slots,
             actions,
             archetypes,
+            maps,
             fingerprint: text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
                 (h ^ b as u64).wrapping_mul(0x100_0000_01b3)
             }),
@@ -251,6 +259,12 @@ impl Pack {
             .iter()
             .position(|s| s == name)
             .map(|i| SlotId(i as u8))
+    }
+    pub fn maps(&self) -> &[Map] {
+        &self.maps
+    }
+    pub fn map(&self, name: &str) -> Option<usize> {
+        self.maps.iter().position(|m| m.name == name)
     }
     pub fn archetypes(&self) -> &[Archetype] {
         &self.archetypes
@@ -319,7 +333,7 @@ mod tests {
     #[test]
     fn rejects_bad_refs_values_and_unknown_ids() {
         let json = r#"{
-          "schema_version": 2,
+          "schema_version": 3,
           "teams": ["player", "player"],
           "archetypes": [
             {"id": "a", "team": "monsters", "motion": "static",
@@ -347,10 +361,10 @@ mod tests {
     #[test]
     fn rejects_unknown_fields_motion_and_version() {
         assert!(
-            errors_for(r#"{"schema_version":2,"teams":["t"],"archetypes":[],"typo":1}"#)[0]
+            errors_for(r#"{"schema_version":3,"teams":["t"],"archetypes":[],"typo":1}"#)[0]
                 .contains("unknown field")
         );
-        let bad_motion = r#"{"schema_version":2,"teams":["t"],"archetypes":[
+        let bad_motion = r#"{"schema_version":3,"teams":["t"],"archetypes":[
             {"id":"a","team":"t","motion":"teleport","stats":{}}]}"#;
         assert!(errors_for(bad_motion)[0].contains("unknown variant"));
         assert!(
@@ -362,7 +376,7 @@ mod tests {
     #[test]
     fn action_refs_and_ranges_validated() {
         let json = r#"{
-          "schema_version": 2,
+          "schema_version": 3,
           "teams": ["t"],
           "slots": ["strike", "dodge"],
           "actions": [
@@ -395,6 +409,45 @@ mod tests {
             "movement speed_mul",
             "unknown action \"missing\"",
             "unknown slot \"parry\"",
+        ] {
+            assert!(e.contains(want), "missing error {want:?} in:\n{e}");
+        }
+    }
+
+    #[test]
+    fn test_map_loads() {
+        let p = Pack::from_json(TEST_PACK_JSON).unwrap();
+        let m = &p.maps()[p.map("test_arena").unwrap()];
+        assert_eq!(
+            (m.width, m.colliders.len(), m.spawn_point("west")),
+            (1000.0, 2, Some(1))
+        );
+        assert_eq!(m.sources[0].kind, "water");
+    }
+
+    #[test]
+    fn map_validation_collects_errors() {
+        let json = r#"{
+          "schema_version": 3, "teams": ["t"], "archetypes": [],
+          "maps": [
+            { "id": "m", "width": 10, "height": 500, "nav_cell": 4, "player_start": [50, 50],
+              "colliders": [ { "shape": "aabb", "min": [10, 10], "max": [5, 20] },
+                             { "shape": "circle", "center": [50, 50], "radius": 20 } ],
+              "spawn_points": [ { "id": "a", "pos": [50, 50] }, { "id": "a", "pos": [9999, 1] } ],
+              "sources": [ { "id": "s", "kind": "", "pos": [1, 1] } ] },
+            { "id": "m", "width": 100, "height": 100, "nav_cell": 10, "player_start": [5, 5] }
+          ]
+        }"#;
+        let e = errors_for(json).join("\n");
+        for want in [
+            "maps[1]: duplicate id \"m\"",
+            "width/height must be in",
+            "nav_cell must be in",
+            "colliders[0] invalid",
+            "player_start must be inside the map and outside colliders",
+            "spawn_points[1] empty or duplicate id",
+            "spawn_points[1] (\"a\") must be inside",
+            "sources[0] needs id, kind",
         ] {
             assert!(e.contains(want), "missing error {want:?} in:\n{e}");
         }

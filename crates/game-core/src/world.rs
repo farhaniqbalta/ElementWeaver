@@ -5,6 +5,7 @@ use crate::action::{ActionId, ActionInstance, AimMode, Buffered, Combo, Phase, S
 use crate::clock::DT;
 use crate::command::{Command, CommandKind, CommandQueue};
 use crate::entity::{Entities, Entity, EntityId, Motion};
+use crate::map::Collider;
 use crate::pack::{ArchetypeId, ElementId, Pack, TeamId};
 use crate::rng::Rng;
 use crate::spatial::Grid;
@@ -117,9 +118,32 @@ pub struct World {
     corrections: Vec<Vec2>,
     events: Vec<Event>,
     rng: Rng,
+    /// Map the world was built from (index into the pack's maps), if any.
+    map: Option<usize>,
+    /// Per map collider: currently blocking. Runtime changes trigger nav rebuilds.
+    obstacles: Vec<bool>,
+    /// Reused by `query_radius` (no per-call allocation).
+    query_scratch: Vec<u32>,
 }
 
 impl World {
+    /// World sized and shaped by a pack map. None if the pack has no such map.
+    pub fn from_map(pack: Arc<Pack>, map: &str, seed: u32) -> Option<Self> {
+        let mi = pack.map(map)?;
+        let m = &pack.maps()[mi];
+        let cfg = WorldConfig {
+            width: m.width,
+            height: m.height,
+            seed,
+            ..Default::default()
+        };
+        let n = m.colliders.len();
+        let mut w = World::new(cfg, pack);
+        w.map = Some(mi);
+        w.obstacles = vec![true; n];
+        Some(w)
+    }
+
     pub fn new(cfg: WorldConfig, pack: Arc<Pack>) -> Self {
         Self {
             cfg,
@@ -134,7 +158,29 @@ impl World {
             corrections: Vec::new(),
             events: Vec::new(),
             rng: Rng::new(cfg.seed),
+            map: None,
+            obstacles: Vec::new(),
+            query_scratch: Vec::new(),
         }
+    }
+
+    /// The map this world was built from.
+    pub fn map(&self) -> Option<&crate::map::Map> {
+        self.map.map(|i| &self.pack.maps()[i])
+    }
+
+    /// Per collider of the map: whether it currently blocks.
+    pub fn obstacles(&self) -> &[bool] {
+        &self.obstacles
+    }
+
+    /// Enabled static colliders.
+    fn active_colliders(&self) -> impl Iterator<Item = &Collider> + '_ {
+        let cs = self.map().map_or(&[][..], |m| &m.colliders[..]);
+        cs.iter()
+            .zip(&self.obstacles)
+            .filter(|(_, on)| **on)
+            .map(|(c, _)| c)
     }
 
     pub fn config(&self) -> &WorldConfig {
@@ -281,7 +327,8 @@ impl World {
         self.ensure_grid();
         out.clear();
         let ents = &self.entities;
-        let mut hits: Vec<u32> = Vec::new();
+        let hits = &mut self.query_scratch;
+        hits.clear();
         self.grid.query(p, r, |i| {
             if ents
                 .by_index(i)
@@ -291,7 +338,7 @@ impl World {
             }
         });
         hits.sort_unstable();
-        out.extend(hits.into_iter().filter_map(|i| ents.id_at(i)));
+        out.extend(hits.iter().filter_map(|&i| ents.id_at(i)));
     }
 
     pub fn step(&mut self) {
@@ -306,6 +353,7 @@ impl World {
 
         let (w, h) = (self.cfg.width, self.cfg.height);
         let pack = Arc::clone(&self.pack);
+        let colliders: Vec<Collider> = self.active_colliders().copied().collect();
         for e in self.entities.iter_mut() {
             e.prev_pos = e.pos;
             if e.hitstop > 0 {
@@ -338,12 +386,19 @@ impl World {
             }
             e.pos += e.vel * DT;
             keep_in_bounds(e, w, h, true);
+            push_out_of(e, &colliders, true);
             // While acting, facing stays on the action's aim.
             if !acting && e.vel.length_squared() > 1.0 {
                 e.facing = e.vel.y.atan2(e.vel.x);
             }
         }
         self.resolve_collisions();
+        if !colliders.is_empty() {
+            for e in self.entities.iter_mut() {
+                push_out_of(e, &colliders, false);
+                keep_in_bounds(e, w, h, false);
+            }
+        }
         for e in self.entities.iter_mut() {
             if e.hitstop > 0 {
                 e.hitstop -= 1;
@@ -856,6 +911,11 @@ impl World {
                     }
                 }
             }
+            CommandKind::SetObstacle { index, enabled } => {
+                if let Some(o) = self.obstacles.get_mut(index as usize) {
+                    *o = enabled;
+                }
+            }
             CommandKind::GrantElement { element } => {
                 let valid = (element.0 as usize) < self.pack.elements().len();
                 if let Some(l) = self
@@ -946,6 +1006,11 @@ impl World {
         }
         mix(c.seed as u64);
         mix(self.pack.fingerprint());
+        mix(self.map.map_or(u64::MAX, |m| m as u64));
+        mix(self.obstacles.len() as u64);
+        for &on in &self.obstacles {
+            mix(on as u64);
+        }
         mix(self.max_radius.to_bits() as u64); // collision query reach
         mix(self.tick);
         mix(self.rng.state() as u64);
@@ -1110,6 +1175,30 @@ fn ready(st: &crate::action::ActionState, pack: &Pack, action: ActionId, tick: u
 fn after_stats_change(e: &mut Entity) -> f32 {
     e.health = e.health.min(e.max_health());
     e.radius()
+}
+
+/// Push a non-static actor out of static colliders. With `react`, steered actors lose
+/// the velocity component into the surface and ballistic ones reflect it.
+fn push_out_of(e: &mut Entity, colliders: &[Collider], react: bool) {
+    if e.motion == Motion::Static {
+        return;
+    }
+    let r = e.radius();
+    for c in colliders {
+        if let Some(d) = c.push_out(e.pos, r) {
+            e.pos += d;
+            let n = d.normalize_or(Vec2::ZERO);
+            let into = e.vel.dot(n);
+            if react && into < 0.0 {
+                let k = if e.motion == Motion::Ballistic {
+                    2.0
+                } else {
+                    1.0
+                };
+                e.vel -= n * (into * k);
+            }
+        }
+    }
 }
 
 /// Clamp inside the arena. With `react`, ballistic actors reflect and steered ones stop on that axis.

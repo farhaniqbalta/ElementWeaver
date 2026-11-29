@@ -26,6 +26,12 @@ pub const EV_DIED: i32 = 3;
 pub const EV_ACTION_STARTED: i32 = 4;
 /// a = actor, b = (interrupted 0/1, -1), value = action
 pub const EV_ACTION_ENDED: i32 = 5;
+/// a = field (index, generation), value = phenomenon def
+pub const EV_FIELD_SPAWNED: i32 = 6;
+/// a = field, b = (consumed 0/1, -1), value = phenomenon def
+pub const EV_FIELD_ENDED: i32 = 7;
+/// a = actor, b = (on 0/1, -1), value = status
+pub const EV_STATUS: i32 = 8;
 
 pub fn write_entities(world: &World, ints: &mut Vec<i32>, floats: &mut Vec<f32>) {
     ints.clear();
@@ -86,6 +92,8 @@ pub fn encode_events(events: &[Event], out: &mut Vec<i32>) {
                 Some([slot.0 as i32, element.map_or(-1, |e| e.0 as i32)])
             }
             Event::ActionEnded { interrupted, .. } => Some([interrupted as i32, -1]),
+            Event::FieldEnded { consumed, .. } => Some([consumed as i32, -1]),
+            Event::StatusChanged { on, .. } => Some([on as i32, -1]),
             _ => None,
         };
         let (t, a, b, c, value) = match *ev {
@@ -105,6 +113,30 @@ pub fn encode_events(events: &[Event], out: &mut Vec<i32>) {
             }
             Event::ActionEnded { actor, action, .. } => {
                 (EV_ACTION_ENDED, actor, none, none, action.0 as i32)
+            }
+            // Field ids share the (index, generation) id encoding.
+            Event::FieldSpawned { field, def } => (
+                EV_FIELD_SPAWNED,
+                EntityId {
+                    index: field.index,
+                    generation: field.generation,
+                },
+                none,
+                none,
+                def.0 as i32,
+            ),
+            Event::FieldEnded { field, def, .. } => (
+                EV_FIELD_ENDED,
+                EntityId {
+                    index: field.index,
+                    generation: field.generation,
+                },
+                none,
+                none,
+                def.0 as i32,
+            ),
+            Event::StatusChanged { actor, status, .. } => {
+                (EV_STATUS, actor, none, none, status.0 as i32)
             }
         };
         out.push(t);

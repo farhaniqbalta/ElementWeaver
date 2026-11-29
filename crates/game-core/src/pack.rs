@@ -244,7 +244,14 @@ impl Pack {
         check_names("slots", &raw.slots, MAX_SLOTS, &mut errors);
         let action_names: Vec<String> = raw.actions.iter().map(|a| a.id().to_string()).collect();
         check_names("actions", &action_names, u16::MAX as usize, &mut errors);
-        let actions = build_actions(&raw.actions, &raw.slots, r.meter_max, &mut errors);
+        let actions = build_actions(
+            &raw.actions,
+            &raw.slots,
+            r.meter_max,
+            &element_names,
+            &pheno_names,
+            &mut errors,
+        );
 
         let nav_names: Vec<String> = raw.nav_classes.iter().map(|n| n.id.clone()).collect();
         check_names("nav_classes", &nav_names, 255, &mut errors);

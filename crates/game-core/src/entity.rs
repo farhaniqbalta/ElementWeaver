@@ -58,6 +58,8 @@ pub struct Entity {
     pub brain: Option<Brain>,
     /// Encounter spawn group that created this actor (live cap and per-group limits).
     pub group: Option<u16>,
+    /// Active statuses (M5), in application order.
+    pub statuses: Vec<crate::field::ActiveStatus>,
 }
 
 /// Per-actor AI state. Authoritative (hashed): it decides future commands.
@@ -95,6 +97,7 @@ impl Entity {
             hitstop: 0,
             brain: def.ai.as_ref().map(|_| Brain::default()),
             group: None,
+            statuses: Vec::new(),
         }
     }
 

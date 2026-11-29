@@ -3,8 +3,10 @@
 
 use crate::entity::EntityId;
 use crate::pack::ElementId;
+use crate::phenomena::PhenomenonId;
 use crate::vec2::Vec2;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ActionId(pub u16);
@@ -135,6 +137,27 @@ pub struct Hold {
     pub into: ActionId,
 }
 
+/// Where an action output is placed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutputWhere {
+    /// The action's aim point (point aim: the resolved target spot; otherwise the actor).
+    AimPoint,
+    /// The actor's position.
+    Actor,
+}
+
+/// Spawn `count` phenomena at the start of the active phase (M5): the first at `where` +
+/// aim * `offset`, then each `spacing` further along the aim (a lane of fields).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Output {
+    pub phenomenon: PhenomenonId,
+    pub at: OutputWhere,
+    pub offset: f32,
+    pub count: u32,
+    pub spacing: f32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Phase {
@@ -163,9 +186,20 @@ pub struct Action {
     /// Max target distance for `AimMode::Point`.
     pub point_range: f32,
     pub on_hit: OnHit,
+    /// Element-specific versions of this action (element -> action). Starting this action
+    /// with that element active starts the variant instead; combos keep following the base.
+    pub variants: Vec<(ElementId, ActionId)>,
+    pub outputs: Vec<Output>,
 }
 
 impl Action {
+    /// The action to start for `element`: its variant if one exists, else itself.
+    pub fn variant_for(&self, me: ActionId, element: Option<ElementId>) -> ActionId {
+        element
+            .and_then(|el| self.variants.iter().find(|(e, _)| *e == el))
+            .map_or(me, |&(_, a)| a)
+    }
+
     pub fn total(&self) -> u32 {
         self.windup + self.active + self.recovery
     }
@@ -229,6 +263,31 @@ pub(crate) struct RawAction {
     point_range: f32,
     #[serde(default)]
     on_hit: OnHit,
+    #[serde(default)]
+    variants: BTreeMap<String, String>,
+    #[serde(default)]
+    outputs: Vec<RawOutput>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawOutput {
+    spawn: String,
+    #[serde(default = "aim_point")]
+    at: OutputWhere,
+    #[serde(default)]
+    offset: f32,
+    #[serde(default = "one")]
+    count: u32,
+    #[serde(default)]
+    spacing: f32,
+}
+
+fn aim_point() -> OutputWhere {
+    OutputWhere::AimPoint
+}
+fn one() -> u32 {
+    1
 }
 
 #[derive(Deserialize)]
@@ -257,6 +316,8 @@ pub(crate) fn build_actions(
     raw: &[RawAction],
     slots: &[String],
     meter_max: f32,
+    elements: &[String],
+    phenomena: &[String],
     errors: &mut Vec<String>,
 ) -> Vec<Action> {
     let action_id = |name: &str| {
@@ -375,7 +436,49 @@ pub(crate) fn build_actions(
                 a.meter_cost
             ));
         }
+        let mut variants = Vec::new();
+        for (el, act) in &a.variants {
+            match (elements.iter().position(|e| e == el), action_id(act)) {
+                (None, _) => errors.push(format!("{at}: variants: unknown element {el:?}")),
+                (_, None) => errors.push(format!("{at}: variants: unknown action {act:?}")),
+                (Some(e), Some(v)) => {
+                    if !raw[v.0 as usize].variants.is_empty() {
+                        errors.push(format!(
+                            "{at}: variant {act:?} must not have variants itself"
+                        ));
+                    }
+                    variants.push((ElementId(e as u16), v));
+                }
+            }
+        }
+        let mut outputs = Vec::new();
+        for (oi, o) in a.outputs.iter().enumerate() {
+            let p = phenomena.iter().position(|n| *n == o.spawn);
+            if p.is_none() {
+                errors.push(format!(
+                    "{at}: outputs[{oi}]: unknown phenomenon {:?}",
+                    o.spawn
+                ));
+            }
+            if !(1..=8).contains(&o.count)
+                || !(o.offset.is_finite() && o.offset.abs() <= 1024.0)
+                || !(0.0..=512.0).contains(&o.spacing)
+            {
+                errors.push(format!(
+                    "{at}: outputs[{oi}]: count in [1, 8], |offset| <= 1024, spacing in [0, 512]"
+                ));
+            }
+            outputs.push(Output {
+                phenomenon: PhenomenonId(p.unwrap_or(0) as u16),
+                at: o.at,
+                offset: o.offset,
+                count: o.count,
+                spacing: o.spacing,
+            });
+        }
         out.push(Action {
+            variants,
+            outputs,
             name: a.id.clone(),
             windup: a.windup,
             active: a.active,
@@ -415,6 +518,11 @@ pub struct ActionInstance {
     pub element: Option<ElementId>,
     /// The slot that started it is still held (drives hold upgrades).
     pub held: bool,
+    /// Chain position this instance plays (equals `action` unless it is an element
+    /// variant): combo continuation follows the base chain across element swaps.
+    pub base: ActionId,
+    /// Outputs have been emitted (once, at the start of the active phase).
+    pub outputs_done: bool,
     /// Targets already hit by this instance (each at most once).
     pub hit: Vec<EntityId>,
     /// Tick of this instance's first landed hit: the only tick that freezes the attacker.
@@ -526,6 +634,8 @@ mod tests {
             aim: AimMode::Enemy,
             point_range: 0.0,
             on_hit: OnHit::default(),
+            variants: Vec::new(),
+            outputs: Vec::new(),
         };
         let phases: Vec<_> = (0..10).map(|t| a.phase_at(t)).collect();
         use Phase::*;

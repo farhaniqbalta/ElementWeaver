@@ -72,6 +72,23 @@ pub enum Event {
         slot: SlotId,
         element: Option<ElementId>,
     },
+    /// A phenomenon (field) appeared (M5).
+    FieldSpawned {
+        field: crate::field::FieldId,
+        def: crate::phenomena::PhenomenonId,
+    },
+    /// A field ended: expired, or consumed by a reaction or manipulation.
+    FieldEnded {
+        field: crate::field::FieldId,
+        def: crate::phenomena::PhenomenonId,
+        consumed: bool,
+    },
+    /// A status started or ended on an actor.
+    StatusChanged {
+        actor: EntityId,
+        status: crate::phenomena::StatusId,
+        on: bool,
+    },
     /// `interrupted`: cancelled into another action (or a hold upgrade) before finishing.
     ActionEnded {
         actor: EntityId,
@@ -85,7 +102,9 @@ struct StartRequest {
     idx: u32,
     actor: EntityId,
     slot: SlotId,
+    /// The action to start (an element variant of `base`, or `base` itself).
     action: ActionId,
+    base: ActionId,
     raw_aim: Vec2,
     continuity: Option<EntityId>,
 }
@@ -148,6 +167,10 @@ pub struct World {
     pub(crate) ai_cmds: Vec<Command>,
     /// Timing and counters for benchmarks. Not gameplay state, not hashed.
     pub diagnostics: Diagnostics,
+    /// Phenomena (fields), M5.
+    pub(crate) fields: crate::field::Fields,
+    /// Field spawns refused by `rules.max_phenomena` (hashed).
+    pub(crate) refused_fields: u64,
 }
 
 impl World {
@@ -193,6 +216,8 @@ impl World {
             obstacle_epoch: 0,
             ai_cmds: Vec::new(),
             diagnostics: Diagnostics::default(),
+            fields: crate::field::Fields::default(),
+            refused_fields: 0,
         }
     }
 
@@ -383,6 +408,8 @@ impl World {
 
         self.run_spawner();
         self.think();
+        // Fields age before actions run, so a field spawned this tick starts next tick.
+        self.update_fields();
         self.update_actions();
 
         let (w, h) = (self.cfg.width, self.cfg.height);
@@ -466,6 +493,11 @@ impl World {
             };
             let e = self.entities.by_index_mut(idx).expect("live slot");
             let archetype = pack.archetype_def(e.archetype).expect("pack archetype");
+            let element = e.loadout.as_ref().and_then(|l| l.active());
+            let variant = |base: ActionId| {
+                pack.action_def(base)
+                    .map_or(base, |d| d.variant_for(base, element))
+            };
             // Frozen in hitstop: keep everything (including the buffered press) as is.
             if e.hitstop > 0 {
                 continue;
@@ -477,7 +509,9 @@ impl World {
                 let def = pack.action_def(cur.action).expect("pack action");
                 if cur.t >= def.total() {
                     let cur = st.current.take().expect("checked");
-                    if let Some(next) = def.combo_next {
+                    // The chain continues from the base action (element-agnostic combos).
+                    let base_next = pack.action_def(cur.base).and_then(|b| b.combo_next);
+                    if let Some(next) = base_next {
                         st.combo = Some(Combo {
                             slot: cur.slot,
                             next,
@@ -499,12 +533,14 @@ impl World {
             if let Some(cur) = &st.current {
                 let def = pack.action_def(cur.action).expect("pack action");
                 if let Some(h) = def.hold.filter(|h| cur.held && cur.t >= h.ticks) {
-                    if ready(st, &pack, h.into, tick) {
+                    let action = variant(h.into);
+                    if ready(st, &pack, action, tick) {
                         starts.push(StartRequest {
                             idx,
                             actor,
                             slot: cur.slot,
-                            action: h.into,
+                            action,
+                            base: h.into,
                             raw_aim: cur.aim,
                             continuity: cur.target,
                         });
@@ -518,14 +554,18 @@ impl World {
                     pack.action_def(c.action)
                         .is_some_and(|d| d.can_cancel_into(c.t, b.slot))
                 });
-                match next.filter(|&a| can_cancel && ready(st, &pack, a, tick)) {
-                    Some(action) => {
+                match next
+                    .map(|base| (base, variant(base)))
+                    .filter(|&(_, a)| can_cancel && ready(st, &pack, a, tick))
+                {
+                    Some((base, action)) => {
                         st.buffer = None;
                         starts.push(StartRequest {
                             idx,
                             actor,
                             slot: b.slot,
                             action,
+                            base,
                             raw_aim: b.aim,
                             continuity: continuity_target(st, b.slot, tick),
                         });
@@ -575,6 +615,8 @@ impl World {
                 target: aim.target,
                 element,
                 held,
+                base: r.base,
+                outputs_done: false,
                 hit: Vec::new(),
                 first_hit_tick: None,
             });
@@ -585,6 +627,46 @@ impl World {
                 slot: r.slot,
                 element,
             });
+        }
+
+        // C2) outputs: spawn phenomena once, when the action reaches its active phase.
+        let mut spawns: Vec<(crate::phenomena::PhenomenonId, Vec2, crate::field::Origin)> =
+            Vec::new();
+        for idx in 0..self.entities.capacity() as u32 {
+            let Some(actor) = self.entities.id_at(idx) else {
+                continue;
+            };
+            let e = self.entities.by_index_mut(idx).expect("live slot");
+            if e.hitstop > 0 {
+                continue;
+            }
+            let (pos, team) = (e.pos, e.team);
+            let Some(c) = e.actions.as_mut().and_then(|a| a.current.as_mut()) else {
+                continue;
+            };
+            let def = pack.action_def(c.action).expect("pack action");
+            if c.outputs_done || def.outputs.is_empty() || c.t < def.windup {
+                continue;
+            }
+            c.outputs_done = true;
+            let origin = crate::field::Origin {
+                owner: actor,
+                owner_team: Some(team),
+                credited: actor,
+                lineage: 0,
+            };
+            for o in &def.outputs {
+                let base = match o.at {
+                    crate::action::OutputWhere::AimPoint => pos + c.aim * c.reach,
+                    crate::action::OutputWhere::Actor => pos,
+                } + c.aim * o.offset;
+                for k in 0..o.count {
+                    spawns.push((o.phenomenon, base + c.aim * (o.spacing * k as f32), origin));
+                }
+            }
+        }
+        for (def, pos, origin) in spawns {
+            self.spawn_field(def, pos, origin);
         }
 
         // D) active hitboxes -> (attacker slot, attacker, team, target, damage).
@@ -985,7 +1067,7 @@ impl World {
         }
     }
 
-    fn ensure_grid(&mut self) {
+    pub(crate) fn ensure_grid(&mut self) {
         if self.grid_dirty {
             let ents = &self.entities;
             self.grid
@@ -1094,6 +1176,8 @@ impl World {
             None => mix(u64::MAX),
             Some(enc) => enc.hash_into(&mut mix),
         }
+        mix(self.refused_fields);
+        self.fields.hash_into(&mut mix);
         mix(self.entities.len() as u64);
         for (id, e) in self.entities.iter() {
             mix(((id.index as u64) << 32) | id.generation as u64);
@@ -1103,6 +1187,14 @@ impl World {
             mix(e.health as u32 as u64);
             mix(e.hitstop as u64);
             mix(e.group.map_or(u64::MAX, |g| g as u64));
+            mix(e.statuses.len() as u64);
+            for s in &e.statuses {
+                mix(s.id.0 as u64);
+                mix(s.remaining as u64);
+                mix(s.age as u64);
+                mix(s.owner_team.map_or(u64::MAX, |t| t.0 as u64));
+                mix(((s.credited.index as u64) << 32) | s.credited.generation as u64);
+            }
             match e.brain {
                 None => mix(u64::MAX),
                 Some(b) => {
@@ -1158,6 +1250,8 @@ impl World {
                             mix(c.element.map_or(u64::MAX, |el| el.0 as u64));
                             mix(c.held as u64);
                             mix(c.first_hit_tick.unwrap_or(u64::MAX));
+                            mix(c.base.0 as u64);
+                            mix(c.outputs_done as u64);
                             mix(c.hit.len() as u64);
                             for h in &c.hit {
                                 mix(((h.index as u64) << 32) | h.generation as u64);
@@ -1217,7 +1311,7 @@ fn slot_action(
     tick: u64,
 ) -> Option<ActionId> {
     if let Some(c) = st.current.as_ref().filter(|c| c.slot == slot) {
-        if let Some(next) = pack.action_def(c.action).and_then(|d| d.combo_next) {
+        if let Some(next) = pack.action_def(c.base).and_then(|d| d.combo_next) {
             return Some(next);
         }
     }

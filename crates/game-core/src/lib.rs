@@ -7,6 +7,7 @@ pub mod clock;
 pub mod command;
 pub mod encounter;
 pub mod entity;
+pub mod field;
 pub mod loadout;
 pub mod map;
 pub mod nav;

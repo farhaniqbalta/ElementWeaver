@@ -1,6 +1,6 @@
 # M4 horde benchmark — iPad Pro 11" M1, release build
 
-- **Date:** 2026-11-29 · **Build:** branch `m4-horde-slice` at `59aa342`, production bridge (debug commands compiled out), contract v5.
+- **Date:** 2026-11-29 · **Build:** branch `m4-horde-slice`. Runs 1–2 at `59aa342`; run 3 (health-bar modes) adds only the bench mode and the worst-case bar flag (commit after `7de4a90`). Production bridge production bridge (debug commands compiled out), contract v5.
 - **Workload:** [spec v0](horde-workload.md), seed 42.
 - **Device:** iPad13,4, iOS. Godot 4.7.2 Mobile renderer. Screen 120 Hz (ProMotion). Debug HUD label visible (`overlay=hud`).
 - **Thermal:** not instrumented and not recorded. There were two consecutive ~4-minute runs, then the legacy sweep. These are early characterization results, not the [M7 sustained gate](../milestones/M7-hordes-full.md).
@@ -23,7 +23,16 @@
 - **120 Hz held in every workload, including 500 enemies with defeat bursts of up to 471 events in one frame.** No frame exceeded the 16.7 ms (60 Hz) budget. The worst frame was 12.07 ms.
 - **Sim:** p99 0.95 ms at 300 and 1.22 ms at 500, within the M7 sim tick budget of 4 ms. p99 spikes coincide with flow-field rebuilds (~0.25 ms each on device, two movement classes) and same-tick mass defeats.
 - **Presentation:** `feedback.gd` (GDScript) is the largest per-frame CPU cost: ~0.75 ms average at 300 and ~1.0 ms at 500, p99 up to 2.3 ms. It is the first optimization target if production presentation adds load. Bridge buffer capture (~40 µs) and snapshot reads (~20–27 µs) are small.
-- **Health bars:** measured on and off at 300 and 500 with **no measurable difference**. Bars are drawn only for damaged actors and the fragile swarm dies in one hit, so few bars exist at once. Their cost is bounded by this "damaged only" rule. They stay in the benchmark. Re-measure if tougher enemies make many damaged actors coexist.
+- **Health bars** (run 3, with a worst-case mode added: one bar for **every** actor):
+
+  | Workload | Feedback µs avg: damaged-only / off / every actor | Frames over 16.7 ms |
+  | --- | --- | --- |
+  | horde300 | 785 / 771 / 963 | 0 |
+  | horde500 | 1024 / 1017 / 1240 | 0 |
+  | concentrated300 | 744 / 732 / 926 | 0 |
+  | dense | 382 / 372 / 442 | 0 |
+
+  The default damaged-only rule costs nothing measurable, because the fragile swarm dies in one hit. The worst case, bars on every actor, adds ~0.19 ms per frame at 300 and ~0.22 ms at 500 (snapshot reads plus the GDScript loop and draws), and 120 Hz still holds. **Bars stay in the benchmark.** Their cost is bounded by that worst case.
 - **Concentrated crowd:** 300 swarm around a stationary player stays below 0.6 ms sim p99, with two collision passes.
 - **Historical bouncer sweep** (same build, raw below): 114 µs/tick at 300 (M3b: 80), 1.3 ms at 3,000 (0.63) and 3.7 ms at 10,000 (2.3). The increase comes from the second collision relaxation pass added in M4 ([ADR 0010](../decisions/0010-horde-ai-navigation.md)). 120 Hz still held at every size.
 
@@ -38,6 +47,7 @@ dense            live avg=69 min=0 | tick_us p50=29 p99=239 max=561 | nav rebuil
 ```
 
 ## Raw device logs
+Runs 1 and 2: bars on and off. Run 3: damaged-only, off and every actor. Then the legacy bouncer sweep.
 ```
 bench run_id=20261129T153834Z-EDC0A348
 BENCH-HEADER run_id=20261129T153834Z-EDC0A348 mode=horde model=iPad13,4 os=iOS godot=4.7.2-stable (official) build=release contract=v5 renderer=mobile screen_hz=120 warmup=3.0s window=20.0s seed=42 overlay=hud
@@ -61,6 +71,21 @@ BENCH workload=concentrated300 health_bars=false frames=2400 ticks=1201 live_avg
 BENCH workload=dense health_bars=true frames=2399 ticks=1201 live_avg=86 | frame_ms p50=8.33 p99=9.09 max=9.09 over16.7=0 | sim_us/tick avg=153 p99=605 | buffer_us avg=32 p99=85 | snapshot_us avg=12 p99=22 | feedback_us avg=360 p99=1025 | events/frame avg=0.4 max=93 | nav rebuilds=187 avg_us=221 max_us=341
 BENCH workload=dense health_bars=false frames=2400 ticks=1201 live_avg=86 | frame_ms p50=8.33 p99=9.09 max=9.09 over16.7=0 | sim_us/tick avg=155 p99=631 | buffer_us avg=32 p99=84 | snapshot_us avg=12 p99=21 | feedback_us avg=363 p99=1052 | events/frame avg=0.4 max=93 | nav rebuilds=187 avg_us=224 max_us=314
 BENCH done run_id=20261129T154327Z-CB3F9262
+bench run_id=20261129T155751Z-A8AFD6BB
+BENCH-HEADER run_id=20261129T155751Z-A8AFD6BB mode=horde model=iPad13,4 os=iOS godot=4.7.2-stable (official) build=release contract=v5 renderer=mobile screen_hz=120 warmup=3.0s window=20.0s seed=42 overlay=hud
+BENCH workload=horde300 health_bars=damaged frames=2401 ticks=1201 live_avg=300 | frame_ms p50=8.33 p99=8.33 max=8.33 over16.7=0 | sim_us/tick avg=369 p99=951 | buffer_us avg=40 p99=99 | snapshot_us avg=19 p99=31 | feedback_us avg=785 p99=1785 | events/frame avg=1.0 max=330 | nav rebuilds=200 avg_us=245 max_us=344
+BENCH workload=horde300 health_bars=off frames=2400 ticks=1201 live_avg=300 | frame_ms p50=8.33 p99=8.44 max=12.77 over16.7=0 | sim_us/tick avg=367 p99=951 | buffer_us avg=40 p99=99 | snapshot_us avg=19 p99=30 | feedback_us avg=771 p99=1812 | events/frame avg=1.0 max=330 | nav rebuilds=200 avg_us=239 max_us=347
+BENCH workload=horde300 health_bars=all frames=2400 ticks=1201 live_avg=300 | frame_ms p50=8.33 p99=8.33 max=8.33 over16.7=0 | sim_us/tick avg=384 p99=967 | buffer_us avg=31 p99=77 | snapshot_us avg=17 p99=29 | feedback_us avg=963 p99=1877 | events/frame avg=1.0 max=330 | nav rebuilds=200 avg_us=261 max_us=343
+BENCH workload=horde500 health_bars=damaged frames=2400 ticks=1201 live_avg=500 | frame_ms p50=8.33 p99=8.33 max=8.33 over16.7=0 | sim_us/tick avg=613 p99=1227 | buffer_us avg=42 p99=102 | snapshot_us avg=27 p99=40 | feedback_us avg=1024 p99=2265 | events/frame avg=1.6 max=471 | nav rebuilds=206 avg_us=265 max_us=324
+BENCH workload=horde500 health_bars=off frames=2400 ticks=1201 live_avg=500 | frame_ms p50=8.33 p99=8.33 max=8.33 over16.7=0 | sim_us/tick avg=612 p99=1220 | buffer_us avg=42 p99=107 | snapshot_us avg=27 p99=38 | feedback_us avg=1017 p99=2263 | events/frame avg=1.6 max=471 | nav rebuilds=206 avg_us=266 max_us=331
+BENCH workload=horde500 health_bars=all frames=2400 ticks=1201 live_avg=500 | frame_ms p50=8.33 p99=8.33 max=8.33 over16.7=0 | sim_us/tick avg=584 p99=1218 | buffer_us avg=35 p99=75 | snapshot_us avg=24 p99=40 | feedback_us avg=1240 p99=2392 | events/frame avg=1.6 max=471 | nav rebuilds=206 avg_us=260 max_us=320
+BENCH workload=concentrated300 health_bars=damaged frames=2400 ticks=1201 live_avg=300 | frame_ms p50=8.33 p99=9.09 max=9.09 over16.7=0 | sim_us/tick avg=347 p99=610 | buffer_us avg=42 p99=89 | snapshot_us avg=19 p99=32 | feedback_us avg=744 p99=2177 | events/frame avg=1.4 max=408 | nav rebuilds=69 avg_us=233 max_us=322
+BENCH workload=concentrated300 health_bars=off frames=2400 ticks=1201 live_avg=300 | frame_ms p50=8.33 p99=8.33 max=8.33 over16.7=0 | sim_us/tick avg=347 p99=638 | buffer_us avg=42 p99=91 | snapshot_us avg=19 p99=30 | feedback_us avg=732 p99=2164 | events/frame avg=1.4 max=408 | nav rebuilds=69 avg_us=228 max_us=342
+BENCH workload=concentrated300 health_bars=all frames=2400 ticks=1201 live_avg=300 | frame_ms p50=8.33 p99=8.33 max=8.33 over16.7=0 | sim_us/tick avg=365 p99=685 | buffer_us avg=32 p99=81 | snapshot_us avg=17 p99=30 | feedback_us avg=926 p99=2295 | events/frame avg=1.4 max=408 | nav rebuilds=69 avg_us=253 max_us=334
+BENCH workload=dense health_bars=damaged frames=2400 ticks=1201 live_avg=86 | frame_ms p50=8.33 p99=8.33 max=8.33 over16.7=0 | sim_us/tick avg=152 p99=653 | buffer_us avg=32 p99=85 | snapshot_us avg=12 p99=21 | feedback_us avg=382 p99=1069 | events/frame avg=0.4 max=93 | nav rebuilds=187 avg_us=223 max_us=353
+BENCH workload=dense health_bars=off frames=2400 ticks=1201 live_avg=86 | frame_ms p50=8.33 p99=8.33 max=8.33 over16.7=0 | sim_us/tick avg=151 p99=616 | buffer_us avg=32 p99=83 | snapshot_us avg=12 p99=22 | feedback_us avg=372 p99=1073 | events/frame avg=0.4 max=93 | nav rebuilds=187 avg_us=221 max_us=329
+BENCH workload=dense health_bars=all frames=2400 ticks=1201 live_avg=86 | frame_ms p50=8.33 p99=8.33 max=13.66 over16.7=0 | sim_us/tick avg=149 p99=598 | buffer_us avg=31 p99=82 | snapshot_us avg=12 p99=20 | feedback_us avg=442 p99=1110 | events/frame avg=0.4 max=93 | nav rebuilds=187 avg_us=214 max_us=360
+BENCH done run_id=20261129T155751Z-A8AFD6BB
 bench run_id=20261129T154807Z-44D2A784
 BENCH-HEADER run_id=20261129T154807Z-44D2A784 mode=legacy model=iPad13,4 os=iOS godot=4.7.2-stable (official) build=release contract=v5 renderer=mobile screen_hz=120 warmup=1.0s window=5.0s seed=42 overlay=hud
 BENCH bouncers=300 frames=601 ticks=301 frame_ms p50=8.33 p99=8.44 max=9.09 | sim_us/tick avg=114 p99=129 | buffer_us/frame avg=58 p99=82

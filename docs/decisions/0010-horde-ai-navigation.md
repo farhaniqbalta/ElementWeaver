@@ -1,6 +1,6 @@
 # 0010 — Horde AI, navigation, admission and maps (M4)
 
-**Status:** adopted 2026-11-29 for M4. Preserves ADRs [0006](0006-actors-teams-attribution.md), [0007](0007-input-action-semantics.md) and [0008](0008-combat-feedback-ownership.md). All values are pack data and remain open tuning.
+**Status:** **Proposed** 2026-11-29, pending owner/designer review at M4 completion. Implemented on `m4-horde-slice` so it can be evaluated. Preserves ADRs [0006](0006-actors-teams-attribution.md), [0007](0007-input-action-semantics.md) and [0008](0008-combat-feedback-ownership.md). All values are pack data and remain open tuning.
 
 ## Decisions
 1. **Maps are gameplay-pack data** (schema v3).
@@ -37,9 +37,11 @@
    - Spawned actors are pushed clear of colliders.
    - Encounter state (group timers, queue, counters) is hashed.
 7. **Death stays immediate.** `Died` and despawn happen on the lethal tick, removing threat, targeting, hitboxes and admission counts. Decorative defeat is presentation-only (ADR 0008).
-8. **Collision** runs two order-independent circle-separation passes per tick (one pass left dense crowds visibly interpenetrating), then static push-out.
+8. **Collision (behaviour change; review requested)** runs two order-independent circle-separation passes per tick (one pass left dense crowds visibly interpenetrating), then static push-out. It doubles the separation cost: the historical bouncer sweep is ~40–60% slower per tick at high counts.
 
 ## ADR 0008 amendment: attacker hitstop once per action instance
+**Proposed and pending review.** This changes M3b behaviour that the owner passed under the earlier rule.
+
 The attacker now freezes only on its action instance's **first** landed hit; hits on that same tick share the freeze. Targets are unchanged: every landed hit still freezes its target and applies knockback.
 - **Why:** the horde300 workload found a lock. New targets kept entering a long active hitbox (Ultimate) during the attacker's hitstop. Each landed hit refreshed the freeze before the action could advance, so the player stayed frozen indefinitely.
 - **Effect on M3b behaviour:** single-target strikes are unchanged, and the M3b action tests pass unchanged. A sweep that hits a second target on a later active tick no longer adds a second attacker freeze.

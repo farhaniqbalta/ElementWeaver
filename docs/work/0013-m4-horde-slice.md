@@ -29,7 +29,12 @@ Spec: [M4](../milestones/M4-horde-slice.md). Decisions: [ADR 0010](../decisions/
 - **`check.sh` never loaded `main.gd`**, so a parse error slipped through. It now runs the main scene headless and fails on script errors.
 
 ## Automated validation
-`scripts/check.sh` passes: fmt; clippy with both feature sets; 63 core unit, 27 action, 13 horde and 4 replay tests, plus 2 bridge tests, under both feature sets; production and dev smoke tests (encounter and workload worlds through the bridge); and the main scene loading headless.
+`scripts/check.sh` passes: fmt; clippy with both feature sets; 63 core unit, 27 action, 13 horde and 4 replay tests, plus 2 bridge tests, under both feature sets; production and dev smoke tests (encounter and workload worlds through the bridge); the decorative-feedback test; and the main scene loading headless.
+
+The decorative-feedback test (`godot/tests/feedback_test.gd`, mutation-checked) covers:
+- **Independence:** an identical state hash with defeat rings and health bars on vs off.
+- **Timing:** rings appear on the frame the deaths are drained, one per defeated actor with a cached position.
+- **Fallback (dev builds):** an actor that spawns and dies between frames produces no ring and no error.
 
 M4 tests cover:
 - map validation, wall and pillar collision, crowds against walls;
@@ -50,7 +55,7 @@ M4 tests cover:
 - **Sim p99:** 0.95 ms at 300 enemies and 1.22 ms at 500.
 - **Flow-field rebuild:** ~0.25 ms.
 - **`feedback.gd`:** the largest presentation cost, ~0.75–1.0 ms average.
-- **Health bars:** no measurable cost (damaged-only rule), so they stay in the benchmark.
+- **Health bars:** no measurable cost under the damaged-only default. The worst case, a bar on every actor, adds ~0.2 ms per frame at 300–500 and holds 120 Hz, so bars stay in the benchmark.
 - **Historical bouncer sweep:** slower at high counts because of the second collision pass, and 120 Hz still held.
 
 Details and raw logs: [bench/m4](../bench/m4-horde.md).
@@ -62,6 +67,7 @@ Details and raw logs: [bench/m4](../bench/m4-horde.md).
   - E02, E04, E05 and E07 are not run and deferred unless material ([protocol](../playtests/M4-protocol-draft.md#comparisons-r41--r041-d02)).
 - **Player defeat:** shows the end panel with Repeat. Final fail-state design is unresolved and needs an owner decision; not decided here.
 - **Not instrumented:** thermal state, GPU time and memory (M7 owns the sustained gate). Only the debug HUD overlay was measured.
+- **Offscreen entries not instrumented.** Realized pressure covers attack concurrency (`max_committed`), body blocking (`near60`) and enclosure (blocked directions of 8). It does not count enemies entering the camera view shortly before attacking. Spawn points sit on the map edges, outside the camera's view around the player. The pilot should note "attacked from off-screen" moments by observation; add a counter if they recur.
 - **iOS signing:** the free-team profile no longer includes this Mac, so the IPA step fails and the build uses the signed archive app instead. Refreshing the profile in Xcode would restore IPA export.
 - **Out of scope, as specified:** windup interruption, third role, poise or stagger, crowd forces, elements, and M5 work. R5.1, R8.1 and R11.1 were not started.
 - **All tuning values are provisional:** counts, health, damage, timings, pressure caps, colours and ring timing.

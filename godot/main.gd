@@ -485,7 +485,7 @@ func _start_bench() -> void:
 	bench_phases.clear()
 	if bench_mode == "horde":
 		for w in HORDE_WORKLOADS:
-			for bars in [true, false]:
+			for bars in ["damaged", "off", "all"]: # all = worst case, a bar per actor
 				bench_phases.append([w, bars])
 	else:
 		bench_phases = BENCH_COUNTS.duplicate()
@@ -509,13 +509,15 @@ func _next_bench_phase() -> void:
 		print("BENCH written to ", ProjectSettings.globalize_path("user://bench.txt"))
 		bench_i = -1
 		feedback.health_bars = true
+		feedback.health_bars_all = false
 		if DisplayServer.get_name() == "headless":
 			get_tree().quit()
 		_stop()
 		return
 	if bench_mode == "horde":
 		sim.start_workload(bench_phases[bench_i][0], seed)
-		feedback.health_bars = bench_phases[bench_i][1]
+		feedback.health_bars = bench_phases[bench_i][1] != "off"
+		feedback.health_bars_all = bench_phases[bench_i][1] == "all"
 		_after_world_change()
 		mode = "bench"
 	else:

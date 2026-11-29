@@ -32,7 +32,8 @@ var shake_scale := 1.0 # 0 disables camera impulses
 var flash_seconds := 0.09
 var sound_volume_db := -6.0
 var max_shake_px := 14.0
-var health_bars := true # benchmarked on and off (M4 device characterization)
+var health_bars := true # damaged actors only (default); benchmarked on and off
+var health_bars_all := false # benchmark worst case: a bar for every actor
 var defeat_rings := true
 
 var sim
@@ -122,7 +123,7 @@ func update_frame(delta: float, events: PackedInt32Array, p_ints: PackedInt32Arr
 	if not dead.is_empty():
 		_spawn_pops(dead)
 	# Bounded audio: at most a few voices per frame; more simultaneous hits = louder.
-	for k in mini(landed, MAX_SOUNDS_PER_FRAME):
+	for k in mini(landed, MAX_SOUNDS_PER_FRAME) if is_inside_tree() else 0: # headless tests
 		var a := players[next_player]
 		next_player = (next_player + 1) % players.size()
 		var crowd := clampf(log(1.0 + landed) / log(30.0), 0.0, 1.0)
@@ -212,14 +213,15 @@ func _draw() -> void:
 		var action := ints[o + 6]
 		var key := _key(ints[o], ints[o + 1])
 		var flashing := flashes.has(key)
-		if action < 0 and not flashing and (hp >= max_hp or not health_bars):
+		var bar := health_bars_all or (health_bars and hp < max_hp)
+		if action < 0 and not flashing and not bar:
 			continue # common case in a horde: nothing to draw for this actor
 		var f := r * FLOAT_STRIDE
 		var pos := Vector2(floats[f], floats[f + 1])
 		var rad := floats[f + 7]
 		if flashing:
 			draw_circle(pos, rad + 3.0, Color(1, 1, 1, clampf(flashes[key] / flash_seconds, 0.0, 1.0)))
-		if health_bars and hp < max_hp:
+		if bar:
 			var w := maxf(24.0, rad * 2.0)
 			var top := pos + Vector2(-w / 2.0, -rad - 10.0)
 			draw_rect(Rect2(top, Vector2(w, 4)), Color(0, 0, 0, 0.6))

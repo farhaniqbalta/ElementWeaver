@@ -36,6 +36,10 @@
    - participant count and order;
    - which comparisons are material.
 
+## Behaviour changes to re-feel (owner review of proposed ADR 0010)
+- **Attacker hitstop:** a Heavy strike and the Ultimate landing on several enemies now freeze the player once per action, not once per later hit. Compare the feel with the M3b session.
+- **Crowd separation:** swarm bodies are spaced by two collision passes. Note whether crowds feel too stiff or too soft to push through.
+
 ## Formal session (proposal)
 - **Counterbalancing:** run default and harder pressure on matched fixtures (Swarm rusher, Lanes), with the order alternated across sessions or participants.
 - **Repeated clears:** at least two clears per fixture on default.
@@ -46,7 +50,7 @@
 | 1 | Ordinary attacks feel satisfying | Reactions to single strikes and combos; requests to change them | hits/action |
 | 2 | Destroying multiple enemies is a satisfying sequence | Reactions to multi-kills and cluster clears | max hits/action, multi-kill actions |
 | 3 | Rusher tells give readable reasons to dodge or reposition | Visible response to the lunge lane; near misses; hits "out of nowhere" | rusher lunges vs hits, dodges |
-| 4 | Approach patterns create positional choices | Movement toward walls and lanes, grouping, flanking | max near / enclosure |
+| 4 | Approach patterns create positional choices | Movement toward walls and lanes, grouping, flanking; "attacked from off-screen" moments (offscreen entries are not instrumented) | max near / enclosure |
 | 5 | Dense crowd gives a visibly larger payoff | Dense versus Small swarm clears | max hits/action per fixture |
 | 6 | Forgiving default is enjoyable and low stress | Self-report; defeats on default | outcome, damage taken |
 | 7 | Extra pressure gives meaningful choices without excessive frustration | Harder versus default on matched fixtures | outcome, damage, committed max |

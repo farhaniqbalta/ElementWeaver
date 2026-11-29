@@ -34,7 +34,7 @@ Every press is a tap (press and release on the same tick) with zero aim, so Stri
 
 ## Measurement
 - **Headless (sim only, any machine):** 600 warm-up ticks, then the window (default 60 s = 3,600 ticks). Reports per-tick step time, live count, nav rebuild count and cost, events per tick, deaths, the realized-pressure maxima (`near60`: enemies within 60 units of the player; `enclosure`: blocked directions of 8), and the final state hash (determinism check). **Mac numbers are relative only** (ADR 0003).
-- **Godot / device:** each workload runs twice, with health bars on and off: 3 s warm-up, then a 20 s window. Header fields: run id, mode, device model, OS, Godot version, build type, contract, renderer, screen Hz, windows, seed, overlay (`hud`: the debug label is visible). Per phase it records:
+- **Godot / device:** each workload runs three times, with health bars `damaged` (default: damaged actors only), `off` and `all` (worst case: a bar per actor): 3 s warm-up, then a 20 s window. Header fields: run id, mode, device model, OS, Godot version, build type, contract, renderer, screen Hz, windows, seed, overlay (`hud`: the debug label is visible). Per phase it records:
   - frame ms p50/p99/max and frames over 16.7 ms;
   - sim µs per tick (avg/p99);
   - MultiMesh buffer capture (`buffer_us`);

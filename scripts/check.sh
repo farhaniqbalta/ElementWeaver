@@ -17,9 +17,11 @@ if [[ -x "$GODOT" ]]; then
   scripts/build-bridge.sh macos >/dev/null
   "$GODOT" --headless --path godot --import >/dev/null 2>&1 || true # first import can flake (ADR 0002 notes)
   "$GODOT" --headless --path godot -s res://tests/smoke.gd -- --mode=production
+  "$GODOT" --headless --path godot -s res://tests/feedback_test.gd
   # Leave the dev build in place for local editor use.
   scripts/build-bridge.sh macos --dev >/dev/null
   "$GODOT" --headless --path godot -s res://tests/smoke.gd -- --mode=dev
+  "$GODOT" --headless --path godot -s res://tests/feedback_test.gd # dev: adds the unseen-defeat case
   # The main scene must load and run a few seconds without script errors.
   out=$("$GODOT" --headless --path godot --quit-after 300 2>&1)
   if grep -qE "SCRIPT ERROR|Parse Error|Failed to load script" <<<"$out"; then

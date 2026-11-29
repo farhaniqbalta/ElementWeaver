@@ -67,7 +67,9 @@ pub struct EncounterStatus {
     pub pending: u32,
     pub spawned: u64,
     pub dropped: u64,
-    /// Every wave has run, nothing is pending and no spawned actor is alive.
+    /// Every wave has run and nothing is pending.
+    pub waves_done: bool,
+    /// Waves done and no spawned actor is alive.
     pub cleared: bool,
 }
 
@@ -115,6 +117,7 @@ impl World {
             pending: enc.pending.len() as u32,
             spawned: enc.spawned,
             dropped: enc.dropped,
+            waves_done: done && enc.pending.is_empty(),
             cleared: done && enc.pending.is_empty() && live == 0,
         })
     }

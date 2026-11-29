@@ -18,6 +18,7 @@ pub mod spawner;
 pub mod stats;
 pub mod testing;
 pub mod vec2;
+pub mod workload;
 pub mod world;
 
 pub use action::{ActionId, Phase, SlotId};

@@ -1,0 +1,171 @@
+//! Horde benchmark workloads, spec v0 (docs/bench/horde-workload.md). Shared by the
+//! headless Rust runner (`examples/horde_bench.rs`) and the Godot `--bench horde` scene,
+//! so both replay the same deterministic player inputs against the same encounters.
+
+use crate::command::{Command, CommandKind};
+use crate::entity::EntityId;
+use crate::pack::Pack;
+use crate::world::World;
+use std::sync::Arc;
+
+pub const WORKLOAD_SPEC_VERSION: u32 = 0;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Workload {
+    pub name: &'static str,
+    pub encounter: &'static str,
+    /// Player roams in a slow circle (false: stands still, concentrated crowd).
+    pub moving: bool,
+}
+
+pub const WORKLOADS: [Workload; 4] = [
+    Workload {
+        name: "horde300",
+        encounter: "bench_300",
+        moving: true,
+    },
+    Workload {
+        name: "horde500",
+        encounter: "bench_500",
+        moving: true,
+    },
+    Workload {
+        name: "concentrated300",
+        encounter: "bench_concentrated",
+        moving: false,
+    },
+    Workload {
+        name: "dense",
+        encounter: "dense",
+        moving: true,
+    },
+];
+
+pub fn workload(name: &str) -> Option<Workload> {
+    WORKLOADS.iter().copied().find(|w| w.name == name)
+}
+
+/// World built from the encounter's map with `bench_player` at the map's start and the
+/// encounter running under the `default` pressure profile.
+pub fn setup(pack: Arc<Pack>, w: Workload, seed: u32) -> Option<(World, EntityId)> {
+    let enc = pack.encounter(w.encounter)?;
+    let map = &pack.maps()[pack.encounters()[enc].map];
+    let (map_name, start) = (map.name.clone(), map.player_start);
+    let player = pack.archetype("bench_player")?;
+    let pressure = pack.pressure("default");
+    let mut world = World::from_map(pack, &map_name, seed)?;
+    let p = world.spawn_actor(player, start);
+    world.start_encounter(enc, pressure).then_some((world, p))
+}
+
+/// Benchmark-only cycling (spec v0): once every wave has run and at most `STRAGGLERS`
+/// spawned actors remain, remove them and restart the encounter, so finite designed
+/// encounters (dense) keep producing spawns and defeat bursts for the whole window.
+/// Returns true on restart.
+pub fn maintain(world: &mut World) -> bool {
+    const STRAGGLERS: u32 = 2;
+    match (world.encounter_status(), world.encounter_index()) {
+        (Some(st), Some(enc)) if st.waves_done && st.live <= STRAGGLERS => {
+            let left: Vec<EntityId> = world
+                .entities()
+                .iter()
+                .filter(|(_, e)| e.group.is_some())
+                .map(|(id, _)| id)
+                .collect();
+            for id in left {
+                world.despawn(id);
+            }
+            let pressure = world.pressure_index();
+            world.start_encounter(enc, pressure)
+        }
+        _ => false,
+    }
+}
+
+/// Scripted player input for `tick` (taps: press and release on the same tick).
+pub fn player_commands(
+    pack: &Pack,
+    w: Workload,
+    tick: u64,
+    actor: EntityId,
+    out: &mut Vec<Command>,
+) {
+    out.clear();
+    let mut push = |kind| out.push(Command { tick, actor, kind });
+    let (x, y) = if w.moving {
+        let a = tick as f32 * 0.01;
+        (a.cos() * 0.8, a.sin() * 0.8)
+    } else {
+        (0.0, 0.0)
+    };
+    push(CommandKind::Move { x, y });
+    for (slot, every, phase) in [
+        ("strike", 12, 0),
+        ("manipulate", 45, 5),
+        ("control", 75, 20),
+        ("ultimate", 60, 30),
+        ("dodge", 180, 90),
+    ] {
+        if tick % every == phase {
+            if let Some(slot) = pack.slot(slot) {
+                push(CommandKind::SlotPress {
+                    slot,
+                    aim_x: 0.0,
+                    aim_y: 0.0,
+                });
+                push(CommandKind::SlotRelease { slot });
+            }
+        }
+    }
+}
+
+/// Close-range pressure measures around `actor` (realized pressure, not only admission):
+/// enemies within `radius`, and how many of 8 directions are blocked by an enemy body
+/// within `radius` (enclosure; 8 = fully surrounded).
+pub fn pressure_metrics(world: &World, actor: EntityId, radius: f32) -> (u32, u32) {
+    let Some(p) = world.entity(actor) else {
+        return (0, 0);
+    };
+    let (mut near, mut sectors) = (0u32, 0u8);
+    for (_, e) in world.entities().iter() {
+        if e.team == p.team || e.brain.is_none() {
+            continue;
+        }
+        let d = e.pos - p.pos;
+        if d.length() <= radius + e.radius() {
+            near += 1;
+            let s = ((d.y.atan2(d.x) / std::f32::consts::TAU * 8.0).round() as i32).rem_euclid(8);
+            sectors |= 1 << s;
+        }
+    }
+    (near, sectors.count_ones())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SHIPPED: &str = include_str!("../../../packs/gameplay/elemental/pack.json");
+
+    #[test]
+    fn shipped_workloads_build_and_replay_identically() {
+        let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
+        for wl in WORKLOADS {
+            let run = || {
+                let (mut w, p) = setup(pack.clone(), wl, 7).expect(wl.name);
+                let mut cmds = Vec::new();
+                for t in 0..240 {
+                    player_commands(&pack, wl, t, p, &mut cmds);
+                    for c in &cmds {
+                        w.submit(*c);
+                    }
+                    w.step();
+                }
+                (w.state_hash(), w.encounter_status().unwrap().live)
+            };
+            let (h, live) = run();
+            assert!(live > 0, "{} spawns enemies", wl.name);
+            assert_eq!(run().0, h, "{} replays identically", wl.name);
+        }
+    }
+}

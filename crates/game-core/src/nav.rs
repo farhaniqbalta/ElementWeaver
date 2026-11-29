@@ -180,9 +180,33 @@ impl FlowField {
         self.dist[c]
     }
 
-    /// Nearest goal for a position (None when unreachable or there are no goals).
+    /// Nearest goal for a position. An actor standing in an unwalkable cell (pressed
+    /// against an obstacle) takes the cheapest walkable neighbour's goal, else the
+    /// straight-line nearest goal cell (first in rank order on ties). None without goals.
     pub fn goal_at(&self, p: Vec2) -> Option<EntityId> {
-        let g = self.goal[self.cell_of(p)];
+        let c = self.cell_of(p);
+        let mut g = self.goal[c];
+        if g == u32::MAX {
+            let mut best = UNREACHABLE;
+            for &(dx, dy) in &NEIGHBOURS {
+                if let Some(n) = self.step(c, dx, dy) {
+                    if self.dist[n] < best {
+                        best = self.dist[n];
+                        g = self.goal[n];
+                    }
+                }
+            }
+        }
+        if g == u32::MAX {
+            let mut best = f32::MAX;
+            for (rank, &(_, gc)) in self.goals.iter().enumerate() {
+                let d = (self.center(gc) - p).length_squared();
+                if d < best {
+                    best = d;
+                    g = rank as u32;
+                }
+            }
+        }
         self.goals.get(g as usize).map(|&(id, _)| id)
     }
 
@@ -242,6 +266,23 @@ mod tests {
         assert!(d.x > 0.0, "{d:?}");
         assert_eq!(f.goal_at(Vec2::new(25.0, 25.0)), Some(id(0)));
         assert!(f.dist(f.cell_of(Vec2::new(25.0, 25.0))) > 150);
+    }
+
+    #[test]
+    fn actor_in_unwalkable_cell_still_gets_goal_and_direction() {
+        let wall = Collider::Aabb {
+            min: [0.0, 90.0],
+            max: [160.0, 110.0],
+        };
+        let mut f = FlowField::new(200.0, 200.0, 10.0, 8.0);
+        f.derive_walkable(200.0, 200.0, &[wall], 0);
+        f.rebuild(&[(id(4), f.cell_of(Vec2::new(25.0, 175.0)))]);
+        let touching = Vec2::new(50.0, 118.0); // inside the clearance band under the wall
+        assert!(!f.walkable(f.cell_of(touching)));
+        assert_eq!(f.goal_at(touching), Some(id(4)));
+        assert!(f.dir_at(touching).is_some());
+        // Fully enclosed position: straight-line fallback still picks the goal.
+        assert_eq!(f.goal_at(Vec2::new(80.0, 100.0)), Some(id(4)));
     }
 
     #[test]

@@ -444,3 +444,254 @@ fn slot_commands_validate_input() {
     assert!(current(&w, p).is_none());
     let _ = test_pack();
 }
+
+// --- M3b design review: aim modes, continuity, re-aim, impact, switching prototype ---
+
+fn aim_of(w: &World, a: EntityId) -> (Vec2, f32, Option<EntityId>) {
+    let c = w
+        .entity(a)
+        .unwrap()
+        .actions
+        .as_ref()
+        .unwrap()
+        .current
+        .as_ref()
+        .unwrap();
+    (c.aim, c.reach, c.target)
+}
+
+fn close(a: Vec2, b: Vec2) -> bool {
+    (a - b).length() < 1e-3
+}
+
+#[test]
+fn dodge_follows_movement_direction_and_manual_overrides() {
+    let mut w = test_world();
+    let p = spawn(&mut w, "player", 500.0, 500.0); // facing +x
+    spawn(&mut w, "dummy", 545.0, 500.0); // an enemy ahead must NOT pull the dodge
+    submit(&mut w, p, CommandKind::Move { x: 0.0, y: -1.0 });
+    press(&mut w, p, "dodge");
+    w.step();
+    assert!(
+        close(aim_of(&w, p).0, Vec2::new(0.0, -1.0)),
+        "move direction"
+    );
+
+    let mut w = test_world();
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    press(&mut w, p, "dodge");
+    w.step();
+    assert!(
+        close(aim_of(&w, p).0, Vec2::new(1.0, 0.0)),
+        "no movement: facing"
+    );
+
+    let mut w = test_world();
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    submit(&mut w, p, CommandKind::Move { x: 0.0, y: -1.0 });
+    press_aim(&mut w, p, "dodge", -1.0, 0.0);
+    w.step();
+    assert!(
+        close(aim_of(&w, p).0, Vec2::new(-1.0, 0.0)),
+        "manual overrides"
+    );
+}
+
+#[test]
+fn point_actions_target_locations_and_work_without_enemies() {
+    // Tap with an enemy in range: reach = its distance, and the hitbox lands there.
+    let mut w = test_world();
+    let p = spawn(&mut w, "player", 300.0, 500.0);
+    let d = spawn(&mut w, "dummy", 450.0, 500.0); // 150 away, beyond any melee reach
+    press(&mut w, p, "control");
+    w.step();
+    let (aim, reach, target) = aim_of(&w, p);
+    assert!(close(aim, Vec2::new(1.0, 0.0)) && (reach - 150.0).abs() < 1e-3);
+    assert_eq!(target, Some(d));
+    steps(&mut w, 7); // windup 6 -> active
+    assert!(
+        health(&w, d) < 50,
+        "point hitbox hit at the target location"
+    );
+
+    // No enemies: still executes, at half range along facing.
+    let mut w = test_world();
+    let p = spawn(&mut w, "player", 300.0, 500.0);
+    press(&mut w, p, "control");
+    w.step();
+    let (_, reach, target) = aim_of(&w, p);
+    assert_eq!((reach, target), (100.0, None));
+
+    // Manual: |aim| is the fraction of range, clamped to 1.
+    for (x, want) in [(0.5, 100.0), (3.0, 200.0)] {
+        let mut w = test_world();
+        let p = spawn(&mut w, "player", 300.0, 500.0);
+        press_aim(&mut w, p, "control", x, 0.0);
+        w.step();
+        assert_eq!(aim_of(&w, p).1, want);
+    }
+}
+
+#[test]
+fn combo_prefers_previous_target() {
+    let mut w = test_world();
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    let a = spawn(&mut w, "dummy", 560.0, 500.0);
+    press(&mut w, p, "strike");
+    w.step();
+    assert_eq!(aim_of(&w, p).2, Some(a));
+    steps(&mut w, 7); // strike_1 lunges the player forward
+                      // A closer enemy appears inside the facing cone mid-combo.
+    let b = spawn(&mut w, "dummy", 545.0, 480.0);
+    let pp = w.entity(p).unwrap().pos;
+    let (db, da) = (w.entity(b).unwrap().pos - pp, w.entity(a).unwrap().pos - pp);
+    let in_cone = db.normalize_or(Vec2::ZERO).dot(Vec2::new(1.0, 0.0)) > 60f32.to_radians().cos();
+    assert!(
+        db.length() < da.length() && in_cone,
+        "b must be the plain auto-aim pick"
+    );
+    press(&mut w, p, "strike"); // strike_2
+    w.step();
+    assert_eq!(current(&w, p).unwrap().0, "strike_2");
+    assert_eq!(
+        aim_of(&w, p).2,
+        Some(a),
+        "continuity beats the closer {b:?}"
+    );
+}
+
+#[test]
+fn slot_aim_reaims_only_during_windup() {
+    let (mut w, p, _) = duel();
+    let strike = w.pack().slot("strike").unwrap();
+    press(&mut w, p, "strike");
+    w.step();
+    submit(
+        &mut w,
+        p,
+        CommandKind::SlotAim {
+            slot: strike,
+            aim_x: 0.0,
+            aim_y: 1.0,
+        },
+    );
+    w.step(); // t=1 windup
+    assert!(close(aim_of(&w, p).0, Vec2::new(0.0, 1.0)));
+    steps(&mut w, 3); // into active
+    submit(
+        &mut w,
+        p,
+        CommandKind::SlotAim {
+            slot: strike,
+            aim_x: -1.0,
+            aim_y: 0.0,
+        },
+    );
+    w.step();
+    assert!(
+        close(aim_of(&w, p).0, Vec2::new(0.0, 1.0)),
+        "committed after windup"
+    );
+}
+
+#[test]
+fn preview_matches_actual_tap_aim() {
+    let mut w = test_world();
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    spawn(&mut w, "dummy", 600.0, 530.0);
+    spawn(&mut w, "dummy", 440.0, 500.0);
+    let strike = w.pack().slot("strike").unwrap();
+    let preview = w.preview_aim(p, strike).unwrap();
+    press(&mut w, p, "strike");
+    w.step();
+    let (aim, _, target) = aim_of(&w, p);
+    assert!(close(aim, preview.aim) && target == preview.target);
+}
+
+/// Strike with core-owned impact (hitstop 3, knockback 200) against a steered enemy.
+fn impact_world() -> (World, EntityId, EntityId) {
+    let json = TEST_PACK_JSON
+        .replace(
+            r#""hold": { "ticks": 12, "into": "strike_heavy" } },"#,
+            r#""hold": { "ticks": 12, "into": "strike_heavy" },
+      "on_hit": { "hitstop": 3, "knockback": 200 } },"#,
+        )
+        .replace(
+            r#""archetypes": ["#,
+            r#""archetypes": [
+    { "id": "grunt", "team": "enemy", "motion": "steered",
+      "stats": { "max_health": 100, "max_speed": 100, "accel": 100, "radius": 12 } },"#,
+        );
+    let mut w = World::new(test_config(), Arc::new(Pack::from_json(&json).unwrap()));
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    let g = spawn(&mut w, "grunt", 540.0, 500.0);
+    (w, p, g)
+}
+
+#[test]
+fn hitstop_freezes_attacker_and_target_then_knockback_applies() {
+    let (mut w, p, g) = impact_world();
+    press(&mut w, p, "strike");
+    steps(&mut w, 5); // hit lands on t=4
+    assert_eq!(health(&w, g), 90);
+    let frozen_at = w.entity(g).unwrap().pos;
+    let t_hit = current(&w, p).unwrap().1;
+    for _ in 0..2 {
+        w.step();
+        assert_eq!(w.entity(g).unwrap().pos, frozen_at, "target frozen");
+        assert_eq!(current(&w, p).unwrap().1, t_hit, "attacker action frozen");
+    }
+    steps(&mut w, 2);
+    assert!(current(&w, p).unwrap().1 > t_hit, "attacker resumes");
+    assert!(
+        w.entity(g).unwrap().pos.x > frozen_at.x + 2.0,
+        "knocked away from attacker"
+    );
+}
+
+#[test]
+fn hitstop_keeps_buffered_input_and_static_ignores_knockback() {
+    let (mut w, p, _) = impact_world();
+    let d = spawn(&mut w, "dummy", 470.0, 500.0); // behind: not hit by the forward arc
+    press(&mut w, p, "strike");
+    steps(&mut w, 5);
+    let hs = w.entity(p).unwrap().hitstop;
+    assert!(hs > 0);
+    press(&mut w, p, "dodge");
+    w.step();
+    let st = w.entity(p).unwrap().actions.as_ref().unwrap();
+    assert_eq!(
+        st.buffer.unwrap().ticks_left,
+        8,
+        "buffer not consumed while frozen"
+    );
+    assert_eq!(w.entity(d).unwrap().vel, Vec2::ZERO);
+}
+
+#[test]
+fn impact_is_deterministic() {
+    let run = || {
+        let (mut w, p, _) = impact_world();
+        press(&mut w, p, "strike");
+        steps(&mut w, 40);
+        w.state_hash()
+    };
+    assert_eq!(run(), run());
+}
+
+#[test]
+fn select_element_prototype_switches_active_element() {
+    let (mut w, p, d) = duel();
+    let (fire, water) = (
+        w.pack().element("fire").unwrap(),
+        w.pack().element("water").unwrap(),
+    );
+    submit(&mut w, p, CommandKind::GrantElement { element: fire });
+    submit(&mut w, p, CommandKind::GrantElement { element: water });
+    submit(&mut w, p, CommandKind::SelectElement { index: 1 });
+    submit(&mut w, p, CommandKind::SelectElement { index: 9 }); // invalid: ignored
+    submit(&mut w, d, CommandKind::SelectElement { index: 0 }); // no loadout: ignored
+    w.step();
+    let l = w.entity(p).unwrap().loadout.as_ref().unwrap();
+    assert_eq!(l.active(), Some(water));
+}

@@ -1,8 +1,12 @@
-# Snapshot / event contract v3
+# Snapshot / event contract v4
 
-**Source of truth:** `crates/game-core/src/snapshot.rs`. `CONTRACT_VERSION = 3`, exposed to GDScript as `Sim.CONTRACT_VERSION`. Bump it on any layout change.
+**Source of truth:** `crates/game-core/src/snapshot.rs`. `CONTRACT_VERSION = 4`, exposed to GDScript as `Sim.CONTRACT_VERSION`. Bump it on any layout change.
 
-**Changes from v2 (M3b):**
+**Changes from v3 (M3b design review):**
+- the int record adds `hitstop` (stride 12) and the float record adds `reach` (stride 11);
+- new commands `SlotAim` and `SelectElement` (prototype).
+
+**v3 (M3b):**
 - the int record adds action state (5 ints) and the float record adds the aim (2 floats);
 - new events `action_started` and `action_ended`;
 - new slot commands.
@@ -13,8 +17,8 @@ Every per-entity buffer lists live entities in the **same stable slot order**. O
 
 | Buffer | Bridge call | Type | Stride | Record |
 | --- | --- | --- | --- | --- |
-| Entity ints | `entity_ints()` | PackedInt32Array | 11 | `index, generation, archetype, team, health, max_health, action(-1), phase(0 none/1 windup/2 active/3 recovery), action_tick, element(-1), meter` |
-| Entity floats | `entity_floats()` | PackedFloat32Array | 10 | `x, y, prev_x, prev_y, vx, vy, facing(rad), radius, aim_x, aim_y` (aim is 0,0 when idle) |
+| Entity ints | `entity_ints()` | PackedInt32Array | 12 | `index, generation, archetype, team, health, max_health, action(-1), phase(0 none/1 windup/2 active/3 recovery), action_tick, element(-1), meter, hitstop` |
+| Entity floats | `entity_floats()` | PackedFloat32Array | 11 | `x, y, prev_x, prev_y, vx, vy, facing(rad), radius, aim_x, aim_y, reach` (aim is 0,0 when idle; reach is the point-aim distance, else 0) |
 | Events | `drain_events()` | PackedInt32Array | 8 | `type, a.index, a.gen, b.index, b.gen, c.index, c.gen, value`; absent id = `-1, -1` |
 
 - **`archetype` / `team`** are indexes into the gameplay pack. Resolve names with `Sim.archetype_name(i)` and `Sim.team_name(i)`.
@@ -48,6 +52,8 @@ Every command has a `tick`, an `actor` and a `kind`. Touch input and AI controll
 | `Move{x,y}` | `submit_move(dir)` (actor = the player) | Clamped to unit length; ignored for non-steered or dead actors; persists until replaced. |
 | `SlotPress{slot,aim}` | `submit_slot_press(slot, aim)` | Aim (0,0) means contextual auto-aim; non-zero means manual direction with aim assist (ADR 0007). Buffered for `rules.input_buffer_ticks`. Invalid slot or non-finite aim is ignored. |
 | `SlotRelease{slot}` | `submit_slot_release(slot)` | Ends hold upgrades for that slot. |
+| `SlotAim{slot,aim}` | `submit_slot_aim(slot, aim)` | Manual aim while held (drag). Re-aims that slot's action **only during windup**, plus a buffered press. For point actions, \|aim\| ≤ 1 is the fraction of range. |
+| `SelectElement{index}` | `submit_select_element(i)` | **Prototype** element switch for touch ergonomics. M6 replaces it with real swap rules. |
 | `ClearInput` | `submit_clear_input()`; also sent by `set_paused` | Clears held slots, the input buffer and the move intent. |
 | `Spawn{archetype,x,y}` | `debug_spawn(name, pos)` | Dev only. Validated (unknown archetype ignored). |
 | `Damage{target,amount}` | `debug_pulse(radius, amount)` | Dev only. The actor must be alive; it is owner and credited. The team filter applies; amounts ≤ 0 are no-ops. |
@@ -59,7 +65,19 @@ Dev entries exist **only in builds with the `debug-commands` Cargo feature** (`s
 Their return values mean **the submission was accepted** (well-formed and queued), not that it executed. The core may still reject or no-op the command when it runs.
 
 ## UI queries (not per-entity contract)
-`slot_count()`, `slot_name(i)`, `action_name(i)`, `action_hitbox(i)`, `player_slot_cooldown(slot)` (ticks until ready), `player_meter_fraction()`.
+`slot_count()`, `slot_name(i)`, `action_name(i)`, `action_hitbox(i)` (geometry, aim mode, windup/active, damage, hitstop, knockback, point_range), `player_slot_action(slot)`, `player_slot_cooldown(slot)`, `player_meter_fraction()`, `player_preview_aim(slot)` (the tap target, from the same resolver as real starts), `player_elements()`, `player_active_element()`.
+
+## Feedback sufficiency (M3b review)
+| Feedback | Source |
+| --- | --- |
+| Hitstop | **Core-owned** (`on_hit.hitstop`). Frozen entities don't move, and `hitstop` is in the snapshot. |
+| Knockback | **Core-owned** (`on_hit.knockback`), visible as velocity and position. |
+| Hit flash, impact sound, camera impulse | `damaged` event (target, owner, amount). Intensity comes from the amount. |
+| Attack trail, anticipation, phase transitions | action, phase, tick, aim, reach, plus `action_hitbox` geometry. |
+| Dodge trail | action plus velocity. |
+| Targeting indicator | `player_preview_aim`. |
+
+**Gap:** no explicit "blocked/immune/invulnerable" event yet; add it when feedback for evasion is designed. Nothing else was missing.
 
 ## Time
 `advance(delta)` runs 0–5 fixed 60 Hz ticks; a backlog beyond 5 is dropped. `set_paused` stops ticks, clears the backlog, and clears the player's transient input.

@@ -32,6 +32,16 @@ pub enum CommandKind {
     },
     /// Release an action slot (ends hold upgrades).
     SlotRelease { slot: SlotId },
+    /// Manual aim update while a slot is held (drag): re-aims that slot's action if it is
+    /// still in windup, and a pending buffered press for it.
+    SlotAim {
+        slot: SlotId,
+        aim_x: f32,
+        aim_y: f32,
+    },
+    /// Prototype element switch (M3b touch ergonomics): select loadout index. Swap rules,
+    /// costs and timing arrive in M6.
+    SelectElement { index: u8 },
     /// Release all held slots, drop the input buffer and zero the move intent
     /// (app pause/resume, focus loss).
     ClearInput,
@@ -86,6 +96,16 @@ impl CommandKind {
                 mix(slot.0 as u64);
             }
             CommandKind::ClearInput => mix(8),
+            CommandKind::SlotAim { slot, aim_x, aim_y } => {
+                mix(9);
+                mix(slot.0 as u64);
+                mix(aim_x.to_bits() as u64);
+                mix(aim_y.to_bits() as u64);
+            }
+            CommandKind::SelectElement { index } => {
+                mix(10);
+                mix(index as u64);
+            }
         }
     }
 }

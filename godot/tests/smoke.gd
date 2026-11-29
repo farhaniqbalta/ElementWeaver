@@ -4,9 +4,9 @@ extends SceneTree
 ## debug commands are absent from production builds (--mode=production) and work through
 ## the core in dev builds (--mode=dev).
 
-const EXPECTED_CONTRACT := 3
-const INT_STRIDE := 11
-const FLOAT_STRIDE := 10
+const EXPECTED_CONTRACT := 4
+const INT_STRIDE := 12
+const FLOAT_STRIDE := 11
 const EVENT_STRIDE := 8
 const EV_DAMAGED := 2
 const EV_DIED := 3

@@ -4,9 +4,9 @@ extends Node2D
 
 const SAMPLE_FRAMES := 600
 const JOY_RADIUS := 120.0
-# Contract v3 strides (docs/contracts/snapshot-v3.md).
-const INT_STRIDE := 11
-const FLOAT_STRIDE := 10
+# Contract v4 strides (docs/contracts/snapshot-v4.md).
+const INT_STRIDE := 12
+const FLOAT_STRIDE := 11
 const EVENT_STRIDE := 8
 const PHASE_ACTIVE := 2
 # Desktop keys per slot name (touch uses the action pad).
@@ -29,6 +29,8 @@ var joy_vec := Vector2.ZERO
 
 var label := Label.new()
 var pad := preload("res://action_pad.gd").new()
+var feedback := preload("res://feedback.gd").new()
+var camera := Camera2D.new()
 var key_slots := {} # keycode -> slot index
 
 # Touch diagnostics for the iPad check: active touch count and peak.
@@ -82,8 +84,18 @@ func _ready() -> void:
 			key_slots[SLOT_KEYS[names[i]]] = i
 	pad.setup(names, get_viewport_rect().size)
 	pad.slot_pressed.connect(_on_slot_pressed)
+	pad.slot_aimed.connect(func(slot: int, aim: Vector2) -> void: sim.submit_slot_aim(slot, aim))
 	pad.slot_released.connect(_on_slot_released)
+	pad.element_selected.connect(func(i: int) -> void: sim.submit_select_element(i))
 	$UI.add_child(pad)
+	camera.position = get_viewport_rect().size / 2.0
+	add_child(camera)
+	add_child(feedback)
+	feedback.setup(sim, camera, pad)
+	# Switching prototype: dev builds start with two stub elements to switch between.
+	if sim.has_debug_commands():
+		sim.call("debug_grant_element", "fire")
+		sim.call("debug_grant_element", "water")
 	_set_count(bouncer_count)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--bench-id="):
@@ -140,8 +152,8 @@ func _pulse() -> void:
 		sim.call("debug_pulse", 150.0, 40)
 
 
-func _on_slot_pressed(slot: int) -> void:
-	sim.submit_slot_press(slot, Vector2.ZERO) # tap = contextual auto-aim
+func _on_slot_pressed(slot: int, aim := Vector2.ZERO) -> void:
+	sim.submit_slot_press(slot, aim) # zero aim = contextual assisted aim
 	lat_pending_usec = Time.get_ticks_usec()
 
 
@@ -178,11 +190,13 @@ func _process(delta: float) -> void:
 	sim.submit_move(input)
 	last_ticks = sim.advance(delta)
 	sim_usec = sim.last_step_usec()
-	event_count += sim.drain_events().size() / EVENT_STRIDE
+	var events: PackedInt32Array = sim.drain_events()
+	event_count += events.size() / EVENT_STRIDE
 	var cooldowns := PackedInt32Array()
 	for i in sim.slot_count():
 		cooldowns.append(sim.player_slot_cooldown(i))
 	pad.update_state(cooldowns, sim.player_meter_fraction())
+	pad.set_elements(sim.player_elements(), sim.player_active_element())
 
 	var t0 := Time.get_ticks_usec()
 	var buf: PackedFloat32Array = sim.transform_buffer()
@@ -191,6 +205,9 @@ func _process(delta: float) -> void:
 	mm.buffer = buf
 	bridge_usec = Time.get_ticks_usec() - t0
 
+	var ints: PackedInt32Array = sim.entity_ints()
+	_sample_latency(ints)
+	feedback.update_frame(delta, events, ints, sim.entity_floats())
 	_bench_tick(delta)
 	queue_redraw()
 	label.text = "bouncers %d | FPS %d | tick %d | events %d\nframe p50 %.2f ms  p99 %.2f ms\nsim %.0f us  buffer %.0f us\ntouches %d (peak %d) | press->active %s" % [
@@ -319,6 +336,8 @@ func _input(event: InputEvent) -> void:
 			touch_peak = maxi(touch_peak, touches.size())
 		else:
 			touches.erase(event.index)
+	if pad.handle_input(event):
+		return # the pad owns this finger
 	# Virtual joystick: first touch on the left half of the screen.
 	if event is InputEventScreenTouch:
 		if event.pressed and joy_touch == -1 and event.position.x < get_viewport_rect().size.x * 0.5:
@@ -335,49 +354,6 @@ func _input(event: InputEvent) -> void:
 func _draw() -> void:
 	if sim.player_alive():
 		draw_arc(sim.player_position(), 18.0, 0, TAU, 32, Color(0.3, 0.8, 1.0), 3.0)
-	_draw_entity_debug()
 	if joy_touch != -1:
 		draw_arc(joy_origin, JOY_RADIUS, 0, TAU, 48, Color(1, 1, 1, 0.3), 3.0)
 		draw_circle(joy_origin + joy_vec * JOY_RADIUS, 30.0, Color(1, 1, 1, 0.4))
-
-
-## Debug view: health bars for damaged entities, and active hitboxes. Only entities that
-## are damaged or acting draw anything, which keeps the per-frame GDScript loop cheap.
-## shortcut: uses current (not interpolated) positions; fine for a debug overlay.
-## M4 profiles this overlay's snapshot + loop cost at horde scale (PR #4 review).
-func _draw_entity_debug() -> void:
-	var ints: PackedInt32Array = sim.entity_ints()
-	var floats: PackedFloat32Array = sim.entity_floats()
-	_sample_latency(ints)
-	for i in ints.size() / INT_STRIDE:
-		var o := i * INT_STRIDE
-		var f := i * FLOAT_STRIDE
-		var pos := Vector2(floats[f], floats[f + 1])
-		var r := floats[f + 7]
-		var hp := ints[o + 4]
-		var max_hp := ints[o + 5]
-		if hp < max_hp:
-			var w := maxf(24.0, r * 2.0)
-			var top := pos + Vector2(-w / 2.0, -r - 10.0)
-			draw_rect(Rect2(top, Vector2(w, 4)), Color(0, 0, 0, 0.6))
-			draw_rect(Rect2(top, Vector2(w * float(hp) / max_hp, 4)), Color(0.3, 1.0, 0.4))
-		var action := ints[o + 6]
-		if action >= 0:
-			var aim := Vector2(floats[f + 8], floats[f + 9])
-			var active := ints[o + 7] == PHASE_ACTIVE
-			_draw_hitbox(sim.action_hitbox(action), pos, aim, active)
-
-
-func _draw_hitbox(hb: Dictionary, pos: Vector2, aim: Vector2, active: bool) -> void:
-	if hb.is_empty():
-		return
-	var col := Color(1.0, 0.3, 0.3, 0.45) if active else Color(1, 1, 1, 0.12)
-	if hb.shape == "circle":
-		draw_circle(pos + aim * float(hb.offset), float(hb.radius), col)
-	else:
-		var half := deg_to_rad(float(hb.angle_deg)) / 2.0
-		var a := aim.angle()
-		var pts := PackedVector2Array([pos])
-		for k in 17:
-			pts.append(pos + Vector2.from_angle(a - half + 2.0 * half * k / 16.0) * float(hb.range))
-		draw_colored_polygon(pts, col)

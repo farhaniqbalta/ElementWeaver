@@ -51,6 +51,9 @@
 | `hold` | Still holding the slot `ticks` after the press cancels into `into`. |
 | `invulnerable` | Action-local ticks during which hits are ignored. |
 | `cooldown` / `meter_cost` | Cooldown starts at action start; the meter cost is paid at start. |
+| `aim` | `enemy` (default; Strike), `point` (a world position; requires `point_range`), or `movement` (move intent, else facing; Dodge). See ADR 0007. |
+| `point_range` | Max target distance for `point` aim. With no target the action fires at half range. |
+| `on_hit` | `{hitstop ≤ 30 ticks, knockback 0–5000}`. Core-owned impact response on a landed hit: both sides freeze, and the target is pushed away from the attacker (static targets ignore the push). |
 
 Validation rejects unknown slot and action references, windows outside the action, out-of-range geometry, damage, movement or cost, and zero-length actions.
 

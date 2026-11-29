@@ -21,4 +21,4 @@ pub use entity::{Entity, EntityId, Motion};
 pub use pack::{ArchetypeId, ElementId, Pack, PackError, TeamId};
 pub use stats::{ModOp, Modifier, StatId};
 pub use vec2::Vec2;
-pub use world::{Event, Hit, World, WorldConfig};
+pub use world::{Event, Hit, ResolvedAim, World, WorldConfig};

@@ -1,7 +1,7 @@
 //! Authoritative world state and the fixed-step update.
 //! Controller-agnostic: no actor is special; touch input and AI both arrive as commands.
 
-use crate::action::{ActionId, ActionInstance, Buffered, Combo, Phase, SlotId};
+use crate::action::{ActionId, ActionInstance, AimMode, Buffered, Combo, Phase, SlotId};
 use crate::clock::DT;
 use crate::command::{Command, CommandKind, CommandQueue};
 use crate::entity::{Entities, Entity, EntityId, Motion};
@@ -74,6 +74,23 @@ struct StartRequest {
     slot: SlotId,
     action: ActionId,
     raw_aim: Vec2,
+    continuity: Option<EntityId>,
+}
+
+/// Result of aim resolution: unit direction, point-mode distance, and the entity it
+/// resolved onto (if any).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResolvedAim {
+    pub aim: Vec2,
+    pub reach: f32,
+    pub target: Option<EntityId>,
+}
+
+#[derive(Clone, Copy)]
+struct Nearest {
+    id: EntityId,
+    dir: Vec2,
+    dist: f32,
 }
 
 /// A damage application. `owner_team` is captured when the hit is created, so the
@@ -291,6 +308,9 @@ impl World {
         let pack = Arc::clone(&self.pack);
         for e in self.entities.iter_mut() {
             e.prev_pos = e.pos;
+            if e.hitstop > 0 {
+                continue; // frozen: velocity (incl. pending knockback) is kept for after
+            }
             // Current action's movement policy (speed scale, lunge) for this tick.
             let (acting, mul, lunge) = match e
                 .actions
@@ -325,6 +345,10 @@ impl World {
         }
         self.resolve_collisions();
         for e in self.entities.iter_mut() {
+            if e.hitstop > 0 {
+                e.hitstop -= 1;
+                continue;
+            }
             if let Some(c) = e.actions.as_mut().and_then(|a| a.current.as_mut()) {
                 c.t += 1;
             }
@@ -349,6 +373,10 @@ impl World {
             };
             let e = self.entities.by_index_mut(idx).expect("live slot");
             let archetype = pack.archetype_def(e.archetype).expect("pack archetype");
+            // Frozen in hitstop: keep everything (including the buffered press) as is.
+            if e.hitstop > 0 {
+                continue;
+            }
             let Some(st) = e.actions.as_mut() else {
                 continue;
             };
@@ -360,6 +388,7 @@ impl World {
                         st.combo = Some(Combo {
                             slot: cur.slot,
                             next,
+                            target: cur.target,
                             until: tick + def.combo_window as u64,
                         });
                     }
@@ -384,6 +413,7 @@ impl World {
                             slot: cur.slot,
                             action: h.into,
                             raw_aim: cur.aim,
+                            continuity: cur.target,
                         });
                         continue;
                     }
@@ -404,6 +434,7 @@ impl World {
                             slot: b.slot,
                             action,
                             raw_aim: b.aim,
+                            continuity: continuity_target(st, b.slot, tick),
                         });
                     }
                     None if b.ticks_left <= 1 => st.buffer = None,
@@ -418,10 +449,10 @@ impl World {
         }
 
         // B) aims from start-of-tick positions.
-        let mut aims = Vec::with_capacity(starts.len());
-        for r in &starts {
-            aims.push(self.resolve_aim(r.actor, r.raw_aim));
-        }
+        let aims: Vec<ResolvedAim> = starts
+            .iter()
+            .map(|r| self.resolve_aim(r.actor, r.action, r.raw_aim, r.continuity))
+            .collect();
 
         // C) start.
         for (r, aim) in starts.iter().zip(aims) {
@@ -446,12 +477,14 @@ impl World {
                 action: r.action,
                 slot: r.slot,
                 t: 0,
-                aim,
+                aim: aim.aim,
+                reach: aim.reach,
+                target: aim.target,
                 element,
                 held,
                 hit: Vec::new(),
             });
-            e.facing = aim.y.atan2(aim.x);
+            e.facing = aim.aim.y.atan2(aim.aim.x);
             events.push(Event::ActionStarted {
                 actor: r.actor,
                 action: r.action,
@@ -461,7 +494,9 @@ impl World {
         }
 
         // D) active hitboxes -> (attacker slot, attacker, team, target, damage).
-        let mut pending: Vec<(u32, EntityId, TeamId, EntityId, i32)> = Vec::new();
+        // (attacker, attacker team, attacker pos, target, damage, on-hit response)
+        let mut pending: Vec<(EntityId, TeamId, Vec2, EntityId, i32, crate::action::OnHit)> =
+            Vec::new();
         let any_active = self.entities.iter().any(|(_, e)| {
             e.actions
                 .as_ref()
@@ -490,7 +525,8 @@ impl World {
                     continue;
                 };
                 cands.clear();
-                self.grid.query(e.pos, hb.reach() + max_r, |j| {
+                let origin = e.pos + c.aim * c.reach; // point-mode actions hit at their target
+                self.grid.query(origin, hb.reach() + max_r, |j| {
                     if j == aid.index {
                         return;
                     }
@@ -500,20 +536,20 @@ impl World {
                     if (!ff && o.team == e.team) || c.hit.contains(&tid) {
                         return;
                     }
-                    if hb.hits(e.pos, c.aim, o.pos, o.radius()) {
+                    if hb.hits(origin, c.aim, o.pos, o.radius()) {
                         cands.push((j, tid));
                     }
                 });
                 cands.sort_unstable_by_key(|&(j, _)| j);
                 for &(_, tid) in &cands {
-                    pending.push((aid.index, aid, e.team, tid, hb.damage()));
+                    pending.push((aid, e.team, e.pos, tid, hb.damage(), def.on_hit));
                 }
             }
         }
         self.events.append(&mut events);
 
         // E) apply in order; record each landed hit on the attacker's instance.
-        for (aidx, aid, team, target, damage) in pending {
+        for (aid, team, apos, target, damage, on_hit) in pending {
             let landed = self.deal_damage(Hit {
                 target,
                 amount: damage,
@@ -522,6 +558,17 @@ impl World {
                 credited: aid,
             });
             if landed {
+                // Core-owned impact response: hitstop on both, knockback on the target.
+                if let Some(t) = self.entities.get_mut(target) {
+                    t.hitstop = t.hitstop.max(on_hit.hitstop);
+                    if t.motion != Motion::Static && on_hit.knockback > 0.0 {
+                        let dir = (t.pos - apos).normalize_or(Vec2::new(1.0, 0.0));
+                        t.vel += dir * on_hit.knockback;
+                    }
+                }
+                if let Some(a) = self.entities.get_mut(aid) {
+                    a.hitstop = a.hitstop.max(on_hit.hitstop);
+                }
                 if let Some(c) = self
                     .entities
                     .get_mut(aid)
@@ -531,89 +578,152 @@ impl World {
                     c.hit.push(target);
                 }
             }
-            let _ = aidx;
         }
     }
 
-    /// Hybrid aim ("assist execution, not decisions"), ADR 0007:
-    /// - zero `raw` -> auto-aim: nearest enemy in range inside the facing cone, else
-    ///   nearest in range, else facing;
-    /// - manual `raw` -> the player's direction, pulled toward the nearest enemy inside
-    ///   the narrow assist cone by `aim_assist_strength` (never toward targets outside it).
+    /// Resolved aim for `actor` using `action`'s aim mode (ADR 0007, hybrid aiming:
+    /// "assist execution, not decisions"). Read-only, so the targeting indicator
+    /// (`preview_aim`) and real starts share one implementation.
+    /// - `Movement`: manual direction, else current move intent, else facing. No assist.
+    /// - `Enemy`: tap prefers `continuity` (previous combo target, if still a valid enemy in
+    ///   range), else the nearest enemy in the facing cone, else the nearest in range, else
+    ///   facing. Manual is pulled toward an enemy only inside the narrow assist cone.
+    /// - `Point`: like `Enemy` for direction; reach = target distance (tap) or
+    ///   |aim| * point_range (manual), clamped to point_range. Half range when nothing to target.
     ///
-    /// Ties break on lower slot index. Deterministic.
-    fn resolve_aim(&mut self, actor: EntityId, raw: Vec2) -> Vec2 {
-        let Some(e) = self.entities.get(actor) else {
-            return Vec2::new(1.0, 0.0);
+    /// Ties break on lower slot index. Never moves the actor.
+    pub fn resolve_aim(
+        &self,
+        actor: EntityId,
+        action: ActionId,
+        raw: Vec2,
+        continuity: Option<EntityId>,
+    ) -> ResolvedAim {
+        let fallback = ResolvedAim {
+            aim: Vec2::new(1.0, 0.0),
+            reach: 0.0,
+            target: None,
+        };
+        let (Some(e), Some(def)) = (self.entities.get(actor), self.pack.action_def(action)) else {
+            return fallback;
         };
         let facing = Vec2::from_angle(e.facing);
-        let rules = self.pack.rules().clone();
-        if raw.length_squared() <= 1e-12 {
-            let cone = rules.auto_aim_cone_deg;
-            return self
-                .nearest_enemy_dir(actor, facing, rules.auto_aim_range, cone, true)
-                .unwrap_or(facing);
+        let rules = self.pack.rules();
+        let manual = raw.length_squared() > 1e-12;
+        let point = def.aim == AimMode::Point;
+        let range = if point {
+            def.point_range
+                .min(rules.auto_aim_range.max(def.point_range))
+        } else {
+            rules.auto_aim_range
+        };
+        if def.aim == AimMode::Movement {
+            let dir = if manual { raw } else { e.move_intent };
+            return ResolvedAim {
+                aim: dir.normalize_or(facing),
+                reach: 0.0,
+                target: None,
+            };
         }
-        let manual = raw.normalize_or(facing);
-        match self.nearest_enemy_dir(
-            actor,
-            manual,
-            rules.auto_aim_range,
-            rules.aim_assist_cone_deg,
-            false,
-        ) {
-            Some(target) => manual
-                .lerp(target, rules.aim_assist_strength)
-                .normalize_or(manual),
-            None => manual,
+        if manual {
+            let dir = raw.normalize_or(facing);
+            let assisted = self.nearest_enemy(actor, dir, range, rules.aim_assist_cone_deg, false);
+            let aim = assisted.map_or(dir, |t| {
+                dir.lerp(t.dir, rules.aim_assist_strength).normalize_or(dir)
+            });
+            return ResolvedAim {
+                aim,
+                reach: if point {
+                    raw.length().min(1.0) * def.point_range
+                } else {
+                    0.0
+                },
+                target: assisted.map(|t| t.id),
+            };
+        }
+        let kept = continuity.and_then(|id| {
+            let t = self.entities.get(id)?;
+            let d = t.pos - e.pos;
+            let dist = d.length();
+            (t.team != e.team && dist <= range && dist > 1e-6).then(|| Nearest {
+                id,
+                dir: d * (1.0 / dist),
+                dist,
+            })
+        });
+        let found = kept
+            .or_else(|| self.nearest_enemy(actor, facing, range, rules.auto_aim_cone_deg, true));
+        match found {
+            Some(t) => ResolvedAim {
+                aim: t.dir,
+                reach: if point {
+                    t.dist.min(def.point_range)
+                } else {
+                    0.0
+                },
+                target: Some(t.id),
+            },
+            None => ResolvedAim {
+                aim: facing,
+                reach: if point { def.point_range * 0.5 } else { 0.0 },
+                target: None,
+            },
         }
     }
 
-    /// Direction to the nearest enemy-team entity within `range` inside a cone of
-    /// `cone_deg` around `around`; with `fallback_any`, else the nearest in range.
-    fn nearest_enemy_dir(
-        &mut self,
+    /// What a tap on `slot` would aim at right now (targeting indicator). None if the
+    /// actor has no action for the slot.
+    pub fn preview_aim(&self, actor: EntityId, slot: SlotId) -> Option<ResolvedAim> {
+        let e = self.entities.get(actor)?;
+        let st = e.actions.as_ref()?;
+        let arch = self.pack.archetype_def(e.archetype)?;
+        let action = slot_action(st, &self.pack, &arch.slots, slot, self.tick)?;
+        let continuity = continuity_target(st, slot, self.tick);
+        Some(self.resolve_aim(actor, action, Vec2::ZERO, continuity))
+    }
+
+    /// Nearest enemy-team entity within `range` inside a cone of `cone_deg` around `around`;
+    /// with `fallback_any`, else the nearest in range. Linear scan: only called on action
+    /// starts and once per frame for the preview.
+    fn nearest_enemy(
+        &self,
         actor: EntityId,
         around: Vec2,
         range: f32,
         cone_deg: f32,
         fallback_any: bool,
-    ) -> Option<Vec2> {
+    ) -> Option<Nearest> {
         let e = self.entities.get(actor)?;
-        let (pos, team) = (e.pos, e.team);
-        let facing = around;
         let half_cos = (cone_deg * 0.5).to_radians().cos();
-        self.ensure_grid();
-        let ents = &self.entities;
-        let mut in_cone: Option<(f32, u32, Vec2)> = None;
-        let mut any: Option<(f32, u32, Vec2)> = None;
-        self.grid.query(pos, range, |j| {
-            let Some(o) = ents.by_index(j) else { return };
-            if o.team == team {
-                return;
+        let mut in_cone: Option<Nearest> = None;
+        let mut any: Option<Nearest> = None;
+        for (id, o) in self.entities.iter() {
+            if o.team == e.team {
+                continue;
             }
-            let d = o.pos - pos;
+            let d = o.pos - e.pos;
             let dist = d.length();
             if dist > range || dist < 1e-6 {
-                return;
+                continue;
             }
-            let dir = d * (1.0 / dist);
-            let better = |best: &Option<(f32, u32, Vec2)>| {
-                best.is_none_or(|(bd, bj, _)| (dist, j) < (bd, bj))
+            let n = Nearest {
+                id,
+                dir: d * (1.0 / dist),
+                dist,
             };
-            if better(&any) {
-                any = Some((dist, j, dir));
+            // Iteration is in slot order, so strict `<` keeps the lower index on ties.
+            if any.is_none_or(|b| dist < b.dist) {
+                any = Some(n);
             }
-            if facing.dot(dir) >= half_cos - 1e-6 && better(&in_cone) {
-                in_cone = Some((dist, j, dir));
+            if around.dot(n.dir) >= half_cos - 1e-6 && in_cone.is_none_or(|b| dist < b.dist) {
+                in_cone = Some(n);
             }
-        });
-        let best = if fallback_any {
+        }
+        if fallback_any {
             in_cone.or(any)
         } else {
             in_cone
-        };
-        best.map(|(_, _, d)| d)
+        }
     }
 
     /// Commands from untrusted sources (bridge) are validated here; invalid ones are ignored.
@@ -694,6 +804,47 @@ impl World {
                     if let Some(cur) = st.current.as_mut().filter(|c| c.slot == slot) {
                         cur.held = false;
                     }
+                }
+            }
+            CommandKind::SlotAim { slot, aim_x, aim_y } => {
+                let raw = Vec2::new(aim_x, aim_y);
+                if !(aim_x.is_finite() && aim_y.is_finite()) || raw.length_squared() <= 1e-12 {
+                    return;
+                }
+                let windup = self
+                    .entities
+                    .get(c.actor)
+                    .and_then(|e| e.actions.as_ref())
+                    .and_then(|a| a.current.as_ref())
+                    .filter(|cur| cur.slot == slot)
+                    .and_then(|cur| {
+                        let d = self.pack.action_def(cur.action)?;
+                        (d.phase_at(cur.t) == Some(Phase::Windup)).then_some(cur.action)
+                    });
+                let resolved = windup.map(|a| self.resolve_aim(c.actor, a, raw, None));
+                if let Some(e) = self.entities.get_mut(c.actor) {
+                    if let Some(r) = resolved {
+                        e.facing = r.aim.y.atan2(r.aim.x);
+                    }
+                    if let Some(st) = e.actions.as_mut() {
+                        if let (Some(cur), Some(r)) = (st.current.as_mut(), resolved) {
+                            cur.aim = r.aim;
+                            cur.reach = r.reach;
+                            cur.target = r.target;
+                        }
+                        if let Some(b) = st.buffer.as_mut().filter(|b| b.slot == slot) {
+                            b.aim = raw;
+                        }
+                    }
+                }
+            }
+            CommandKind::SelectElement { index } => {
+                if let Some(l) = self
+                    .entities
+                    .get_mut(c.actor)
+                    .and_then(|e| e.loadout.as_mut())
+                {
+                    l.select(index as usize);
                 }
             }
             CommandKind::ClearInput => {
@@ -824,6 +975,7 @@ impl World {
             mix(e.team.0 as u64);
             mix(e.motion as u64);
             mix(e.health as u32 as u64);
+            mix(e.hitstop as u64);
             for f in [
                 e.pos.x,
                 e.pos.y,
@@ -860,6 +1012,10 @@ impl World {
                             mix(c.t as u64);
                             mix(c.aim.x.to_bits() as u64);
                             mix(c.aim.y.to_bits() as u64);
+                            mix(c.reach.to_bits() as u64);
+                            mix(c.target.map_or(u64::MAX, |t| {
+                                ((t.index as u64) << 32) | t.generation as u64
+                            }));
                             mix(c.element.map_or(u64::MAX, |el| el.0 as u64));
                             mix(c.held as u64);
                             mix(c.hit.len() as u64);
@@ -888,6 +1044,9 @@ impl World {
                             mix(cb.slot.0 as u64);
                             mix(cb.next.0 as u64);
                             mix(cb.until);
+                            mix(cb.target.map_or(u64::MAX, |t| {
+                                ((t.index as u64) << 32) | t.generation as u64
+                            }));
                         }
                     }
                 }
@@ -926,6 +1085,20 @@ fn slot_action(
         return Some(cb.next);
     }
     slots.get(slot.0 as usize).copied().flatten()
+}
+
+/// Target a combo continuation should prefer: the running action's target when the press
+/// continues it, else the finished action's target inside the combo window.
+fn continuity_target(st: &crate::action::ActionState, slot: SlotId, tick: u64) -> Option<EntityId> {
+    st.current
+        .as_ref()
+        .filter(|c| c.slot == slot)
+        .and_then(|c| c.target)
+        .or_else(|| {
+            st.combo
+                .filter(|cb| cb.slot == slot && tick <= cb.until)
+                .and_then(|cb| cb.target)
+        })
 }
 
 /// Off cooldown and affordable.

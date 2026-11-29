@@ -95,6 +95,31 @@ impl Default for Movement {
     }
 }
 
+/// What an action's aim means (ADR 0007: assist must respect the action's purpose).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[repr(u8)]
+pub enum AimMode {
+    /// Direction toward enemies (Strike): tap = assisted auto-aim, manual = assisted override.
+    #[default]
+    Enemy = 0,
+    /// A world position up to `point_range` away (Control/Manipulate): the aim vector's
+    /// length (<= 1) is the fraction of range; tap targets the nearest enemy's position.
+    Point = 1,
+    /// Movement direction (Dodge): tap = current move intent, else facing. No assist.
+    Movement = 2,
+}
+
+/// Core-owned impact response on a landed hit (deterministic; affects gameplay timing).
+#[derive(Clone, Copy, Debug, PartialEq, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct OnHit {
+    /// Attacker and target freeze (no movement, no action progress) for this many ticks.
+    pub hitstop: u32,
+    /// Speed added to the target away from the attacker (static targets ignore it).
+    pub knockback: f32,
+}
+
 /// During action-local ticks `from..=to`, pressing a slot in `into` may cancel into it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cancel {
@@ -134,6 +159,10 @@ pub struct Action {
     pub invulnerable: Option<(u32, u32)>,
     pub cooldown: u32,
     pub meter_cost: f32,
+    pub aim: AimMode,
+    /// Max target distance for `AimMode::Point`.
+    pub point_range: f32,
+    pub on_hit: OnHit,
 }
 
 impl Action {
@@ -194,6 +223,12 @@ pub(crate) struct RawAction {
     cooldown: u32,
     #[serde(default)]
     meter_cost: f32,
+    #[serde(default)]
+    aim: AimMode,
+    #[serde(default)]
+    point_range: f32,
+    #[serde(default)]
+    on_hit: OnHit,
 }
 
 #[derive(Deserialize)]
@@ -324,6 +359,16 @@ pub(crate) fn build_actions(
                 errors.push(format!("{at}: invulnerable {x}..={y} outside action"));
             }
         }
+        if a.aim == AimMode::Point && !(a.point_range > 0.0 && a.point_range <= 1024.0) {
+            errors.push(format!(
+                "{at}: aim \"point\" requires point_range in (0, 1024]"
+            ));
+        }
+        if a.on_hit.hitstop > 30 || !(0.0..=5000.0).contains(&a.on_hit.knockback) {
+            errors.push(format!(
+                "{at}: on_hit hitstop <= 30 ticks and knockback in [0, 5000]"
+            ));
+        }
         if !(0.0..=meter_max).contains(&a.meter_cost) {
             errors.push(format!(
                 "{at}: meter_cost {} out of range [0, {meter_max}]",
@@ -344,6 +389,9 @@ pub(crate) fn build_actions(
             invulnerable: a.invulnerable.map(|[x, y]| (x, y)),
             cooldown: a.cooldown,
             meter_cost: a.meter_cost,
+            aim: a.aim,
+            point_range: a.point_range,
+            on_hit: a.on_hit,
         });
     }
     out
@@ -357,8 +405,12 @@ pub struct ActionInstance {
     pub slot: SlotId,
     /// Ticks elapsed since the action started (0 on its first tick).
     pub t: u32,
-    /// Unit vector, resolved at start (auto-aim or manual).
+    /// Unit vector, resolved at start (auto-aim or manual); manual re-aim allowed in windup.
     pub aim: Vec2,
+    /// Point-mode distance along `aim` (0 for other modes).
+    pub reach: f32,
+    /// Entity the aim resolved onto, if any (combo target continuity).
+    pub target: Option<EntityId>,
     /// Element bound at wind-up start; later swaps never change it.
     pub element: Option<ElementId>,
     /// The slot that started it is still held (drives hold upgrades).
@@ -378,6 +430,8 @@ pub struct Buffered {
 pub struct Combo {
     pub slot: SlotId,
     pub next: ActionId,
+    /// Target of the finished action, preferred by the next link (target continuity).
+    pub target: Option<EntityId>,
     /// Last tick (inclusive) the combo can continue.
     pub until: u64,
 }
@@ -467,6 +521,9 @@ mod tests {
             invulnerable: Some((1, 2)),
             cooldown: 0,
             meter_cost: 0.0,
+            aim: AimMode::Enemy,
+            point_range: 0.0,
+            on_hit: OnHit::default(),
         };
         let phases: Vec<_> = (0..10).map(|t| a.phase_at(t)).collect();
         use Phase::*;

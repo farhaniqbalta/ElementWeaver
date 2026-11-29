@@ -52,6 +52,8 @@ pub struct Entity {
     pub loadout: Option<Loadout>,
     /// Present when the archetype has at least one action slot.
     pub actions: Option<ActionState>,
+    /// Remaining hitstop ticks: no movement and no action progress while > 0.
+    pub hitstop: u32,
 }
 
 impl Entity {
@@ -74,6 +76,7 @@ impl Entity {
                 .iter()
                 .any(Option::is_some)
                 .then(ActionState::default),
+            hitstop: 0,
         }
     }
 

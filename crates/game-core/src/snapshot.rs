@@ -1,17 +1,19 @@
-//! Snapshot/event contract v3: flat, batched buffers for presentation consumers.
-//! Layout is documented in docs/contracts/snapshot-v3.md; bump CONTRACT_VERSION on change.
+//! Snapshot/event contract v4: flat, batched buffers for presentation consumers.
+//! Layout is documented in docs/contracts/snapshot-v4.md; bump CONTRACT_VERSION on change.
 //! All per-entity buffers list live entities in the same stable slot order.
 //! Renderer-independent: renderer-specific layouts (e.g. Godot MultiMesh) live in the bridge.
 
 use crate::entity::EntityId;
 use crate::world::{Event, World};
 
-pub const CONTRACT_VERSION: u32 = 3;
+pub const CONTRACT_VERSION: u32 = 4;
 /// [index, generation, archetype, team, health, max_health,
-///  action(-1), phase(0 none, 1 windup, 2 active, 3 recovery), action_tick, element(-1), meter]
-pub const INT_STRIDE: usize = 11;
-/// [x, y, prev_x, prev_y, vx, vy, facing, radius, aim_x, aim_y]  (aim = 0,0 when idle)
-pub const FLOAT_STRIDE: usize = 10;
+///  action(-1), phase(0 none, 1 windup, 2 active, 3 recovery), action_tick, element(-1), meter,
+///  hitstop(ticks remaining)]
+pub const INT_STRIDE: usize = 12;
+/// [x, y, prev_x, prev_y, vx, vy, facing, radius, aim_x, aim_y, reach]
+/// (aim = 0,0 when idle; reach = point-mode target distance along aim, else 0)
+pub const FLOAT_STRIDE: usize = 11;
 /// [type, a.index, a.generation, b.index, b.generation, c.index, c.generation, value]
 /// Absent ids are encoded as (-1, -1).
 pub const EVENT_STRIDE: usize = 8;
@@ -47,6 +49,7 @@ pub fn write_entities(world: &World, ints: &mut Vec<i32>, floats: &mut Vec<f32>)
             cur.map_or(0, |c| c.t as i32),
             cur.and_then(|c| c.element).map_or(-1, |el| el.0 as i32),
             st.map_or(0, |a| a.meter.round() as i32),
+            e.hitstop as i32,
         ]);
         let aim = cur.map_or(crate::vec2::Vec2::ZERO, |c| c.aim);
         floats.extend_from_slice(&[
@@ -60,6 +63,7 @@ pub fn write_entities(world: &World, ints: &mut Vec<i32>, floats: &mut Vec<f32>)
             e.radius(),
             aim.x,
             aim.y,
+            cur.map_or(0.0, |c| c.reach),
         ]);
     }
 }
@@ -147,6 +151,7 @@ mod tests {
                 0,
                 0,
                 -1,
+                0,
                 0
             ]
         );

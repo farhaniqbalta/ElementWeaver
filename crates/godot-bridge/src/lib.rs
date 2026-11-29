@@ -1,5 +1,5 @@
 //! Godot integration layer (GDExtension). Thin, batched wrapper over game-core.
-//! Snapshot layout: docs/contracts/snapshot-v3.md. Pack schema: docs/contracts/gameplay-pack-v2.md.
+//! Snapshot layout: docs/contracts/snapshot-v4.md. Pack schema: docs/contracts/gameplay-pack-v2.md.
 
 mod multimesh;
 
@@ -155,6 +155,93 @@ impl Sim {
         self.submit(self.player, CommandKind::SlotRelease { slot: SlotId(slot) });
     }
 
+    /// Manual aim while a slot is held (drag). Re-aims that slot's action during windup.
+    /// For point-aim actions the vector length (<= 1) is the fraction of the action's range.
+    #[func]
+    fn submit_slot_aim(&mut self, slot: i64, aim: Vector2) {
+        let Ok(slot) = u8::try_from(slot) else {
+            return;
+        };
+        self.submit(
+            self.player,
+            CommandKind::SlotAim {
+                slot: SlotId(slot),
+                aim_x: aim.x,
+                aim_y: aim.y,
+            },
+        );
+    }
+
+    /// Prototype element switch for touch ergonomics (M6 adds swap rules and costs).
+    #[func]
+    fn submit_select_element(&mut self, index: i64) {
+        let Ok(index) = u8::try_from(index) else {
+            return;
+        };
+        self.submit(self.player, CommandKind::SelectElement { index });
+    }
+
+    /// Targeting indicator: what a tap on `slot` would aim at now (same resolver as real
+    /// starts). Keys: aim (Vector2), reach (float), has_target (bool), target_pos (Vector2).
+    #[func]
+    fn player_preview_aim(&self, slot: i64) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(r) = u8::try_from(slot)
+            .ok()
+            .and_then(|s| self.world.preview_aim(self.player, SlotId(s)))
+        else {
+            return d;
+        };
+        d.set("aim", Vector2::new(r.aim.x, r.aim.y));
+        d.set("reach", r.reach);
+        let target = r.target.and_then(|t| self.world.entity(t));
+        d.set("has_target", target.is_some());
+        if let Some(t) = target {
+            d.set("target_pos", Vector2::new(t.pos.x, t.pos.y));
+        }
+        d
+    }
+
+    /// The player's base action id for `slot` (-1 = none), for slot-level indicators.
+    #[func]
+    fn player_slot_action(&self, slot: i64) -> i64 {
+        self.world
+            .entity(self.player)
+            .and_then(|e| self.pack.archetype_def(e.archetype))
+            .and_then(|a| a.slots.get(slot as usize).copied().flatten())
+            .map_or(-1, |a| a.0 as i64)
+    }
+
+    /// Player's carried element names (loadout order) and active index (-1 = none).
+    #[func]
+    fn player_elements(&self) -> PackedStringArray {
+        let mut out = PackedStringArray::new();
+        if let Some(l) = self
+            .world
+            .entity(self.player)
+            .and_then(|e| e.loadout.as_ref())
+        {
+            for el in l.elements() {
+                let name = self
+                    .pack
+                    .elements()
+                    .get(el.0 as usize)
+                    .map_or("", |s| s.as_str());
+                out.push(name);
+            }
+        }
+        out
+    }
+
+    #[func]
+    fn player_active_element(&self) -> i64 {
+        self.world
+            .entity(self.player)
+            .and_then(|e| e.loadout.as_ref())
+            .filter(|l| !l.elements().is_empty())
+            .map_or(-1, |l| l.active_index() as i64)
+    }
+
     /// Drop held slots, the input buffer and move intent (app pause/resume, focus loss).
     #[func]
     fn submit_clear_input(&mut self) {
@@ -182,15 +269,34 @@ impl Sim {
             .map_or(GString::new(), |a| GString::from(a.name.as_str()))
     }
 
-    /// Debug-view geometry for an action's hitbox: {shape, offset, radius, range, angle_deg}
-    /// or an empty dictionary when it has none.
+    /// Presentation geometry for an action: {aim_mode, windup, active, damage?, shape?,
+    /// offset?, radius?, range?, angle_deg?, hitstop, knockback}. Empty if unknown.
     #[func]
     fn action_hitbox(&self, action: i64) -> VarDictionary {
         let mut d = VarDictionary::new();
-        let hb = u16::try_from(action)
+        let Some(def) = u16::try_from(action)
             .ok()
             .and_then(|a| self.pack.action_def(game_core::ActionId(a)))
-            .and_then(|a| a.hitbox);
+        else {
+            return d;
+        };
+        d.set(
+            "aim_mode",
+            match def.aim {
+                game_core::action::AimMode::Enemy => "enemy",
+                game_core::action::AimMode::Point => "point",
+                game_core::action::AimMode::Movement => "movement",
+            },
+        );
+        d.set("point_range", def.point_range);
+        d.set("windup", def.windup as i64);
+        d.set("active", def.active as i64);
+        d.set("hitstop", def.on_hit.hitstop as i64);
+        d.set("knockback", def.on_hit.knockback);
+        let hb = def.hitbox;
+        if let Some(h) = hb {
+            d.set("damage", h.damage() as i64);
+        }
         match hb {
             Some(game_core::action::Hitbox::Circle { offset, radius, .. }) => {
                 d.set("shape", "circle");
@@ -268,21 +374,21 @@ impl Sim {
         self.transforms.clone()
     }
 
-    /// Contract v3 int record per entity (11 ints); see docs/contracts/snapshot-v3.md.
+    /// Contract v4 int record per entity (12 ints); see docs/contracts/snapshot-v4.md.
     #[func]
     fn entity_ints(&mut self) -> PackedInt32Array {
         snapshot::write_entities(&self.world, &mut self.ints, &mut self.floats);
         PackedInt32Array::from(self.ints.as_slice())
     }
 
-    /// Contract v3 float record per entity (10 floats); see docs/contracts/snapshot-v3.md.
+    /// Contract v4 float record per entity (11 floats); see docs/contracts/snapshot-v4.md.
     #[func]
     fn entity_floats(&mut self) -> PackedFloat32Array {
         snapshot::write_entities(&self.world, &mut self.ints, &mut self.floats);
         PackedFloat32Array::from(self.floats.as_slice())
     }
 
-    /// Events since the last call, contract v3: 8 ints per event.
+    /// Events since the last call, contract v4: 8 ints per event.
     #[func]
     fn drain_events(&mut self) -> PackedInt32Array {
         self.world.drain_events(&mut self.events);

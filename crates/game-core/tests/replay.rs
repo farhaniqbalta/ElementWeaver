@@ -90,7 +90,7 @@ fn different_input_diverges() {
 /// releases and input clears, over all five slots.
 fn random_kind(input: &mut Rng) -> CommandKind {
     let slot = SlotId((input.next_u32() % 5) as u8);
-    match input.next_u32() % 10 {
+    match input.next_u32() % 12 {
         0..=4 => CommandKind::Move {
             x: input.range(-1.5, 1.5),
             y: input.range(-1.5, 1.5),
@@ -106,6 +106,14 @@ fn random_kind(input: &mut Rng) -> CommandKind {
             aim_y: input.range(-1.0, 1.0),
         },
         8 => CommandKind::SlotRelease { slot },
+        9 => CommandKind::SlotAim {
+            slot,
+            aim_x: input.range(-1.0, 1.0),
+            aim_y: input.range(-1.0, 1.0),
+        },
+        10 => CommandKind::SelectElement {
+            index: (input.next_u32() % 3) as u8,
+        },
         _ => CommandKind::ClearInput,
     }
 }

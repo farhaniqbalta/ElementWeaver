@@ -1,0 +1,224 @@
+extends Node2D
+## Presentation-only combat feedback (ADR 0008). Reads contract v4 snapshots/events and
+## never changes gameplay: hitstop and knockback are core-owned (they arrive via the
+## snapshot as frozen/moved entities); everything here is visual/audio decoration.
+##
+## Intensity scales with damage (and the action's hitstop) so heavier hits read heavier.
+## shortcut: placeholder shapes and procedurally generated sounds, no assets; replaced by
+## the production presentation later, driven by the same events.
+
+const INT_STRIDE := 12
+const FLOAT_STRIDE := 11
+const EVENT_STRIDE := 8
+const EV_DAMAGED := 2
+const EV_ACTION_STARTED := 4
+const PHASE_WINDUP := 1
+const PHASE_ACTIVE := 2
+
+# --- tunables / accessibility settings ---
+var shake_scale := 1.0 # 0 disables camera impulses
+var flash_seconds := 0.09
+var sound_volume_db := -6.0
+var max_shake_px := 14.0
+
+var sim
+var camera: Camera2D
+var pad
+var player_archetype := -1
+
+var trauma := 0.0
+var flashes := {} # entity key -> seconds left
+var trails := {} # entity key -> PackedVector2Array of recent positions
+var hitbox_cache := {} # action id -> Dictionary
+var players: Array[AudioStreamPlayer] = []
+var thump: AudioStreamWAV
+var next_player := 0
+
+var ints := PackedInt32Array()
+var floats := PackedFloat32Array()
+
+
+func setup(p_sim, p_camera: Camera2D, p_pad) -> void:
+	sim = p_sim
+	camera = p_camera
+	pad = p_pad
+	thump = _make_thump()
+	for i in 8:
+		var a := AudioStreamPlayer.new()
+		a.stream = thump
+		add_child(a)
+		players.append(a)
+
+
+func _hitbox(action: int) -> Dictionary:
+	if not hitbox_cache.has(action):
+		hitbox_cache[action] = sim.action_hitbox(action)
+	return hitbox_cache[action]
+
+
+static func _key(index: int, generation: int) -> int:
+	return (index << 20) ^ generation
+
+
+## Called once per frame after the simulation advanced.
+func update_frame(delta: float, events: PackedInt32Array, p_ints: PackedInt32Array, p_floats: PackedFloat32Array) -> void:
+	ints = p_ints
+	floats = p_floats
+	if player_archetype < 0:
+		for i in ints.size() / INT_STRIDE:
+			if sim.archetype_name(ints[i * INT_STRIDE + 2]) == "player":
+				player_archetype = ints[i * INT_STRIDE + 2]
+				break
+	for i in range(0, events.size(), EVENT_STRIDE):
+		if events[i] == EV_DAMAGED:
+			_on_damaged(events, i)
+	for k in flashes.keys():
+		flashes[k] -= delta
+		if flashes[k] <= 0.0:
+			flashes.erase(k)
+	trauma = maxf(0.0, trauma - delta * 2.5)
+	if camera:
+		var s := trauma * trauma * max_shake_px * shake_scale
+		camera.offset = Vector2(randf_range(-s, s), randf_range(-s, s))
+	_update_trails()
+	queue_redraw()
+
+
+func _on_damaged(ev: PackedInt32Array, i: int) -> void:
+	var amount := ev[i + 7]
+	flashes[_key(ev[i + 1], ev[i + 2])] = flash_seconds
+	var strength := clampf(amount / 30.0, 0.15, 1.0)
+	# Camera impulses only for hits the player deals or takes (readability in hordes).
+	if _is_player(ev[i + 3], ev[i + 4]) or _is_player(ev[i + 1], ev[i + 2]):
+		trauma = minf(1.0, trauma + 0.25 + 0.5 * strength)
+	var a := players[next_player]
+	next_player = (next_player + 1) % players.size()
+	a.volume_db = sound_volume_db + linear_to_db(0.4 + 0.6 * strength)
+	a.pitch_scale = 1.25 - 0.45 * strength
+	a.play()
+
+
+func _is_player(index: int, generation: int) -> bool:
+	for r in ints.size() / INT_STRIDE:
+		var o := r * INT_STRIDE
+		if ints[o] == index and ints[o + 1] == generation:
+			return ints[o + 2] == player_archetype
+	return false
+
+
+## Short fading trails for actors that are lunging/dodging or in an active phase.
+func _update_trails() -> void:
+	var live := {}
+	for r in ints.size() / INT_STRIDE:
+		var o := r * INT_STRIDE
+		var phase := ints[o + 7]
+		var moving := Vector2(floats[r * FLOAT_STRIDE + 4], floats[r * FLOAT_STRIDE + 5]).length() > 350.0
+		var key := _key(ints[o], ints[o + 1])
+		if (ints[o + 6] >= 0 and (phase == PHASE_ACTIVE or moving)) or trails.has(key):
+			live[key] = true
+			var t: PackedVector2Array = trails.get(key, PackedVector2Array())
+			if ints[o + 6] >= 0 and (phase == PHASE_ACTIVE or moving):
+				t.append(Vector2(floats[r * FLOAT_STRIDE], floats[r * FLOAT_STRIDE + 1]))
+			if t.size() > 10 or (t.size() > 0 and not (ints[o + 6] >= 0 and (phase == PHASE_ACTIVE or moving))):
+				t.remove_at(0)
+			if t.is_empty():
+				trails.erase(key)
+			else:
+				trails[key] = t
+	for k in trails.keys():
+		if not live.has(k):
+			trails.erase(k)
+
+
+func _draw() -> void:
+	for t in trails.values():
+		for j in range(1, t.size()):
+			draw_line(t[j - 1], t[j], Color(0.6, 0.9, 1.0, float(j) / t.size() * 0.7), 2.0 + 6.0 * j / t.size())
+	for r in ints.size() / INT_STRIDE:
+		var o := r * INT_STRIDE
+		var f := r * FLOAT_STRIDE
+		var pos := Vector2(floats[f], floats[f + 1])
+		var rad := floats[f + 7]
+		var key := _key(ints[o], ints[o + 1])
+		if flashes.has(key):
+			draw_circle(pos, rad + 3.0, Color(1, 1, 1, clampf(flashes[key] / flash_seconds, 0.0, 1.0)))
+		var hp := ints[o + 4]
+		var max_hp := ints[o + 5]
+		if hp < max_hp:
+			var w := maxf(24.0, rad * 2.0)
+			var top := pos + Vector2(-w / 2.0, -rad - 10.0)
+			draw_rect(Rect2(top, Vector2(w, 4)), Color(0, 0, 0, 0.6))
+			draw_rect(Rect2(top, Vector2(w * float(hp) / max_hp, 4)), Color(0.3, 1.0, 0.4))
+		var action := ints[o + 6]
+		if action >= 0:
+			_draw_action(_hitbox(action), pos, Vector2(floats[f + 8], floats[f + 9]), floats[f + 10], ints[o + 7], ints[o + 8])
+	_draw_targeting()
+
+
+## Anticipation: windup telegraph ramps up; active flashes bright and sweeps arcs; recovery fades.
+func _draw_action(hb: Dictionary, pos: Vector2, aim: Vector2, reach: float, phase: int, t: int) -> void:
+	if not hb.has("shape"):
+		return
+	var windup: int = maxi(1, hb.windup)
+	var alpha := 0.12
+	var col := Color(1, 1, 1)
+	if phase == PHASE_WINDUP:
+		alpha = 0.08 + 0.3 * float(t) / windup
+	elif phase == PHASE_ACTIVE:
+		col = Color(1.0, 0.35, 0.3)
+		alpha = 0.55
+	var c := Color(col, alpha)
+	var origin := pos + aim * reach
+	if hb.shape == "circle":
+		draw_circle(origin + aim * float(hb.offset), float(hb.radius), c)
+		if phase == PHASE_WINDUP:
+			draw_arc(origin + aim * float(hb.offset), float(hb.radius), 0, TAU, 32, Color(col, 0.6), 2.0)
+	else:
+		var half := deg_to_rad(float(hb.angle_deg)) / 2.0
+		var a := aim.angle()
+		var sweep := 1.0
+		if phase == PHASE_ACTIVE:
+			sweep = clampf(float(t - windup + 1) / maxi(1, hb.active), 0.2, 1.0) # attack trail sweep
+		var pts := PackedVector2Array([origin])
+		for k in 17:
+			pts.append(origin + Vector2.from_angle(a - half + 2.0 * half * sweep * k / 16.0) * float(hb.range))
+		draw_colored_polygon(pts, c)
+
+
+## Targeting indicator: reticle on what a Strike tap would hit; aim line while dragging.
+func _draw_targeting() -> void:
+	if not sim.player_alive():
+		return
+	var p: Vector2 = sim.player_position()
+	var preview: Dictionary = sim.player_preview_aim(0)
+	if preview.get("has_target", false):
+		var tp: Vector2 = preview.target_pos
+		draw_arc(tp, 22.0, 0, TAU, 24, Color(1.0, 0.85, 0.3, 0.8), 2.0)
+	for d in pad.drags():
+		var hb := _hitbox(sim.player_slot_action(d.slot))
+		var dir: Vector2 = d.aim.normalized()
+		if hb.get("aim_mode", "") == "point":
+			# Point actions: show the chosen spot (|aim| = fraction of range).
+			var spot: Vector2 = p + dir * d.aim.length() * float(hb.point_range)
+			draw_line(p, spot, Color(1, 1, 1, 0.4), 2.0)
+			draw_arc(spot, float(hb.get("radius", 30.0)), 0, TAU, 32, Color(1, 1, 1, 0.7), 2.0)
+		else:
+			draw_line(p, p + dir * 140.0, Color(1, 1, 1, 0.5), 3.0)
+
+
+## Placeholder impact sound: 70 ms decaying low sine with a noise click.
+func _make_thump() -> AudioStreamWAV:
+	var rate := 22050
+	var n := int(rate * 0.07)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	for i in n:
+		var t := float(i) / rate
+		var env := exp(-t * 55.0)
+		var v := sin(TAU * 110.0 * t) * env * 0.8 + randf_range(-1.0, 1.0) * exp(-t * 300.0) * 0.4
+		data.encode_s16(i * 2, int(clampf(v, -1.0, 1.0) * 32767.0))
+	var s := AudioStreamWAV.new()
+	s.format = AudioStreamWAV.FORMAT_16_BITS
+	s.mix_rate = rate
+	s.data = data
+	return s

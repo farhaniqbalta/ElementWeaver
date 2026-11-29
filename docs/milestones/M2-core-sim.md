@@ -1,4 +1,4 @@
-# M2 — Core simulation foundation
+# M2 — Core simulation foundation — DONE (2026-11-29)
 Scope:
 - Fixed timestep with a catch-up tick cap and pause/resume semantics.
 - Entity store; planar movement with facing and momentum; uniform-grid spatial index; collision queries; seeded RNG.

@@ -89,7 +89,7 @@ Every finding was verified against `4631550` before it was changed. "Fails on or
 | P2.6 Rusher-hit attribution | Confirmed | Lookup in the current snapshot missed a rusher that hit and was then defeated in the same frame. | Rusher identity comes from spawn/despawn event history, processed in event order. | Manual: telemetry is GDScript |
 | P2.7 Spawn budget bounds work | Verified, no change | — | Per tick, the spawner does one O(live) count; wave expansion (≤ `count` requests per due wave, queue ≤ 2 × `live_cap` ≤ 1,000 shipped) plus a sort only when requests are added; and at most `max_spawns_per_tick` (≤ 40 shipped) spawns or rejections. Shipped encounters stay within that. Concerns are recorded below for M7. | — |
 
-**Proposed decisions:** the external reviewer supports attacker hitstop once per instance, two collision passes and the ADR 0010 architecture. They stay **Proposed** pending owner adoption. Tuning values are unchanged.
+**Decisions (superseded below, 2026-11-30):** the external reviewer supported attacker hitstop once per instance, two collision passes and the ADR 0010 architecture. They stay **Proposed** pending owner adoption. Tuning values are unchanged.
 
 ### Validation after corrections
 - `scripts/check.sh` passes: fmt; clippy with both feature sets; 64 core, 27 action, **22 horde**, 4 replay and 2 bridge tests under both feature sets; production and dev smoke tests (now including tick and run stats); the decorative-feedback test in both flavours; and the main scene loading headless.
@@ -109,7 +109,15 @@ Every finding was verified against `4631550` before it was changed. "Fails on or
 - **Tick samples** cap at 4,096 per reset (~68 s). Longer sustained runs need a histogram.
 
 ### Remaining owner decisions
-- Adopt or reject proposed ADR 0010 and the ADR 0008 hitstop amendment.
 - Player fail state.
 - Pilot criteria, tolerances and protocol, with the designer.
 - All tuning values.
+
+## Final engineering review and owner decisions (2026-11-30)
+- **External engineering re-review of `75c2f8f`: approved.** There were no further merge-blocking findings. The P1 findings are resolved, and the P2 resolutions are accepted for M4. Scalability concerns remain in the M7 backlog above.
+- **Owner decisions:**
+  - **Adopted:** [ADR 0010](../decisions/0010-horde-ai-navigation.md), the ADR 0008 attacker-hitstop amendment, and the two collision passes.
+  - **Player defeat** stays **provisional**: the end panel with Repeat / Change setup / Stop. The final fail-state design is unresolved.
+  - **Pilot protocol:** the owner accepted the [draft](../playtests/M4-protocol-draft.md) for running the device pilot. Directional criteria, tolerances and the sample plan are still agreed with the designer after the pilot, before formal review.
+- **Unchanged:** enemy health, action timings, pressure profiles and fixture compositions are provisional. The v1 benchmark results and the v0 caveats in [bench/m4](../bench/m4-horde.md) stand. Deferred research and technical debt are preserved.
+- **Status:** engineering approved. **Gameplay acceptance is not claimed** and is pending the pilot and formal playtest. M4 is not closed, PR #7 is not merged, and M5 has not started.

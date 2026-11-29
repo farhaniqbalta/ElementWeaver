@@ -1,6 +1,6 @@
 # 0010 — Horde AI, navigation, admission and maps (M4)
 
-**Status:** **Proposed** 2026-11-29, pending owner/designer review at M4 completion. Implemented on `m4-horde-slice` so it can be evaluated. Preserves ADRs [0006](0006-actors-teams-attribution.md), [0007](0007-input-action-semantics.md) and [0008](0008-combat-feedback-ownership.md). All values are pack data and remain open tuning.
+**Status:** **Adopted** by the owner on 2026-11-30, including the ADR 0008 hitstop amendment and the two collision passes. This follows the external engineering approval of PR #7 at `75c2f8f`. Tuning values remain provisional. Preserves ADRs [0006](0006-actors-teams-attribution.md), [0007](0007-input-action-semantics.md) and [0008](0008-combat-feedback-ownership.md). All values are pack data and remain open tuning.
 
 ## Decisions
 1. **Maps are gameplay-pack data** (schema v3).
@@ -43,10 +43,10 @@
    - Encounter state (group timers, queue, counters) is hashed.
 7. **Damage versus obstacles (current semantics, documented for review).** Core hitboxes (arc and circle) do **not** test static colliders. Any hitbox reaching an actor damages it, including the player's strikes and the Ultimate's area through walls. Enemy attacks through walls are prevented by the AI clear-path rule above, not by the hit test. An obstacle-aware hit model is outside M4; revisit with M5 projectiles and fields, or M9 arena work.
 8. **Death stays immediate.** `Died` and despawn happen on the lethal tick, removing threat, targeting, hitboxes and admission counts. Decorative defeat is presentation-only (ADR 0008).
-9. **Collision (behaviour change; review requested)** runs two order-independent circle-separation passes per tick (one pass left dense crowds visibly interpenetrating), then static push-out. It doubles the separation cost: the historical bouncer sweep is ~40–60% slower per tick at high counts.
+9. **Collision (behaviour change; owner-adopted 2026-11-30)** runs two order-independent circle-separation passes per tick (one pass left dense crowds visibly interpenetrating), then static push-out. It doubles the separation cost: the historical bouncer sweep is ~40–60% slower per tick at high counts.
 
 ## ADR 0008 amendment: attacker hitstop once per action instance
-**Proposed and pending review.** This changes M3b behaviour that the owner passed under the earlier rule.
+**Adopted by the owner on 2026-11-30.** It changes M3b behaviour that the owner passed under the earlier rule; the pilot includes a re-feel step.
 
 The attacker now freezes only on its action instance's **first** landed hit; hits on that same tick share the freeze. Targets are unchanged: every landed hit still freezes its target and applies knockback.
 - **Why:** the horde300 workload found a lock. New targets kept entering a long active hitbox (Ultimate) during the attacker's hitstop. Each landed hit refreshed the freeze before the action could advance, so the player stayed frozen indefinitely.
@@ -54,7 +54,8 @@ The attacker now freezes only on its action instance's **first** landed hit; hit
 - **Test:** `stream_of_new_targets_cannot_lock_attacker_in_hitstop` (mutation-checked).
 
 ## Review status
-The external engineering review of PR #7 supports attacker hitstop once per action instance, two collision passes, and this architecture, subject to the corrections recorded here. That is a recommendation, not owner adoption: this ADR and the ADR 0008 amendment stay **Proposed** until the owner adopts them.
+- **External engineering review:** PR #7 was approved at `75c2f8f`, with no merge-blocking findings. The P1 findings are resolved and the P2 resolutions are accepted for M4. Scalability concerns are carried to M7 (see [work/0013](../work/0013-m4-horde-slice.md#deferred-technical-debt-for-m7)).
+- **Owner (2026-11-30):** adopted this ADR, the attacker-hitstop amendment and the two collision passes. Enemy health, timings, pressure profiles and fixture compositions stay **provisional** until gameplay acceptance.
 
 ## Measured
 Full rebuild of the 75×50 graybox field: ~75 µs on the Mac and ~245 µs on the iPad (release). See [bench/m4](../bench/m4-horde.md).

@@ -1,7 +1,7 @@
 # M4 horde combat — pilot and playtest protocol (DRAFT, pending agreement)
 
 **Status:**
-- **Not run.** No gameplay acceptance is claimed for M4.
+- **Owner accepted this draft for the device pilot (2026-11-30). Not run yet.** No gameplay acceptance is claimed for M4.
 - Per the [M4 spec](../milestones/M4-horde-slice.md#gameplay-acceptance) and [ADR 0009](../decisions/0009-gameplay-quality-gates.md), a small device pilot comes first. The owner and designer then agree directional criteria, tolerances, sample plan and protocol before formal review.
 - Everything below is a proposal to start that conversation.
 
@@ -36,7 +36,7 @@
    - participant count and order;
    - which comparisons are material.
 
-## Behaviour changes to re-feel (owner review of proposed ADR 0010)
+## Behaviour changes to re-feel (adopted ADR 0010; confirm the feel in play)
 - **Attacker hitstop:** a Heavy strike and the Ultimate landing on several enemies now freeze the player once per action, not once per later hit. Compare the feel with the M3b session.
 - **Crowd separation:** swarm bodies are spaced by two collision passes. Note whether crowds feel too stiff or too soft to push through.
 

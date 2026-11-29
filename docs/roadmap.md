@@ -1,6 +1,6 @@
 # Development roadmap
 
-Use the linked milestones for scope and exit evidence. The [game design](game-design.md), [requirements](requirements.md), [decision register](design-decisions.md) and [gameplay gate policy](decisions/0009-gameplay-quality-gates.md) govern decisions. M4 is implemented and awaits completion review; its gameplay acceptance is pending.
+Use the linked milestones for scope and exit evidence. The [game design](game-design.md), [requirements](requirements.md), [decision register](design-decisions.md) and [gameplay gate policy](decisions/0009-gameplay-quality-gates.md) govern decisions. M4 is complete; R5.1 is next.
 
 ## Completed
 
@@ -11,12 +11,12 @@ Use the linked milestones for scope and exit evidence. The [game design](game-de
 | [M2](milestones/M2-core-sim.md) | Fixed-step core, replay, collision and batched snapshots |
 | [M3a](milestones/M3a-actors-data.md) | Actor, team, pack and attribution foundations |
 | [M3b](milestones/M3b-actions-touch.md) | Actions, touch, combat feedback and iPad feel gate complete. PR #5 merged. [Closure](work/0011-m3b-closure.md) |
+| [M4](milestones/M4-horde-slice.md) | Horde combat slice. PR #7 merged. Engineering approved; ADR 0010 adopted; gameplay gate closed by an owner-approved exception (experiment partial), with balancing deferred to M6.5. [Work](work/0013-m4-horde-slice.md) · [Pilot](playtests/M4-pilot-2026-11-30.md) · [Bench](bench/m4-horde.md) |
 
 ## Planned milestones
 
 | Milestone | Dependency and evidence |
 | --- | --- |
-| [M4 Horde combat slice](milestones/M4-horde-slice.md) | M3b and implementation authorization. Validate ordinary hits, readable positioning and dense destruction in one graybox. Establish deterministic navigation and attack-capable 300/500 device characterization. |
 | [M5 Elemental combat foundation](milestones/M5-elements-reactions.md) | M4 validation and approved R5.1 shortlist. Establish four identities, bounded reactions, attribution and readable transformations. Start the narrow environmental prototype here or integrate it in M6 before M6.5. |
 | [M6 Loadout and acquisition](milestones/M6-loadout.md) | M5 capabilities. Validate swap continuity and intentional acquisition on iPad. Compare two versus three and hold behaviours. |
 | [M6.5 Magical combat vertical slice](milestones/M6.5-vertical-slice.md) | M5, M6, narrow environmental prototype and R11.1. Complete mandatory reward-free study and validate three discovery levels before substantial expansion. |

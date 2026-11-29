@@ -1,16 +1,25 @@
 # 0009 — Gameplay quality gates
 
-**Decision:** Each of these milestones adds a **qualitative gameplay gate**: an owner/designer playtest on the physical iPad with placeholder assets. It sits alongside the existing engineering exit (automated tests), iPad check and performance gates. A milestone is complete when all of them pass, or when the owner explicitly accepts a failed gate with follow-up actions recorded.
+**Status:** Adopted for this reconciled baseline. Supersedes the milestone sequencing policy in [ADR 0005](0005-replan-after-review.md) where the [roadmap](../roadmap.md) adds validation and workshop dependencies. Reconciles the original PR #6 quality-gate proposal.
 
-| Gate | Criteria |
+Evaluate gameplay on the physical reference iPad with production-feasible placeholders and enough input and feedback quality to evaluate the intended experience. Gameplay evidence complements automated correctness, replay, device and performance requirements. Preserve [ADR 0006](0006-actors-teams-attribution.md), [ADR 0007](0007-input-action-semantics.md) and [ADR 0008](0008-combat-feedback-ownership.md). Presentation may stage decorative consequences. It must reflect authoritative threat removal and preserve targeting and synchronization.
+
+| Gate | Evidence |
 | --- | --- |
-| **M3b: combat feel** | Movement and dodging feel responsive. Basic attacks feel satisfying with placeholder graphics. Aiming behaves predictably. Combo transitions feel natural. Touch controls don't create unnecessary friction. |
-| **M5: elemental identity** | Elements feel mechanically distinct. Reactions are readable and understandable. Different reactions serve different tactical purposes. |
-| **M6.5: core enjoyment** | Element switching feels natural during combat. Players discover combinations independently. Multiple combat strategies are viable. The sandbox stays engaging through a **15-minute playtest** [T]. |
-| **M10: replayability** | Different builds encourage different playstyles. Upgrades meaningfully change combat. Difficulty rises without excessive enemy health scaling. Players voluntarily want another run. |
+| M3b combat feel | Closed in the [M3b playtest](../playtests/M3b-2026-11-29.md). |
+| [M4 horde combat](../milestones/M4-horde-slice.md) | Ordinary impact, readable positional choices, approachable pressure, dense destruction and unpressured replay opportunities. Designed encounters use playtest-calibrated populations. The 300/500 engineering characterization uses distinct workloads. |
+| [M5 elemental identities](../milestones/M5-elements-reactions.md) | Distinct ordinary actions and Manipulate uses, readable reproducible interactions with distinct tactical purposes. R5.1 precedes implementation. |
+| [M6.5 core experience](../milestones/M6.5-vertical-slice.md) | Three discovery levels, independent discovery and a mandatory equivalent-capability reward-free study ([R1-A08](../design-decisions.md#r1-a08)). Gate substantial expansion here. R11.1 precedes validation. |
+| [M10 mode engagement](../milestones/M10a-waves-endless.md) | Establish reward-free mode quality and observe voluntary continuation, fresh decisions and fatigue. R8.1 precedes survival design lock. |
 
-**How it's recorded:** each gate playtest gets a short `docs/playtests/<milestone>-<date>.md` with the criteria, pass/concern per item, the device and build, and the tunables changed as a result. The worklog links it like any other work item.
+## Recording and exceptions
 
-**Why:** the design review found the plan judged engineering correctness and performance but never whether combat is fun. "Engine-first must not mean gameplay-feel-last."
+Record the build and device, participant count, protocol, observations, failures, deviations, limitations and follow-up under `docs/playtests/` and link from the worklog. Pilot to calibrate directional criteria and evaluation thresholds before formal evaluation. Report usability barriers individually.
 
-**Not a substitute for:** automated tests, replay determinism, or the horde benchmark (ADR 0003/0005).
+Track these independent outcomes under [DR-D03](../design-decisions.md#dr-d03).
+
+1. **Required experiment** completed, partial or unrun. R1-A08 is mandatory. An exception cannot waive it or convert partial or unrun work into completion.
+2. **Intended experience** supported, inconclusive or missed. Report supporting and contrary observations. A completed experiment leaves this judgment open.
+3. **Owner-approved scope exception** if applicable. Record the original gate result, bounded continuation, risks, follow-up investigation, retest trigger and explicit approval. This authorizes only the named work. Engineering and performance gates still apply.
+
+Complete the M6.5 reward-free experiment before considering an exception that would permit dependent expansion. A missed or inconclusive gate otherwise triggers focused rework and retest before dependent work.

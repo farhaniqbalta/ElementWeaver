@@ -33,6 +33,16 @@ impl Loadout {
         self.elements.get(self.active).copied()
     }
 
+    /// Change the active element. M3b uses it only to test element binding; swap rules,
+    /// timing and the Swap commands arrive in M6.
+    pub fn select(&mut self, index: usize) -> bool {
+        let ok = index < self.elements.len();
+        if ok {
+            self.active = index;
+        }
+        ok
+    }
+
     pub fn active_index(&self) -> usize {
         self.active
     }

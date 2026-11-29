@@ -10,7 +10,7 @@
 | `clock.rs` | 60 Hz fixed step, max 5 catch-up ticks (backlog dropped), `alpha()` for interpolation, pause clears the backlog. |
 | `command.rs` | `CommandQueue`: applies at the target tick in (tick, submit order); late commands apply next tick. |
 | `world.rs` | `World::step`: commands → player accel/decel (momentum) → integrate → bounds (bouncers reflect, player stops) → facing follows velocity → symmetric circle separation via grid → tick++. Also spawn/despawn with events, `query_radius`, `state_hash`. |
-| `snapshot.rs` | Contract v1 buffers; see [contracts/snapshot-v1](../contracts/snapshot-v1.md). |
+| `snapshot.rs` | Contract v1 buffers; see [contracts/snapshot-v1](https://github.com/farhaniqbalta/ElementWeaver/blob/7250298de39867253ade0ad929cce3a7b7ed4202/docs/contracts/snapshot-v1.md). |
 
 - **Bridge** (`crates/godot-bridge`): `Sim` uses the core clock: `advance(delta)`, `submit_move`, `set_paused`, `transform_buffer` (interpolated, persistent PackedFloat32Array), `entity_ints/floats`, `drain_events`, `state_hash`, `CONTRACT_VERSION`.
 - **Godot** `main.gd`:

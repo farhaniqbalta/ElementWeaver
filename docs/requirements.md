@@ -1,45 +1,26 @@
-# Elemental Action Game — Requirements & Architecture Direction
+# Element Weaver — Requirements and architecture
 
 **Status:** Revised requirements / architecture baseline incorporating owner decisions  
 **Audience:** Local implementation agent and project owner  
-**Working title:** Undecided  
+**Project:** Element Weaver
+
 **Primary target:** iPadOS (M1 iPad Pro as reference hardware)
 
 > This document establishes the intended product, technical direction, architecture boundaries, and constraints. It is not a detailed implementation plan or a commitment to a final art style. Use it as the source of direction when proposing development tasks and technical decisions.
 
 ## 1. Product vision
 
-Build a responsive, top-down roguelite action game with fluid, combo-based combat, element stealing, large enemy hordes, and spectacular abilities. The game is an original elemental martial arts concept inspired by the elemental combat philosophy of Avatar. Fire, water, earth, and air form the initial gameplay pack, not the complete element set. Gravity and other elements may be added later.
+Build a responsive single-player, offline, top-down elemental action game for iPadOS. The primary experience is relaxing magical destruction, satisfying ordinary combat and surprising elemental discovery. Free combat sandbox and endless survival are first-class modes with flexible sessions, voluntary replay and no mandatory grinding. See the [game design](game-design.md) for the experience and [decision register](design-decisions.md) for approval status.
 
-The game may grow into a large project in terms of content, systems, levels, enemies, and progression. There is no predetermined small-game scope limit. The codebase must remain modular and purpose-built as content grows; this is not a mandate to build a general-purpose engine.
-
-The game should emphasize the feeling of controlling powerful elements: attacks flow into one another, elemental effects occupy and interact within the world, and successful combinations produce large, satisfying visual and physical feedback.
-
-The elemental roguelite is the adopted gameplay direction, not a commitment to an existing franchise, its characters, or its lore. The engine should not be unnecessarily tied to any particular element set. The final game identity and visual direction remain open.
-
-### Core experience requirements
-
-- Top-down or fixed three-quarter camera, with gameplay primarily taking place on a two-dimensional plane.
-- Fast, responsive, combo-oriented combat designed for touch input.
-- Fluid character movement and martial-arts-inspired attack choreography, including natural transitions between attacks, dodges, and elemental abilities.
-- Massive, satisfying magic effects with readable targeting, strong impacts, and distinctive motion for each element.
-- Dynamic, emergent interactions between elements, rather than only predefined button combinations.
-- Element stealing, pickups, dropping, and runtime loadout swapping, including during combo chains.
-- Large hordes as a core gameplay pillar, with destructible spawners/nests, arena hazards, and environmental element sources.
-- Roguelite-style runs, between-level shop/implant upgrades, and a survival/endless wave mode.
-- Single-player, offline gameplay; no network service or runtime AI dependency required for the initial game.
-- Primary platform is iPadOS; preserve a practical path to other Godot-supported platforms without making all-platform release a first milestone.
+- Support fluid touches for movement, casting, positioning and dodging. Keep ordinary casting free of mana and element depletion.
+- Make dense vulnerable hordes enjoyable to clear while tuning attack pressure and escape space independently. Avoid default elemental resistance requirements.
+- Preserve readable threats and targeting, strong impacts, distinctive elemental motion and reduced-effects accessibility.
+- Support solo combat with no prerequisite progression, companion or environmental source. Optional sources and companions expand combinations.
+- Keep offline gameplay independent of network services. Secondary platform releases remain open.
 
 ## 2. Elemental combat direction
 
-The initial gameplay content pack contains four distinct elements. These are the starting content, not a closed enumeration or engine limit. Additional elements, including force-like elements such as gravity, must be addable through gameplay packs using supported behavior primitives. These descriptions are design directions, not final balance specifications.
-
-| Element | Combat identity | Example behavior |
-| --- | --- | --- |
-| Fire | Aggressive, explosive | Flame projectiles, bursts, persistent burning fields |
-| Water | Flowing, adaptive | Sweeps, waves, displacement, wet or freezing effects |
-| Earth | Heavy, grounded | Pillars, barriers, ground eruptions, powerful impacts |
-| Air | Mobile, circular | Wind blades, cyclones, pulls, pushes, rapid movement |
+The initial gameplay pack develops distinct Fire, Water, Earth and Air identities using the five action slots. Select specific abilities and interaction chains after R5.1. Compare hold-to-repeat with current hold-to-heavy before deciding the final Strike behaviour. The two-element provisional baseline is subject to a comparison against three.
 
 ### Open-ended element model
 
@@ -50,9 +31,9 @@ The initial gameplay content pack contains four distinct elements. These are the
 
 ### Runtime element ownership and swapping
 
-- Players can acquire, pick up, drop, and swap elements at runtime. They carry a limited number at once; exact capacity, slot types, swap costs/cooldowns, and pickup eligibility remain balancing decisions.
+- Support intentional runtime loadout switching. Evaluate occasional acquisition from special enemies and require explicit replacement at capacity. Exact capacity, drop and pickup policy, swap cost and timing remain open.
 - Input commands address equipped slots and actions, not named elements. Combos are element-agnostic: the equipped element supplies the effect of the relevant action. A permitted mid-combo swap can continue the chain with a different element rather than automatically resetting it.
-- The core owns loadout, slot assignments, enemy-carried elements, pickups, drop rules, swap rules, and authoritative command ordering. Enemies drop their carried element when defeated; pickup and replacement decisions are resolved by the core.
+- The core owns loadout, slot assignments, enemy-carried elements, pickups, drop rules, swap rules, and authoritative command ordering. The core resolves eligible drops, pickups and replacement decisions from the selected rules.
 - Effects already active in the world persist after an element is dropped or swapped, subject to their normal lifetime, consumption, or destruction rules. They retain their gameplay identity and ownership attribution; swapping does not retroactively recolor, cancel, or change their damage. Define when an in-progress action binds its element so that swapping cannot ambiguously alter an already committed effect.
 - No visual pack or input adapter may grant elements, bypass capacity limits, or change swap/combination rules.
 
@@ -72,43 +53,16 @@ Keep action definitions configurable and reusable across an open-ended element s
 
 ### Dynamic interactions
 
-An element should be able to interact with another element already present in the game world. For example, a moving air vortex that overlaps a fire field may become a firestorm. The player should be able to discover such interactions through normal combat rather than having to select a separate combined spell.
+Enable players to discover meaningful spatial interactions between existing magical effects through normal play. Use property-driven rules and curated signature interactions. Selected products persist and respond to deliberate manipulation. Advanced chains create a further consequence with a distinct tactical use. Keep recipes hidden and support an optional journal of significant discoveries. Treat derived phenomena primarily as reaction products. Each playable discipline needs independent justification.
 
-Illustrative pair reactions (subject to gameplay testing):
+Use fields, projectiles, statuses, forces and fixed reaction primitives. Resolve participant roles, eligibility, priority and stable ordering. Bound candidate detection, queued work, processing and cascades. Define lifetime, consumption, ownership, team and attribution even when the source changes or despawns. Compatible attacks can be redirected through core-owned trajectory, collision, team and credit rules.
 
-| Pair | Possible result |
-| --- | --- |
-| Fire + Air | Firestorm |
-| Fire + Water | Steam cloud |
-| Fire + Earth | Lava field |
-| Water + Earth | Mud field |
-| Water + Air | Ice storm or freezing mist |
-| Earth + Air | Sandstorm |
+### Modes, environment and progression
 
-These are stylized gameplay rules, not a requirement for physically accurate chemistry or thermodynamics.
-
-**Initial simulation model:** represent gameplay-relevant elements using fields, projectiles, statuses, and other spatial primitives. Detect overlap, apply data-driven reaction rules, and create or transform gameplay objects. Decorative particles do not need to be simulated individually by the gameplay core.
-
-Use a property-driven reaction resolver with signature overrides, rather than a growing exhaustive pair table. Begin validation with bounded pair reactions and prime-and-detonate interactions; support multi-element chains as the system matures. Define reaction priority, consumption, lifetime, and safeguards against repeated or unbounded reaction cascades. Resolve simultaneous overlaps in a stable order and make outcomes testable. Full fluid simulation, material-level physics, and arbitrary terrain destruction are not initial requirements; destructible gameplay objects such as nests and containers are required.
-
-### Roguelite run and encounter direction
-
-The intended loop is to enter arenas or levels, fight hordes, defeat enemies to steal their elements, discover environmental element sources, prime and detonate reactions, and change the equipped loadout to extend combo chains. Between levels, players can acquire shop or implant upgrades before continuing a run. Exact run structure, economy, upgrade persistence, and win/loss conditions remain open.
-
-Required gameplay features:
-
-- **Prime and detonate:** establish an elemental field or status, then trigger a compatible reaction using another action or environmental source. A primed effect remains available according to its lifetime and consumption rules.
-- **Element stealing and chaining:** defeat element-carrying enemies, pick up their drops, and swap mid-combo to continue with another element.
-- **Arena sources and hazards:** puddles, grass, oil drums, water tanks, and similar gameplay objects may expose, store, release, or react with elements. Containers and hazards use authoritative state and supported reaction primitives.
-- **Attack redirection:** compatible elemental effects can redirect enemy attacks, including projectile trajectory changes. Collision, ownership/credit, and damage behavior are core-owned; exact redirection rules are configurable gameplay decisions.
-
-Adopted from Alien Shooter as design inspirations, not a requirement to reproduce its content or assets:
-
-- Large enemy hordes as a defining pillar, not merely a stress-test scenario.
-- Destructible spawners/nests that generate enemies and can be targeted during encounters.
-- Between-level shops and implant/upgrade systems.
-- Dark levels where fire provides light. Visual lighting is rendered by Godot; if illumination changes gameplay visibility, targeting, or AI, the core owns the relevant light/visibility state and rules.
-- Survival/endless wave mode, with scalable encounter intensity and bounded live resources through spawn/despawn policies.
+- Bring a narrow authored source interaction into the prototype before M6.5. Expand source vocabulary and limited destructibles at M9 where play supports them. Mechanical illumination and visibility-dependent targeting or AI require a later decision and ADR.
+- Keep the sandbox accessible without advancement incentives. Investigate survival capability growth and varied pressure through R8.1. Prefer behaviour-changing upgrade candidates. Permanent progression and detailed shop and reward structures remain unresolved.
+- Preserve the optional autonomous companion requirements in [addendum 001](requirements-addendum-001-companion.md), including player agency protection. Obtain an owner decision on recovery and expiry before lifecycle implementation.
+- Complete the [M6.5 vertical slice](milestones/M6.5-vertical-slice.md) three-level discovery and reward-free validation under [ADR 0009](decisions/0009-gameplay-quality-gates.md) before dependent expansion.
 
 ## 3. Visual and animation requirements
 
@@ -136,20 +90,18 @@ Magic effects should combine reusable procedural techniques where appropriate: p
 | Layer | Direction | Status |
 | --- | --- | --- |
 | Game framework | Godot 4, stable compatible release | Selected |
-| Gameplay simulation | Rust, standalone library/crate | Provisional; validate deployment |
-| Godot integration | Godot-Rust (`gdext`) / GDExtension | Provisional; validate on iPad |
+| Gameplay simulation | Rust, standalone library/crate | Selected and validated on reference iPad |
+| Godot integration | Godot-Rust (`gdext`) / GDExtension | Selected and validated on reference iPad |
 | Application orchestration | GDScript | Selected |
 | Gameplay coordinates | Planar two-dimensional world | Selected |
 | Rendering | Godot native 2D or orthographic 3D | Undecided |
 | VFX | Godot GPU particles, shaders, reusable presentation primitives | Selected direction |
-| Gameplay content | Versioned declarative element/property, reaction, loadout, encounter, and upgrade definitions; JSON proposed | Proposed |
+| Gameplay content | Versioned declarative element/property, reaction, loadout, encounter, and upgrade definitions in JSON | Selected |
 | Visual content | Versioned manifests, renderer-compatible assets and effect definitions | Selected direction; format details open |
-| Build and testing | Cargo, Rust tests, Godot tooling, Xcode/iOS export | Proposed |
+| Build and testing | Cargo, Rust tests, Godot tooling, Xcode/iOS export | Selected |
 | Asset authoring | Existing/free assets and optional AI-assisted tools | Undecided |
 
-Rust is preferred for memory safety, native CPU performance potential, standalone testing, and a presentation-independent simulation. It is not expected to automatically improve GPU-bound VFX performance. C++ via official Godot GDExtension bindings is a fallback candidate if Rust's iPad integration is not sufficiently reliable; GDScript is also a viable baseline for comparison.
-
-Do not finalize exact dependency versions until compatibility between Godot, `gdext`, Rust, Xcode, and iPadOS has been validated. Pin the compatible versions after validation. Do not introduce a custom rendering engine, a server, or additional implementation languages without a concrete reason.
+[ADR 0002](decisions/0002-toolchain-versions.md) records the pinned toolchain and completed M1 device check. Rust provides an independent simulation and leaves GPU-bound presentation costs to be measured on device.
 
 ## 5. Architecture direction
 
@@ -277,38 +229,26 @@ Prefer simple modules inside a crate until a separate crate has a clear purpose.
 - Use a fixed gameplay simulation rate (initially 60 Hz) and decouple rendering from simulation timing where practical.
 - Maintain responsive touch input and consistent game behavior during frame-rate variation, interruption, and resume.
 - Measure CPU simulation time, bridge overhead, frame-time distribution, GPU/rendering cost where observable, memory usage, and sustained thermal behavior.
-- Large hordes are a gameplay requirement. **Provisional concrete benchmark target (pending owner confirmation and device validation): 300 concurrently active enemies at sustained 60 FPS on the M1 iPad Pro in a release build.** These are simulated, moving, attack-capable enemies, not only visible sprites or inactive pooled objects. Use a representative arena with shared flow-field navigation, spatial queries, collisions, enemy attacks, element drops, player combat, overlapping fields/reactions, destructible spawners, and representative layered VFX; document the exact workload and visual quality tier. A 500-active-enemy stress scenario should characterize headroom and degradation, not serve as a release promise. Run a sustained test (proposed 30 minutes) and record frame-time distribution, CPU/GPU cost, memory and thermal behavior; do not equate a short peak or average FPS with sustained success.
+- The [M7 sustained gate](milestones/M7-hordes-full.md) uses 300 concurrently active, attack-capable enemies in representative release combat on the physical M1 iPad Pro. Require frame p99 ≤ 16.7 ms, ≤ 1% of frames over the 16.7 ms budget, sim tick p99 ≤ 4 ms and flat memory over 30 minutes. Record screen Hz and thermal state each minute. Characterize 500 separately.
+- Include shared navigation, active melee and ranged attacks, field/projectile/reaction load, spawn churn, drops, combat feedback and representative presentation. Record the exact workload and tier. Label any stand-in team workload, rerun the relevant gate with real companions after M8, and rerun with production presentation once selected.
+- [M4](milestones/M4-horde-slice.md) establishes attack-capable 300-enemy characterization, concentrated-crowd testing and a separate 500-enemy stress run. Rerun the horde benchmark on device at subsequent checkpoints. Tune designed encounters by play evidence.
 - Required horde architecture: shared flow-field navigation, a spatial index for local interactions, and instanced/batched rendering of repeated enemies. Profile field updates, query costs, simulation/bridge overhead, instance updates, and GPU overdraw at the target count. Keep encounter intensity and rendering quality scalable without changing combat rules or silently lowering the benchmark's active enemy count.
 - Test representative simultaneous enemies, projectiles, elemental fields, reactions, and layered large-area VFX, not just isolated microbenchmarks.
 - Keep effect budgets and visual quality adjustable independently of gameplay behavior. Protect targeting indicators and combat readability.
 - Prefer release-build measurements on the physical reference device over desktop-only or editor-only performance claims.
 - Keep automated tests for core mechanics, property-driven reactions and signature override precedence, unmatched/no-reaction behavior, reaction ordering/consumption and cascade limits, runtime loadouts and swap continuity, persistence of pre-existing effects, enemy drops, attack redirection, environmental sources, spawner destruction, flow-field updates, spatial queries, upgrades, repeated spawn/despawn, and content validation. Where practical, use repeatable inputs and seeded randomness for regression testing.
 
-These are acceptance directions, not verified performance results. The enemy-count benchmark and stress duration are proposed engineering targets, not measured capacity or owner-approved final balance. No particle count, native-language performance improvement, or deployment reliability has been measured for this project yet.
+The [M1](bench/m1-poc.md), [M2](bench/m2-core-sim.md) and [M3b](bench/m3b-actions.md) records measure historical mover or bouncer workloads. Sustained representative combat acceptance remains pending.
 
 ## 8. Development boundaries and immediate direction
 
-Engineering and visual research can proceed in parallel. The initial engineering objective is a working gameplay foundation, not finished game art.
+M0–M3b are complete. Follow the [roadmap](roadmap.md). M4 is the next milestone and requires explicit implementation authorization. Use usable placeholder feedback throughout, with each gameplay gate alongside its engineering and device evidence. Select the production renderer and production asset workflow through matched representative samples, measured device cost and authoring practicality.
 
-Before committing to the Rust integration, establish a minimal physical-iPad proof of concept: Godot release export, working Rust calls, touch input, placeholder rendering, basic performance instrumentation, and repeatable build/install behavior. Document results and integration limitations. If this fails, evaluate the alternatives before committing substantial gameplay implementation to a binding-specific architecture.
-
-After feasibility is established, proceed incrementally toward a playable debug combat sandbox covering movement, slot-based combat, runtime element pickups/swaps, elemental fields and reactions, environmental sources, enemies, horde navigation, spawners, and input. Establish the horde benchmark and test the scalability of the architecture early, without waiting for final art. Keep each milestone testable. Early focused animation/VFX experiments are useful to validate contracts; they must not require choosing the final art direction prematurely.
-
-Do not build both production renderers, generate a large animation library, or purchase asset subscriptions before the owner selects the direction and validates the asset pipeline. The required roguelite progression, shop/implant upgrades, and endless mode remain in product scope; their detailed content and balancing can be staged independently of the visual pipeline. Do not interpret the example abilities or reaction table as final content requirements, or initial development milestones as a cap on the eventual game.
+Keep new capabilities tied to concrete gameplay evidence and separate planning. Exclude general-purpose scripting, arbitrary effect graphs, full material or fluid simulation, GPU-authoritative gameplay, per-enemy pathfinding, speculative multithreading, a second production renderer, broad procedural generation, and advanced physical destruction from the initial roadmap.
 
 ## 9. Open decisions
 
-The following require later evaluation or project-owner approval:
-
-- Final game name, identity, original world/lore, and characters.
-- Production rendering style (2D versus 3D) and art direction.
-- Asset creation, animation, rigging, and generation tools and budgets.
-- Exact element additions, property schema, signature overrides, ability list, loadout capacity, swap timing/costs, pickup rules, combo behavior, and reaction balance.
-- Run structure, shop economy, implant/upgrade persistence and effects, encounter progression, spawner variants, darkness/visibility mechanics, survival scaling, and balancing.
-- Owner confirmation and physical-device validation of the proposed 300-active-enemy target, 500-enemy stress scenario, representative workload, and sustained benchmark duration.
-- Exact touch controls and placement for the five selected actions, ultimate charging/resource rules, hold/charge behavior, camera parameters, animation formats, renderer backend, and quality tiers.
-- Rust/Godot version combination, iPad deployment feasibility, and any fallback stack.
-- Secondary platform release scope.
+See the [decision register](design-decisions.md) for content, control, encounter, lifecycle, visibility, mode progression and presentation decisions and their review windows.
 
 ## 10. Non-negotiable architecture rules
 
@@ -322,5 +262,3 @@ The following require later evaluation or project-owner approval:
 8. Elements and their properties are data-defined; general reactions use shared properties and signature overrides, with no reaction as a valid default. Do not hardcode the initial element set into the core.
 9. Slot-based input, loadout, pickups, swaps, combos, enemy drops, and persistent elemental effects are core-owned; a swap must not invalidate effects already committed to the world.
 10. Horde combat is a core pillar. Shared flow-field navigation, spatial indexing, and instanced/batched rendering must be part of the architecture and validated against a concrete physical-device enemy-count target.
-
-**Success direction:** a responsive elemental roguelite action game with scalable hordes, runtime element stealing and swapping, emergent reactions, and fluid combat, whose simulation can be tested headlessly, demonstrated with debug visuals, and later brought to life through a coherent, affordable production art pipeline without rewriting its gameplay foundation.

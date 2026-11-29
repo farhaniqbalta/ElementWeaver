@@ -1,42 +1,17 @@
-# M6 — Loadout, stealing & swapping
-Scope:
-- **Loadout model (extends the M3a stub):**
-  - ordered carried elements, with capacity from pack data, plus an active index;
-  - `SwapTo(i)` and `Cycle` commands;
-  - inputs never name element ids;
-  - any actor can have one.
-- Pickups and drops, each rule a data-configurable default:
-  - auto-pickup on overlap vs a command;
-  - what happens when full (refuse, replace or drop);
-  - a manual drop command;
-  - pickup lifetime and despawn (bounded);
-  - stable order when contention happens in the same tick;
-  - pickup-eligibility rule (which teams or actors may pick up).
-- Enemies carry one element defined in pack data and drop it on death.
-- **Swap timing:**
-  - allowed in recovery and cancel windows (pack data);
-  - channeled and multi-hit effects keep the element bound at start;
-  - swap cooldown and cost come from pack data.
-- Committed effects keep their element and owner (`EntityId` + generation) after their owner swaps, dies or despawns.
-- No grant or equip API in the bridge: commands only (rule 9).
-- Contract v5: loadout, pickups, plus pickup, drop and swap events. A debug view.
+# M6 — Element loadout and acquisition
 
-Exit:
-- Tests:
-  - swap continuity mid-combo;
-  - effect persistence and attribution after owner swap, death or despawn;
-  - same-tick contention;
-  - capacity rules;
-  - drops from a stub enemy;
-  - replay hash.
+Build on the M3b command and action semantics, M4 combat fixtures and M5 elemental identities. Keep **two equipped elements as the provisional baseline** (R2-D06) and compare three with equivalent combat opportunities and pressure. Maintain viable ordinary combat and creative pair opportunities without requiring environmental sources or a companion. Complete the narrow environmental prototype with M5 before the vertical slice. [Approved decisions](../research/00-approved-decisions.md)
 
-iPad check:
-- Swap touch playtest.
-- M4 horde benchmark re-run.
+## Required scope
 
-## Design direction (addendum 002)
-- **[A]** Frictionless stealing and switching **during combat pressure**. No inventory screens mid-encounter.
-- **[P]** Steal on overlap (auto-pickup) by default. Switching via the M3b chip prototype (two elements next to Strike), refined with playtest data. Manual drop is off the primary screen (long-press or a secondary gesture).
-- **[A]** Combo continuity and committed effects are preserved (already tested in M3b).
-- **[T]** Pickup radius, swap cooldown or cost, chip placement.
-- Touch validation is under real horde pressure (M4 encounter), not in an empty sandbox.
+- Extend the per-actor ordered loadout with data-defined capacity and an active index. Make switching intentional and visible, including distinct active and pending element feedback. Keep indexed command input, planned as `SwapTo(i)` and `Cycle`, with no element IDs or direct grant/equip mutation in the bridge.
+- Keep selection usable under horde pressure without intrusive inventory. An unaccepted offer leaves the current loadout intact. At capacity, replacement requires explicit player choice.
+- Bind element at action commitment. Preserve combo continuity and the element, owner (ID and generation), team and attribution of committed or channeled effects across swap, death or despawn. Specify recovery and cancel eligibility and order of buffered presses versus swaps. Exact cooldown, cost and touch placement are tuning questions.
+- Validate acquisition eligibility, capacity, lifetime and bounded despawn of offers, with deterministic ordering of simultaneous claims. Prototype occasional acquisition from special enemies. Compare deliberate offers and other eligible pickup gestures before deciding pickup, drop or replacement UI, frequency or default policy.
+- Extend the current [snapshot/event v4](../contracts/snapshot-v4.md) as required for loadout state, pickups and swap or acquisition events. Select the version after M5 interface changes are known. `SelectElement` is the M3b prototype, not the final acquisition contract.
+
+## Exit evidence
+
+- Test capacity and explicit replacement, pickup contention, bounded expiry, special-enemy offers, swap eligibility and mid-combo continuity, effect ownership and persistence after swap/death/despawn, and deterministic replay.
+- Playtest with physical iPad ergonomics under representative horde pressure. Compare two versus three equipped elements and held-repeat versus the current hold-to-heavy Strike at comparable cadence, preserving manual intention and immediate Strike response (R1-A05). Try typical supported and handheld use. Observe mis-swaps, accidental casts, aiming and dodging, fatigue, and pause/input clearing. Record differences and retain the provisional baseline pending decision. [ADR 0007](../decisions/0007-input-action-semantics.md)
+- Verify the environment-assisted option separately from useful source-free pair play. Rerun the M4 horde benchmark on the reference device.

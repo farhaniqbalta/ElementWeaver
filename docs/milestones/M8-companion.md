@@ -1,34 +1,15 @@
 # M8 — Companion
-Requirements: [addendum 001](../requirements-addendum-001-companion.md). Builds on M3a (actor-agnostic commands, teams, attribution), M4 (nearest-ally flow field and targeting), M5 (team reactions and credit) and M7 (hazard costs).
 
-Scope:
-- **Companion archetype in pack data:**
-  - fixed signature element;
-  - stats through the modifier resolver;
-  - an active cap from data (default 1).
-- **Summon sources:** a pickup/drop and a shop grant, both through core-owned rules. No input or visual bypass.
-- **Scripted, deterministic AI controller** (no runtime AI service):
-  - target choice;
-  - use of its own action slots;
-  - following and leashing to the player;
-  - hazard avoidance;
-  - attempts at team-reaction setups.
-- **Lifecycle:** summoned, then active, then ended. The downed/revive rules are **deferred** (the owner is discussing them separately). M8 implements a generic actor-state hook so whatever rule is chosen plugs in as data and logic, without reworking the contract.
-- Contract update: companion state plus summon and end events.
-- The companion counts in the M7 benchmark workload.
+Implement one optional autonomous ally on the [adopted companion requirements](../requirements-addendum-001-companion.md). Builds on M3a actor commands, teams and attribution, M4 multi-goal navigation, M5 team reactions and M7 hazard costs. Preserve meaningful solo outcomes for encounters and magic.
 
-Exit:
-- Tests:
-  - AI is deterministic under replay;
-  - cap enforced;
-  - summon via drop and via shop grant;
-  - team reaction credited per the M5 rule;
-  - enemies retarget between player and companion deterministically.
+## Scope
 
-iPad check: smoke test plus the horde benchmark with the companion active.
+- Data-defined archetype, fixed signature element, stats through the modifier resolver and data-defined active cap starting at one. Core-owned temporary summon through a pickup/drop, with shop-grant integration at M10b. Preserve the same core eligibility and attribution path for both.
+- Deterministic controller using ordinary actor commands and slots for targeting, following/leashing, hazard avoidance and team-reaction setups. Enemies retarget between player and ally deterministically. Present the companion's effects with cues that distinguish them amid large fights.
+- Protect player-prepared effects. The **provisional Water primer** contributes meaningful setup opportunities without autonomously consuming player preparations. Use the shared M5 ownership, contributor and credit rules. Broader personalities, finishers and grace-window policies, squads, roster and upgrades are deferred until gameplay evidence justifies them.
+- **Owner decision required before lifecycle implementation.** Automatic recovery is the owner preference. Resolve whether expiration continues during recovery or whether remaining active time pauses under a hard elapsed cap. Decide precedence on ties and whether a late defeat may forfeit recovery. Compare both candidates with late defeat, preserve the temporary summon requirement and avoid a mandatory revive chore. Specify actual state and summon/end event needs after the policy is approved.
 
-## Design direction (addendum 002)
-- **[A]** Companions complement player agency and must not disrupt player-prepared elemental setups.
-- **[P]** Data-defined combat personalities (primer, finisher, guardian, aggressor, controller) select AI behaviour weights. **The first companion is a simple primer**: it creates setups and doesn't detonate the player's.
-- **[P]** Rule: a companion only detonates player-primed effects if its personality allows it (finisher), and never within a short grace window after the player primed.
-- **[U]** Downed/revive rules (unchanged, owner discussion).
+## Exit evidence
+
+- Test cap enforcement, pickup summoning, actor-command replay, follow and retarget ties, protected preparations, eligible team reactions and their credit, and approved expiry/recovery cases. Test the shop-grant path with M10b.
+- Playtest useful new opportunities, readable setup and attribution, protection of player agency, understandable recovery and equivalent source-free solo play. Smoke-test on the physical reference iPad. Repeat M4 characterization and the relevant [M7 sustained gate](M7-hordes-full.md) with actual companion behaviour and its effects, recording the revised workload.

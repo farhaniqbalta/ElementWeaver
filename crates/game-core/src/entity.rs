@@ -1,5 +1,6 @@
 //! Generational entity store. Ids stay valid-or-detectably-stale across reuse.
 
+use crate::action::ActionState;
 use crate::loadout::Loadout;
 use crate::pack::{Archetype, ArchetypeId, TeamId};
 use crate::stats::{StatId, Stats};
@@ -49,6 +50,10 @@ pub struct Entity {
     pub health: i32,
     pub stats: Stats,
     pub loadout: Option<Loadout>,
+    /// Present when the archetype has at least one action slot.
+    pub actions: Option<ActionState>,
+    /// Remaining hitstop ticks: no movement and no action progress while > 0.
+    pub hitstop: u32,
 }
 
 impl Entity {
@@ -66,6 +71,12 @@ impl Entity {
             health: stats.get(StatId::MaxHealth).round() as i32,
             stats,
             loadout: (def.loadout_capacity > 0).then(|| Loadout::new(def.loadout_capacity)),
+            actions: def
+                .slots
+                .iter()
+                .any(Option::is_some)
+                .then(ActionState::default),
+            hitstop: 0,
         }
     }
 

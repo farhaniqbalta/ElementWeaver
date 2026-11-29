@@ -1,0 +1,84 @@
+# Game design decision register
+
+This register records current decision authority. The [game design](game-design.md) describes the experience, the [requirements](requirements.md) and adopted ADRs define constraints, and the [roadmap](roadmap.md) sets dependencies. The [research register](research/synthesis/decision-register.md) preserves alternatives, evidence, and approval status at the reviewed revision. Final external designer review is complete for the overall direction, revised M4 scope, and strengthened M6.5 requirements. M4 implementation requires separate explicit authorization.
+
+Apply authority in this order: owner approvals, established architectural invariants, designer-approved direction, provisional recommendations, historical proposals. If a design conflicts with an invariant, record both and seek an approved ADR for any architectural change. An uncertain approval remains unresolved.
+
+**Owner-approved** records a decision from the owner, including requirements to run certain comparisons. **Designer-approved** records an agreed direction or checkpoint. **Provisional** identifies a candidate baseline. **Experimental** identifies a comparison whose results inform selection. **Deferred** identifies future work. **Unresolved** identifies a decision to make after the relevant evidence. **Rejected** identifies an alternative excluded from the current design.
+
+## Owner-approved R1 and R2
+
+The [approved research baseline](research/00-approved-decisions.md) is the source of these decisions.
+
+| ID | Approved direction |
+| --- | --- |
+| <a id="r1-a01"></a>R1-A01 | Maintain continuous combat flow with emergent magical payoffs. |
+| <a id="r1-a02"></a>R1-A02 | Start capable and become extraordinary. |
+| <a id="r1-a03"></a>R1-A03 | Positioning, dodging and magical creativity express skill. |
+| <a id="r1-a04"></a>R1-A04 | Ordinary casting has no mana or element depletion. Apply selective action restrictions. |
+| <a id="r1-a05"></a>R1-A05 | Prototype hold-to-repeat while preserving manual intention. The default Strike behaviour remains open. |
+| <a id="r1-a06"></a>R1-A06 | Make ordinary casts satisfying and peaks extraordinary. |
+| <a id="r1-a07"></a>R1-A07 | Distinguish elemental behaviour with consistent controls. |
+| <a id="r1-a08"></a>R1-A08 | Complete reward-free replayability testing at M6.5. |
+| <a id="r2-d01"></a>R2-D01 | Combine systemic rules and curated signature interactions. The designer has discretion over content, with emphasis on surprise that players can understand and reproduce. |
+| <a id="r2-d02"></a>R2-D02 | Combine magic through spatial interaction between existing effects. |
+| <a id="r2-d03"></a>R2-D03 | Keep selected reaction products persistent and interactive. |
+| <a id="r2-d04"></a>R2-D04 | Use systemic chains and deliberate manipulation for advanced combinations. |
+| <a id="r2-d05"></a>R2-D05 | Treat derived phenomena primarily as reaction products. Require independent justification for playable disciplines. |
+| <a id="r2-d06"></a>R2-D06 | Use two equipped elements as the provisional standard. Compare expanded capacity. |
+| <a id="r2-d07"></a>R2-D07 | Hide rules and recipes. |
+| <a id="r2-d08"></a>R2-D08 | Provide an optional journal for significant discoveries. |
+| <a id="r2-d09"></a>R2-D09 | Give Manipulate fundamentally different behaviour for each element. |
+| <a id="r2-d10"></a>R2-D10 | Prototype a narrow environmental interaction subset before M6.5. |
+
+## Later approvals and design checkpoints
+
+| ID | Status and limit of approval |
+| --- | --- |
+| <a id="r03-d01"></a>R03-D01 · <a id="r03-d03"></a>R03-D03 | **Owner-approved (M4).** One forgiving baseline and one optional harder comparison. Warning, overlap, approach timing, escape and recovery are tuning variables. Broader assist design stays open. |
+| <a id="r04-d01"></a>R04-D01 · <a id="r04-d02"></a>R04-D02 | **Owner-approved (M4).** One open graybox, fragile swarm, scarce telegraphed rusher and two reusable approaches. Review a third role only if evidence shows a gap. Separate designed encounters from 300/500 engineering workloads. |
+| <a id="r04-d04"></a>R04-D04 | **Approved M4 scope.** Shared multi-goal navigation, deterministic targeting, bounded spawns and attack admission. Broader pacing and later navigation work depend on evidence. |
+| <a id="r041-d01"></a><a id="r04.1-d01"></a>R04.1-D01 | **Owner-approved.** Include the dense vulnerable horde and M4 gameplay acceptance criteria. Determine crowd size, aggression and tuning on the reference device. |
+| <a id="r041-d02"></a><a id="r04.1-d02"></a>R04.1-D02 | **Experimental.** Prioritize density and vulnerability, ordinary impact and perceived force, concurrency and pressure, readability and voluntary replay. Test other comparisons when material. Record deferred or skipped comparisons. See the [M4 handoff](milestones/M4-horde-slice.md) and [R4.1 protocols](research/R04.1-mass-destruction.md#formative-experiments). |
+| <a id="r041-d03"></a><a id="r04.1-d03"></a>R04.1-D03 | **Deferred.** M4 may stage decorative defeat after immediate authoritative death. Genuine cascades, new crowd forces and advanced body physics need later gameplay justification. |
+| <a id="dr-d01"></a>DR-D01 | **Owner-approved.** M6.5 requires spatial discovery, deliberate reuse, and a further transformation with a distinct tactical consequence, plus two-element solo viability and environmental proof. R5.1 supplies candidate content. |
+| <a id="dr-d02"></a>DR-D02 | **Designer-approved direction.** Use scale, force, propagation, contrast, transformation and aftermath as creative principles. Which dimensions serve each effect and how to present them are experimental. |
+| <a id="dr-d03"></a>DR-D03 | **Owner-approved.** Track experiment completion, experience evidence and explicit owner exceptions independently. An exception cannot waive R1-A08 or mark an incomplete test complete. See [ADR 0009](decisions/0009-gameplay-quality-gates.md). |
+| <a id="dr-d04"></a>DR-D04 | **Approved checkpoints, execution deferred.** [R5.1](research/followups/R05.1-creative-magic-workshop.md) follows M4 validation and precedes M5 implementation. [R11.1](research/followups/R11.1-magical-spectacle.md) runs alongside M5 design before M6.5 validation. [R8.1](research/followups/R08.1-survival-power-escalation.md) follows M6.5 and precedes final survival design. |
+
+The adopted [companion addendum](requirements-addendum-001-companion.md) governs temporary autonomous companions, data-defined signature elements and the default cap of one. The owner prefers automatic recovery. Expiration during recovery remains unresolved.
+
+## Working decisions and open design
+
+Status applies to the proposal described in each row. Approved requirements and existing contracts still apply during comparisons.
+
+| ID | Current status and next decision |
+| --- | --- |
+| <a id="r03-d02"></a>R03-D02 | **Provisional.** Use geometry, ordering and reuse to create stronger outcomes. Review with M5/M6.5 evidence. |
+| <a id="r03-d04"></a>R03-D04 | **Rejected as default.** Hidden performance-triggered difficulty changes. |
+| <a id="r03-d05"></a>R03-D05 · <a id="r08-d03"></a>R08-D03 | **Approved obligation, experimental protocol details.** Complete the R1-A08 study with equal combat capability and voluntary stop, repeat and variation. Agree the protocol and local criteria before formal evaluation. |
+| <a id="r04-d03"></a>R04-D03 | **Experimental if needed.** Compare narrow windup interruption or existing displacement when hit response misses a demonstrated need. General poise and universal stagger are outside mandatory M4 scope. |
+| <a id="r04-d05"></a>R04-D05 | **Deferred.** Production ranged and priority roles, nests and boss phases beyond the M4 roster. |
+| <a id="r05-d01"></a>R05-D01 · <a id="r05-d02"></a>R05-D02 | **Provisional content.** R5.1 selects distinct Fire, Water, Earth and Air actions, products and transformations. The five slots, distinct Manipulate and viable solo combinations remain constraints. Fire/Water first is a candidate sequence. Illustrative recipes are research examples. |
+| <a id="r05-d03"></a>R05-D03 · <a id="r06-d02"></a>R06-D02 | **Experimental.** Compare two versus three equipped elements and investigate occasional offers from special enemies. Preserve intentional switching, active/pending feedback, effect continuity and explicit replacement at capacity. Final acquisition cadence and method remain open. |
+| <a id="r05-d04"></a>R05-D04 | **Experimental.** Compare Ultimate charge policies, including credited damage and capped meaningful contribution. Final policy awaits gameplay evidence. |
+| <a id="r05-d05"></a>R05-D05 | **Deferred.** Additional disciplines and dynamic geometry require independent gameplay justification. |
+| <a id="r06-d01"></a>R06-D01 · <a id="r06-d03"></a>R06-D03 | **Provisional.** Prefer behaviour-changing run-only growth, compare direct offers and a compact shop. Permanent statistics, lateral unlocks, economy and reward structure require future decisions. Mandatory grinding is excluded. |
+| <a id="r07-d01"></a>R07-D01 · <a id="r07-d03"></a>R07-D03 | **Established control baseline, provisional extensions.** Preserve M3b press/release semantics and manual intent. Review spatial targeting previews and failure cues when fields and projectiles exist. |
+| <a id="r07-d02"></a>R07-D02 · <a id="r07-d04"></a>R07-D04 | **Required comparisons.** Assess hold-to-repeat against hold-to-heavy and two versus three equipped elements on the physical device. Defaults await results. |
+| <a id="r07-d05"></a>R07-D05 | **Provisional scope.** Measure visible response and sustained touch ergonomics. Resolve controller parity and final accessible mappings before release. |
+| <a id="r08-d01"></a>R08-D01 | **Approved mode priority, provisional features.** Free combat sandbox is first-class. Presets, supported element selection, setup, pressure, clear and quick reset are candidates. |
+| <a id="r08-d02"></a>R08-D02 | **Deferred design.** Use R8.1 to compare survival session structure, progression, bounded pressure, recovery and stopping. Numerical curves remain open. |
+| <a id="r09-d01"></a>R09-D01 · <a id="r09-d02"></a>R09-D02 | **Approved early prototype, provisional content.** Use open authored space and test one source before M6.5. Ambient Water is a candidate. Add a distinct second interaction only if it answers a material question. |
+| <a id="r09-d03"></a>R09-D03 | **Unresolved.** Require gameplay evidence and a decision before light affects authoritative targeting or AI. Atmospheric lighting remains available. |
+| <a id="r09-d04"></a>R09-D04 · <a id="r09-d05"></a>R09-D05 | **Provisional atmosphere, deferred breadth.** Explore dark post-collapse regions and contrast. Full terrain destruction and broad procedural generation are outside initial scope. |
+| <a id="r10-d01"></a>R10-D01 · <a id="r10-d02"></a>R10-D02 · <a id="r10-d04"></a>R10-D04 | **Provisional initial role, approved agency boundary.** One optional Water primer is a candidate. Keep solo play viable, cues distinct and player setups protected. Grace/reservation and a finisher are later candidates. |
+| <a id="r10-d03"></a>R10-D03 | **Owner decision before M8 lifecycle implementation.** Preserve automatic recovery preference. Compare running expiry with a bounded pause during downed recovery, including near-expiry and same-tick cases. Resolve ties and whether expiration can preempt recovery explicitly. |
+| <a id="r10-d05"></a>R10-D05 | **Deferred.** Additional roles, squads and upgrade systems need evidence. |
+| <a id="r11-d01"></a>R11-D01 · <a id="r11-d02"></a>R11-D02 | **Approved readability and bounded work, experimental treatments.** Protect threat and targeting cues. Measure grouping, budgets, comfort and time on the reference device. |
+| <a id="r11-d03"></a>R11-D03 | **Provisional implementation.** Provide accessibility and presentation preferences. Confirm exact motion, flash, audio, and supported haptics choices before release. |
+| <a id="r11-d04"></a>R11-D04 | **Owner decision before production art investment.** Choose production rendering and asset workflows from matched samples, measured iPad performance, readiness and authoring practicality. |
+
+## Alternatives excluded from the current baseline
+
+Reject compulsory grind, default elemental resistance tables, hidden difficulty rubber-banding, automatic disclosure of undiscovered recipes, unconditional autonomous detonation of player-prepared effects, duplicate production renderers and gameplay dependent on presentation quality. General-purpose scripting, arbitrary effect graphs and GPU-authoritative gameplay fall outside the established architecture. Refer to the [reconciliation report](reviews/game-design-reconciliation.md) for the disposition of PR #6 proposals.

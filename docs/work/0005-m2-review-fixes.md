@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | 1 | Godot MultiMesh formatting in game-core | Moved to bridge `multimesh.rs` (with a unit test). The core keeps renderer-independent `Entity::render_pos(alpha)`. |
 | 2 | Stable identities, lifecycle | Already in M2: generational `EntityId`, stale ids rejected. |
-| 3 | Versioned, renderer-independent commands/snapshots/events | Contract v1 no longer contains any renderer layout. The Godot adapter is documented separately in [contracts/snapshot-v1](../contracts/snapshot-v1.md). |
+| 3 | Versioned, renderer-independent commands/snapshots/events | Contract v1 no longer contains any renderer layout. The Godot adapter is documented separately in [contracts/snapshot-v1](https://github.com/farhaniqbalta/ElementWeaver/blob/7250298de39867253ade0ad929cce3a7b7ed4202/docs/contracts/snapshot-v1.md). |
 | 4 | Replay + hashing | `state_hash` now covers tick, RNG state, player id, pending commands and every entity field (kind, pos, prev_pos, vel, facing, radius, max_speed, accel, intent). New tests: record-then-replay of 900 ticks with random, late and multi-per-tick commands, compared tick by tick; and the hash detects RNG-only divergence. |
 | 5 | Reusable buffers, measured | A/B measured: reuse saves ~7–20%; the cost is dominated by transform math and Godot's upload. See [bench/m2-core-sim](../bench/m2-core-sim.md#buffer-reuse-ab-measurement-mac-headless-500-calls-best-of-5). |
 | 6 | Opt-in bench, methodology | Was already opt-in. Now reports per-tick sim cost, p99/max, and a self-describing header line. |

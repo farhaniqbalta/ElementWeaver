@@ -1,54 +1,24 @@
-# M5 — Elements, fields & reactions
-Scope:
-- Element and reaction schemas on the M3a pack loader. Elements are data only (properties and tags), with no enum.
-- Fields, projectiles and statuses, each carrying `owner`, `team` and lineage.
-- **Resolver model:**
-  - rules match on the *combined properties* of overlapping participants (e.g. heat ≥ x, moisture ≥ y);
-  - outputs come only from a fixed primitive set: spawn field, transform, apply status, damage, impulse/force;
-  - signature overrides are higher-priority rules;
-  - no match means no reaction.
-  - The initial pack's sample reactions mostly come from general rules, with at most 2 overrides.
-- **Determinism:**
-  - candidates are gathered from start-of-tick state;
-  - applied in order of priority, then rule id, then the participants' spawn serials;
-  - lineage plus a per-participant cooldown blocks re-trigger loops;
-  - work over budget is deferred to a FIFO queue;
-  - validation rejects equal-priority rules that can match the same participants.
-- **Force primitive:**
-  - radial attract/repel acting on fields and projectiles (gravity-ready);
-  - **projectile redirection** (moved from arena), with a rule for transferring team and owner.
-- Prime and detonate. Reactions trigger across teams-of-allies (player × companion team reactions).
-- **Credit rule:** the product is owned by its detonator and keeps a contributor list. Charges the Ultimate meter (M3b hook).
-- Contract v4: fields, projectiles, statuses, and semantic `reaction.<id>` events (participants, owner, position). Debug views for fields.
-- Stub map from semantic ids to debug visuals.
+# M5 — Elemental combat foundation
 
-Exit:
-- Tests:
-  - a general property rule fires;
-  - override precedence;
-  - no match means no reaction;
-  - same outcome under shuffled spawn order;
-  - consumption;
-  - cascade and lineage limits;
-  - budget deferral;
-  - primed effects expire;
-  - validation rejects bad refs, unknown primitives and priority ties;
-  - redirection plus credit;
-  - replay hash.
-- **A force-like test element added through data only**, which reacts with existing elements with no new rules.
-- A Mac-relative perf check with many overlapping fields.
+## Design dependency
 
-iPad check: smoke test plus a re-run of the M4 horde benchmark.
+Complete M4 gameplay validation, then run [R5.1 Creative Magic Design](../research/followups/R05.1-creative-magic-workshop.md) and review its shortlist with the owner and designer before M5 implementation. Explore ambitious effects and chains first. Select a bounded prototype, including candidate actions, representative interactions through all three [M6.5 discovery levels](M6.5-vertical-slice.md), the early environmental subset and the primitives they actually require. Run [R11.1 Magical Spectacle](../research/followups/R11.1-magical-spectacle.md) alongside M5 design, delivering candidate spell and reaction presentation concepts and a validation plan before M6.5 validation.
 
-## Design direction (addendum 002)
-- **[A]** Each element has a **mechanical identity**, not a recolour. **[P]** Starting identities:
-  - **fire**: aggressive area damage and burning fields;
-  - **water**: displacement, slowing and freezing;
-  - **earth**: barriers, terrain and heavy impact;
-  - **air**: mobility, push/pull, crowd shaping.
-- **[A]** Reactions serve **different tactical purposes** beyond damage: control, area denial, displacement, mobility, vision. They come from the existing fixed output primitives (spawn field, transform, status, damage, impulse). The property-driven resolver and signature overrides are unchanged.
-- **[A]** Readable: every reaction has a semantic `reaction.<id>` event, a debug visual, and a short telegraph before outcomes that hurt the player.
-- **[A]** No universally superior reaction: per-reaction costs, cooldowns or lifetimes in data. **[P]** A headless "reaction efficiency" report from the replay harness (damage, control time, area per input) as a balancing aid. It's optional, flagged as cost-sensitive, and should stay a test-time tool.
-- **[T]** All reaction thresholds, magnitudes and lifetimes.
+## Scope
 
-**Gameplay gate: elemental identity** (ADR 0009).
+- **Required.** Fire, Water, Earth and Air have distinct mechanical identities on the same five-slot action vocabulary. Manipulate behaves fundamentally differently for each element. Ordinary casting remains useful and movement-friendly without mana or element depletion. Resolve selection and target previews against the same rules as execution and handle invalidated targets predictably. Keep M3b manual intent and element binding at action commitment. [ADR 0007](../decisions/0007-input-action-semantics.md)
+- **Required.** Build spatial fields, projectiles, statuses, bounded attraction and repulsion, projectile redirection and deliberate manipulation using validated pack data and fixed primitives. Selected reaction products persist, remain interactive and can undergo further tactical transformation. Reaction consequences can change routes, space control or motion as well as damage.
+- **Required.** Extend opaque data-defined element IDs with properties and tags. Check participant roles and eligibility before matching combined properties. Curated higher-priority signature rules complement general property rules. No match is valid. Use a closed output set such as spawn field, transform, apply status, damage and impulse or force. Propose new primitives separately against demonstrated gameplay needs.
+- **Required.** Gather candidates from start-of-tick state, deduplicate contacts and order application by priority, rule ID and stable participant spawn serials. Bound search, generated candidates, admitted executions and pending work separately. Use a bounded deterministic FIFO for deferred work and revalidate eligibility, generation and lifetime before applying it. Use lineage, per-participant cooldown and cascade limits to contain re-triggering. Reject ambiguous equal-priority rules during validation.
+- **Required.** Preserve captured team, generation-safe effect ownership, trigger, contributor lineage and damage, kill or meter credit where their roles differ. Committed effects survive swaps and owner despawn. Specify owner and team transfer under redirection and credit for actorless environmental contact. An eligible detonator owns a detonated product and contributors remain traceable. Team reactions use the same rules as solo reactions. Preserve the current credited-damage meter baseline pending comparison. [ADR 0006](../decisions/0006-actors-teams-attribution.md)
+- **Required before M6.5.** Select and prototype a narrow environmental opportunity using these primitives, and validate it during M5–M6 integration. A repeatable fixed elemental source is the first candidate. A destructible source is conditional on a distinct gameplay question. Prove useful source-free pair play separately.
+- **Provisional.** Implementing Fire and Water first is an incremental option after R5.1. Illustrative spells, Steam and other products are workshop inputs. Exact abilities, recipes, tunings, means of accessing peak effects and any derived playable discipline remain open. Keep discovery rules hidden and cues legible. [Approved decisions](../research/00-approved-decisions.md)
+
+## Interfaces and exit evidence
+
+M3b already ships [gameplay pack schema v2](../contracts/gameplay-pack-v2.md) and [snapshot/event v4](../contracts/snapshot-v4.md). Select version increments when an approved interface change is implemented. Plan renderer-independent semantic reaction events carrying the context needed to identify participants, attribution and location, plus placeholder views of fields and products. Keep gameplay timing and geometry core-owned. Telegraph damaging threats with enough time to act and preserve cues when decoration is reduced.
+
+- Test property matching, participant role eligibility, signature precedence, no match, consumption, expiry, lineage and cascade limits, bounded discovery and deferral, stale participant revalidation and rejection of bad references, unknown primitives and ambiguous priorities. Verify order invariance for independent reactions and exact replay for the same authoritative history.
+- Test redirection, owner/team transfer and correct attribution, including environmental and allied triggers without double-counting credit. Add a force-like fixture element through data alone that interacts with existing elements without new rules.
+- Demonstrate distinct elemental tactics under consistent controls, legibility and deliberate reproduction of a spatial reaction using placeholders. Capture remaining readability or balance issues before expanding content. [Gameplay gate policy](../decisions/0009-gameplay-quality-gates.md)
+- Measure overlapping fields and reactions separately from dispersed workloads. On the physical reference iPad, smoke-test the slice, rerun the M4 horde workload and repeat the concentrated-crowd case with the selected real force primitive. Record budgets, event volume, frame tails and any regressions.

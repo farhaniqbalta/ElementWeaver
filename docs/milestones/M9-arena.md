@@ -1,21 +1,13 @@
-# M9 — Arena systems
-Scope:
-- Environmental sources, hazards and containers (puddles, grass, oil drums, tanks) as data on existing primitives.
-- Enemy-ranged-attack redirection integration. The redirection primitive itself is in M5.
-- **Visibility ADR first.** Minimum: light sources are entities with a radius, and `is_lit(pos)` gates auto-targeting and AI detection. Settle whether the companion's light reveals enemies. Visibility state is included in the hash and snapshot.
+# M9 — Arena and environmental systems
 
-Exit tests:
-- a container releases its element once when destroyed;
-- grass ignites and spreads, capped by the cascade budget;
-- a puddle primes a reaction;
-- a redirected projectile switches team and damages its original side, with credit going to the redirector;
-- a destroyed obstacle invalidates the flow field;
-- an unlit target can't be auto-targeted, and lighting it fixes that;
-- a new source type added through data only;
-- replay hash.
+Expand the narrow environmental interaction already proven in M5–M6.5. Use authored open arenas, readable escape lanes and tactical positioning with varied source placement and clear affordances. Select new sources, hazards, limited destructibles and regional variation from observed gameplay value. Environments should invite discovery without becoming compulsory for ordinary combat. Dark, mysterious post-collapse atmosphere and specific region treatments are candidates.
 
-iPad check: smoke test plus the horde benchmark re-run.
+Reuse the validated gameplay pack, shared spatial interaction rules, existing field/force/reaction primitives and bounded emit-on-destroy rules where appropriate. Integrate enemy-projectile redirection using M5's primitive. Full terrain destruction and procedural arena generation are deferred.
 
-## Design direction (addendum 002)
-- **[A]** Environmental sources are combat opportunities that invite creative manipulation (e.g. kick an oil drum into a fire field).
-- **[A]** Hazards, containers and sources stay readable in large encounters: distinct silhouettes and telegraphs in the debug presentation, with readability checked at 300 enemies.
+**Unresolved.** Mechanical darkness and illumination-dependent targeting or AI require a dedicated owner decision, evidence of a useful tactical choice and an ADR before implementation. If selected, specify deterministic targeting, detection, state, replay and readable essential cues. Atmospheric lighting may be evaluated through presentation independently.
+
+## Exit evidence
+
+- Verify validated data and source addition through data alone, deterministic source and hazard behaviour, bounded propagation and replay.
+- Test selected container emission once per destruction, source interaction, redirection credit and team, and flow invalidation for any selected topology changes. Add visibility tests only if an approved gameplay visibility policy enters scope.
+- Assess source affordances, threat and escape-route clarity with overlapping effects, including readability in the 300-enemy device workload. Smoke-test and rerun the horde benchmark on the reference iPad.

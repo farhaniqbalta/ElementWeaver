@@ -1,23 +1,13 @@
-# M11 — App shell
-Scope:
-- Menus and app flow.
-- Settings and quality tiers (expanding the M7 stub).
-- Audio bus and haptics hooks driven by semantic events.
-- **Accessibility:**
-  - left-handed and resizable touch controls;
-  - element readability that doesn't rely on colour alone;
-  - reduced screen shake;
-  - haptics toggle.
-- Crash and log capture.
-- Prepares the production-renderer handoff: semantic event coverage audit, plus contract docs that are complete.
+# M11 — App shell and production presentation
 
-Exit:
-- Every semantic event in the contract is mapped to a debug visual or sound.
-- The settings persist.
+## Scope
 
-iPad check: full playthrough on device.
+- Menus, mode selection, settings and quality tiers, accessible onboarding through play, and save/resume integration. Explain controls and affordances while preserving hidden interaction rules. Bring forward usability fixes needed for valid earlier playtests.
+- Input configuration including left-handed and resizable controls and gesture/layout settings. Use non-colour cues, reduced-motion and reduced-shake controls, audio and visual intensity preferences, and haptics toggle where supported. Provide equivalent visual or audio cues on hardware without native haptics. Drive presentation audio and haptics from semantic events.
+- Crash and log capture. Audit semantic event coverage and document the renderer-independent contract. Keep gameplay unchanged across presentation tiers and preserve aim, escape and threat cues.
+- **Unresolved.** Choose production art and renderer with matched representative samples of horde combat and magic on the reference device. Compare readability, comfort, animation and asset iteration costs, memory, frame tails, batching and overdraw. Select one production path and keep audio and visual packs independently replaceable. Use earlier placeholder presentation and [R11.1](../research/followups/R11.1-magical-spectacle.md) findings as inputs.
 
-## Design direction (addendum 002)
-- **[A]** Onboarding and gradual mechanic discovery (introduce reactions and stealing in play, not in text walls).
-- **[A]** Keep the accessibility requirements. Revisit touch customisation (layout and gesture settings from ADR 0007), feedback settings (`shake_scale` and others from ADR 0008) and combat readability.
-- **[A]** Prepare the production-presentation handoff. **Combat-feel validation is not postponed to M11**: it happens at M3b, M5 and M6.5.
+## Exit evidence
+
+- Verify persistent settings, usable settings and input configurations, mode entry and save/resume. Map every semantic event to an appropriate presentation cue and preserve meaningful cues with decoration reduced. Complete a full physical iPad playthrough.
+- Re-run M4 characterization and repeat the [M7 sustained reference-device gate](M7-hordes-full.md) with selected production presentation, representative combat and the companion effects appropriate to the workload. Record what was measured before claiming production performance.

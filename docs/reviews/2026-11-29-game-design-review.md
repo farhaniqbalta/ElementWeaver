@@ -1,5 +1,7 @@
 # Game-design review — gaps, implications, risks (2026-11-29)
 
+**Historical PR #6 proposal.** See the [reconciliation report](game-design-reconciliation.md) for its disposition and the [roadmap](../roadmap.md) for the current plan.
+
 **Inputs:** the game-design review of M3a–M11. **Outputs:**
 - [addendum 002](../requirements-addendum-002-game-design.md): direction, tagged [A]/[P]/[T]/[U];
 - [ADR 0009](../decisions/0009-gameplay-quality-gates.md): gameplay gates;

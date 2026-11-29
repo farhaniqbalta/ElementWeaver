@@ -1,9 +1,9 @@
 # Worklog
 
 Index only. One line per work item; details live in the linked doc.
-Format: `- YYYY-MM-DD · M<n> · <title> — <status> → [work/NNNN](work/NNNN-slug.md)`
+Format: `- YYYY-MM-DD · M<n> · <title> — <status> → work/NNNN-slug.md`
 
-Milestones: [M0](milestones/M0-repo-foundation.md) · [M1](milestones/M1-ipad-poc.md) · [M2](milestones/M2-core-sim.md) · [M3a](milestones/M3a-actors-data.md) · [M3b](milestones/M3b-actions-touch.md) · [M4](milestones/M4-horde-slice.md) · [M5](milestones/M5-elements-reactions.md) · [M6](milestones/M6-loadout.md) · [M6.5](milestones/M6.5-vertical-slice.md) · [M7](milestones/M7-hordes-full.md) · [M8](milestones/M8-companion.md) · [M9](milestones/M9-arena.md) · [M10a](milestones/M10a-waves-endless.md) · [M10b](milestones/M10b-economy-run-save.md) · [M11](milestones/M11-app-shell.md) — plan: [ADR 0005](decisions/0005-replan-after-review.md) · design: [addendum 002](requirements-addendum-002-game-design.md) · gates: [ADR 0009](decisions/0009-gameplay-quality-gates.md)
+Milestones: [M0](milestones/M0-repo-foundation.md) · [M1](milestones/M1-ipad-poc.md) · [M2](milestones/M2-core-sim.md) · [M3a](milestones/M3a-actors-data.md) · [M3b](milestones/M3b-actions-touch.md) · [M4](milestones/M4-horde-slice.md) · [M5](milestones/M5-elements-reactions.md) · [M6](milestones/M6-loadout.md) · [M6.5](milestones/M6.5-vertical-slice.md) · [M7](milestones/M7-hordes-full.md) · [M8](milestones/M8-companion.md) · [M9](milestones/M9-arena.md) · [M10a](milestones/M10a-waves-endless.md) · [M10b](milestones/M10b-economy-run-save.md) · [M11](milestones/M11-app-shell.md) — plan: [roadmap](roadmap.md) · design: [game design](game-design.md) · gates: [ADR 0009](decisions/0009-gameplay-quality-gates.md)
 
 - 2026-11-29 · M0 · Repo scaffold, docs/worklog convention — done → [work/0001](work/0001-repo-scaffold.md)
 - 2026-11-29 · M0 · Published public repo github.com/farhaniqbalta/ElementWeaver — done → [work/0001](work/0001-repo-scaffold.md)
@@ -16,4 +16,8 @@ Milestones: [M0](milestones/M0-repo-foundation.md) · [M1](milestones/M1-ipad-po
 - 2026-11-29 · plan · Milestone review (6 reviewers) + re-plan M3a–M11 + companion requirement — done → [reviews/2026-11-29](reviews/2026-11-29-milestone-review.md) · [ADR 0005](decisions/0005-replan-after-review.md) · [addendum 001](requirements-addendum-001-companion.md)
 - 2026-11-29 · M3a · Actor-agnostic commands, teams + attribution, health/death, pack loader, stat modifiers, stub loadout, contract v2, debug commands — done → [work/0007](work/0007-m3a-actors-data.md)
 - 2026-11-29 · M3a · PR #4 review fixes: dead-actor damage, bounded stats, broad-phase radius, compile-time debug feature, damage semantics — done → [work/0008](work/0008-pr4-review-fixes.md)
-- 2026-11-29 · plan · Game-design direction: combat-first identity, pillars, M4–M11 design directions, new M6.5 vertical slice, gameplay quality gates — proposed, awaiting owner/designer approval → [reviews/2026-11-29-game-design](reviews/2026-11-29-game-design-review.md) · [addendum 002](requirements-addendum-002-game-design.md) · [ADR 0009](decisions/0009-gameplay-quality-gates.md)
+- 2026-11-29 · M3b · Data-defined actions/slots, buffer, cancels, combos, hold, dodge i-frames, meter, hybrid aim, contract v3, touch pad — implemented, iPad playtest pending → [work/0009](work/0009-m3b-actions-touch.md)
+- 2026-11-29 · M3b · Game-design review: hybrid aim modes, continuity, gesture rules, core hitstop/knockback, presentation feedback, touch layout + switch prototype, contract v4, gameplay gate — done (iPad pending) → [work/0010](work/0010-m3b-design-review.md)
+- 2026-11-29 · M3b · Closure review: manual aim overrides by default, intent-bounded tap assist, fast-strike limitation + research questions documented — done; iPad session pending → [work/0011](work/0011-m3b-closure.md)
+- 2026-11-29 · M3b · iPad closure: production bench, latency p50 56.9 ms, touches, owner combat-feel gate pass — **M3b done** → [work/0011](work/0011-m3b-closure.md) · [playtest](playtests/M3b-2026-11-29.md)
+- 2026-11-29 · plan · Game-design and roadmap reconciliation — ready for design review → [work/0012](work/0012-game-design-reconciliation.md)

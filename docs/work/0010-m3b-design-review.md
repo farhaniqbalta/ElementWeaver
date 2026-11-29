@@ -32,4 +32,4 @@
 - Hit-reaction animations and stagger: deferred to M4. They need enemy behaviour.
 - Targeting fields and projectiles: deferred to M5/M9, when those entities exist. The resolver is one function.
 
-## iPad check: PENDING (device locked)
+## iPad check: DONE (see work/0011)

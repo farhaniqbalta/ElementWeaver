@@ -10,3 +10,17 @@
 | 6 Research questions | Recorded in ADR 0007 "Unresolved design questions" | — |
 
 **Verified:** `scripts/check.sh` passes: 54 core unit, 27 action, 4 replay and 2 bridge tests, under both feature sets; production and dev smoke tests.
+
+## iPad session (2026-11-29)
+- **Production benchmark:** 120 Hz held; 300 entities at 80 µs/tick. A one-off 138 ms first-launch hitch didn't recur. See [bench/m3b](../bench/m3b-actions.md).
+- **Latency:** n=196, p50 56.9 ms, roughly equal to Strike's 4-tick windup. The ADR 0004 trigger isn't hit.
+- **Touches:** owner reported no issues; the synthetic test registered 6 touches.
+- **Gameplay gate:** owner pass ("all good I guess"); no corrections needed. See [playtests/M3b-2026-11-29](../playtests/M3b-2026-11-29.md).
+
+## Remaining limitations
+- Light Strike can't be drag-re-aimed (too fast); it's aimed by intent instead.
+- No "evaded/immune" feedback event.
+- No enemy stagger or hit-reaction animations (they need enemy behaviour).
+- The feedback layer loops over every entity per frame. Fine at 300; it must be bounded before horde-scale work.
+- The element switch is a prototype (`SelectElement`, no rules).
+- All feel values are provisional.

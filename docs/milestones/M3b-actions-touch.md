@@ -1,4 +1,4 @@
-# M3b — Actions, combos & touch — CLOSING (iPad session pending)
+# M3b — Actions, combos & touch — DONE (2026-11-29)
 Revised for the game-design review: aim modes, gesture rules, combat feedback, touch ergonomics and a gameplay gate. Rules: [ADR 0007](../decisions/0007-input-action-semantics.md). Feedback ownership: [ADR 0008](../decisions/0008-combat-feedback-ownership.md).
 
 ## Scope
@@ -33,8 +33,8 @@ These complement the automated tests and don't replace them. Findings feed the t
 - **Research questions:** continuous casting ergonomics, hold-to-repeat vs hold-to-heavy, pacing, final ability restrictions. Recorded in ADR 0007, not implemented.
 - **Closure checklist:**
   - [x] automated regression;
-  - [ ] iPad production benchmark;
-  - [ ] simultaneous touches;
-  - [ ] input-to-action latency;
-  - [ ] gameplay gate playtest, recorded in [playtests/M3b-2026-11-29](../playtests/M3b-2026-11-29.md);
+  - [x] iPad production benchmark ([bench/m3b](../bench/m3b-actions.md));
+  - [x] simultaneous touches (owner report plus synthetic 6-touch test);
+  - [x] input-to-action latency (p50 56.9 ms, roughly equal to Strike windup);
+  - [x] gameplay gate playtest (owner: pass, "all good I guess"), recorded in [playtests/M3b-2026-11-29](../playtests/M3b-2026-11-29.md);
   - [x] limitations documented.

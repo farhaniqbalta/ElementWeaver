@@ -36,7 +36,7 @@
   - screenshot shows the auto-aimed strike hitting a dummy, the meter filling, and the pad laid out without overlap;
   - synthetic multitouch test: 5 buttons plus a joystick finger pressed together register all 5 slots and 6 touches; a touch just outside a button presses nothing.
 
-## iPad check: PENDING
+## iPad check: DONE (see work/0011 and playtests/M3b-2026-11-29)
 The device was unreachable (locked) when tried. Still to do:
 1. Production build plus the benchmark (regression).
 2. A `--dev` build with the **owner's playtest**: hold all 5 buttons plus the joystick (expect `touches 6`), and tap Strike about 20 times near a dummy so `user://latency.txt` gets samples. This is the ADR 0004 revisit trigger.

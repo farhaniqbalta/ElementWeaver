@@ -16,6 +16,8 @@
 - `scripts/check.sh` fails if the installed Godot isn't `4.7.2.stable`.
 - CI (`.github/workflows/check.yml`, ubuntu) runs the Rust checks on every PR and on pushes to main. The Godot smoke test runs locally only, because it needs Godot on macOS.
 
+**Bridge cost policy (PR #1 review):** keep measuring bridge costs at every benchmark. No `unsafe` or zero-copy optimisation unless a measurement shows the bridge limits a gate.
+
 **Packaging:** the bridge is a cdylib.
 - `scripts/build-bridge.sh` rewrites its install name to `@rpath` and builds `godot/bin/elementweaver.ios.xcframework` (device + simulator).
 - Godot's iOS export wraps it into a signed `Frameworks/libelementweaver.framework` automatically.

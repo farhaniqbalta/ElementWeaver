@@ -3,13 +3,13 @@
 ## Done
 | Area | What |
 | --- | --- |
-| Pack loader (`pack.rs`) | serde/JSON, `schema_version` 1, `deny_unknown_fields`, error-collecting validation with paths, fingerprint. Schema: [gameplay-pack-v1](../contracts/gameplay-pack-v1.md). Shipped pack: `packs/gameplay/elemental/pack.json`. |
+| Pack loader (`pack.rs`) | serde/JSON, `schema_version` 1, `deny_unknown_fields`, error-collecting validation with paths, fingerprint. Schema: [gameplay-pack-v1](https://github.com/farhaniqbalta/ElementWeaver/blob/b534436be59da30ef42e49f1b2dc6c3fe332275b/docs/contracts/gameplay-pack-v1.md). Shipped pack: `packs/gameplay/elemental/pack.json`. |
 | Stats (`stats.rs`) | `StatId` {max_health, max_speed, accel, radius}; `Modifier{stat, op Add/Mul, value, source}`. Deterministic resolver (adds before muls, insertion order, floor clamp, non-finite rejected). |
 | Loadout (`loadout.rs`) | Stub: opaque `ElementId`s, capacity from the archetype, active index. |
 | Entities | `Kind` enum removed. Entities now carry archetype, team, `Motion` (steered, ballistic, static), integer health, `Stats` and an optional loadout. `EntityId::NONE`. |
 | Commands | `Command{tick, actor, kind}`. Kinds: Move, Spawn, Damage, AddModifier, RemoveModifiers, GrantElement. All validated in `World::apply`; hashed via `CommandKind::hash_into`. |
 | World | No player singleton. `spawn_actor`/`spawn_random(archetype)`. `deal_damage(Hit)` applies the team filter and attribution, then `Died` and despawn. Static actors are immovable in collisions. The state hash adds the pack fingerprint, archetype, team, motion, health, resolved stats, modifiers and loadout. |
-| Contract v2 | See [snapshot-v2](../contracts/snapshot-v2.md): int stride 6 and event stride 8, with damaged and died events. |
+| Contract v2 | See [snapshot-v2](https://github.com/farhaniqbalta/ElementWeaver/blob/b534436be59da30ef42e49f1b2dc6c3fe332275b/docs/contracts/snapshot-v2.md): int stride 6 and event stride 8, with damaged and died events. |
 | `testing.rs` | Test pack and helpers, independent of shipped balance. |
 | Bridge | Embedded pack. The bridge spawns the player explicitly. `debug_*` commands, gated by `debug_commands`. `archetype_name`/`team_name`, `player_alive`. |
 | Godot | Dummy and Pulse debug buttons (disabled unless debug commands are on); health bars for damaged entities; event stride 8. |

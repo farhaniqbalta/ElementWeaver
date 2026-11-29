@@ -4,7 +4,7 @@
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "rules": { "friendly_fire": false },
   "teams": ["player", "enemy"],
   "elements": ["fire", "water", "earth", "air"],
@@ -19,7 +19,7 @@
 | --- | --- |
 | `rules.friendly_fire` | Whether same-team hits apply. Default false. |
 | `teams` | Team ids. Index = `TeamId`. At least 1, at most 255. |
-| `elements` | Opaque element ids for the stub loadout. Properties and reactions come in schema v2 (M5). |
+| `elements` | Opaque element ids for the stub loadout. M5 plans properties and reactions. Select the next schema version when that change is implemented. |
 | `archetypes[].motion` | Core behaviour primitive: `steered` (accelerates toward commanded intent), `ballistic` (constant velocity, reflects), `static` (immovable). |
 | `archetypes[].stats` | **All** of `max_health` [1, 1e6], `max_speed` [0, 1e4], `accel` [0, 1e6], `radius` [0.5, 256]. Read at runtime only through the stat/modifier resolver. |
 | `archetypes[].loadout_capacity` | 0 means no loadout component. |

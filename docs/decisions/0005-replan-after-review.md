@@ -1,5 +1,7 @@
 # 0005 — Re-plan milestones after review; add companion
 
+**Current status:** Historical milestone sequence. [The roadmap](../roadmap.md) and [ADR 0009](0009-gameplay-quality-gates.md) supersede its schedule to add M6.5, design checkpoints and validation dependencies. The foundation ordering, companion decision and benchmark cadence still apply.
+
 **Decision:** Replace M3–M8 with the sequence below. Foundations that later milestones depend on (actor-agnostic actions, teams and attribution, pack loader, stat modifiers) move to the front, and the horde benchmark moves early. Adopt the companion ([addendum 001](../requirements-addendum-001-companion.md)).
 
 | New | Was |

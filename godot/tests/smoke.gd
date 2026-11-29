@@ -47,8 +47,9 @@ func _init() -> void:
 	var started := false
 	var aev: PackedInt32Array = sim.drain_events()
 	for i in range(0, aev.size(), EVENT_STRIDE):
-		started = started or (aev[i] == EV_ACTION_STARTED and sim.action_name(aev[i + 7]) == "strike_1")
-	ok = _expect(started, "strike_1 started from slot press") and ok
+		# The player starts with Fire active (M5a starting loadout): the Fire variant starts.
+		started = started or (aev[i] == EV_ACTION_STARTED and sim.action_name(aev[i + 7]) == "fire_strike_1")
+	ok = _expect(started, "fire_strike_1 started from slot press") and ok
 	var pints: PackedInt32Array = sim.entity_ints()
 	ok = _expect(pints[6] >= 0 and pints[7] == 1, "player record shows action in windup") and ok
 	ok = _expect(not sim.action_hitbox(pints[6]).is_empty(), "hitbox geometry exposed") and ok
@@ -110,7 +111,7 @@ func _check_horde(sim) -> bool:
 	ok = _expect(st.live > 0, "fixture spawned enemies (live %d)" % st.get("live", -1)) and ok
 	ok = _expect(sim.debug_flow_field(0).size() > 3, "flow field debug view") and ok
 	ok = _expect(sim.run_stats().has("max_committed"), "tick-sampled run stats exposed") and ok
-	ok = _expect(sim.encounter_names().size() == 4, "four fixtures listed, bench encounters hidden") and ok
+	ok = _expect(sim.encounter_names().size() == 5, "five fixtures listed (incl. magic_lab), bench encounters hidden") and ok
 	ok = _expect(sim.start_workload("horde300", 1), "horde workload starts") and ok
 	for i in 24:
 		sim.advance(DT * 5.0 + 0.001)

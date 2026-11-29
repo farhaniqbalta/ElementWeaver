@@ -901,5 +901,21 @@ mod tests {
                 wl.name
             );
         }
+        // M5a: the player starts with Fire (active) and Water in every build flavour;
+        // the benchmark player carries none, keeping M4 workloads unchanged.
+        let player = pack
+            .archetype_def(pack.archetype("player").unwrap())
+            .unwrap();
+        let names: Vec<&str> = player
+            .elements
+            .iter()
+            .map(|e| pack.elements()[e.0 as usize].as_str())
+            .collect();
+        assert_eq!(names, ["fire", "water"]);
+        let bench = pack
+            .archetype_def(pack.archetype("bench_player").unwrap())
+            .unwrap();
+        assert!(bench.elements.is_empty());
+        assert!(pack.encounter("magic_lab").is_some() && pack.archetype("bulwark").is_some());
     }
 }

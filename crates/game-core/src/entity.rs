@@ -88,7 +88,13 @@ impl Entity {
             move_intent: Vec2::ZERO,
             health: stats.get(StatId::MaxHealth).round() as i32,
             stats,
-            loadout: (def.loadout_capacity > 0).then(|| Loadout::new(def.loadout_capacity)),
+            loadout: (def.loadout_capacity > 0).then(|| {
+                let mut l = Loadout::new(def.loadout_capacity);
+                for &e in &def.elements {
+                    l.grant(e);
+                }
+                l
+            }),
             actions: def
                 .slots
                 .iter()

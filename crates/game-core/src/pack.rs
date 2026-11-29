@@ -81,6 +81,8 @@ pub struct Archetype {
     pub motion: Motion,
     pub base_stats: [f32; StatId::COUNT],
     pub loadout_capacity: u8,
+    /// Elements carried at spawn (first is active). Validated against capacity.
+    pub elements: Vec<ElementId>,
     /// Base action per slot (index = SlotId); None = slot unused by this archetype.
     pub slots: Vec<Option<ActionId>>,
     /// Present for AI-driven archetypes.
@@ -172,6 +174,8 @@ struct RawArchetype {
     stats: BTreeMap<String, f32>,
     #[serde(default)]
     loadout_capacity: u8,
+    #[serde(default)]
+    elements: Vec<String>,
     /// slot name -> base action id
     #[serde(default)]
     slots: BTreeMap<String, String>,
@@ -366,7 +370,25 @@ impl Pack {
                     attack_needs_clear_path: r.attack_needs_clear_path,
                 }
             });
+            let mut start = Vec::new();
+            for el in &a.elements {
+                match element_names.iter().position(|e| e == el) {
+                    Some(i) if !start.contains(&ElementId(i as u16)) => {
+                        start.push(ElementId(i as u16))
+                    }
+                    Some(_) => errors.push(format!("{at}: duplicate starting element {el:?}")),
+                    None => errors.push(format!("{at}: unknown starting element {el:?}")),
+                }
+            }
+            if start.len() > a.loadout_capacity as usize {
+                errors.push(format!(
+                    "{at}: {} starting elements exceed loadout_capacity {}",
+                    start.len(),
+                    a.loadout_capacity
+                ));
+            }
             archetypes.push(Archetype {
+                elements: start,
                 name: a.id.clone(),
                 ai,
                 team: TeamId(team.unwrap_or(0) as u8),

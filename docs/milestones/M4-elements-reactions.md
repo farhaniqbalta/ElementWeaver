@@ -11,3 +11,4 @@ Scope:
   - cascade depth limit and per-tick budget.
 - Prime and detonate. Initial pack: fire, water, earth, air.
 Exit: tests for override precedence, no-match, ordering, consumption and cascade limits; a test element added purely through data.
+iPad check: build-ios.sh install + launch smoke test at milestone end (ADR 0003).

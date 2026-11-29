@@ -9,3 +9,4 @@ Milestones: [M0](milestones/M0-repo-foundation.md) · [M1](milestones/M1-ipad-po
 - 2026-11-29 · M0 · Published public repo github.com/farhaniqbalta/ElementWeaver — done → [work/0001](work/0001-repo-scaffold.md)
 - 2026-11-29 · M1 · Rust sim + gdext bridge + Godot PoC scene + iOS build scripts — done → [work/0002](work/0002-m1-ipad-poc.md)
 - 2026-11-29 · M1 · iPad export + install + benchmark, gate passed — done → [work/0003](work/0003-m1-device-validation.md)
+- 2026-11-29 · process · Mac-first testing, iPad at milestone checkpoints — done → [decisions/0003](decisions/0003-mac-first-testing.md)

@@ -7,3 +7,4 @@ Scope:
 - Input-replay harness (same binary + same inputs = same state hash).
 - Render interpolation, plus a latency ADR.
 Exit: headless tests for movement, collision, spatial queries and replay determinism.
+iPad check: build-ios.sh install + launch smoke test at milestone end (ADR 0003).

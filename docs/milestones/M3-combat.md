@@ -6,3 +6,4 @@ Scope:
 - An action's element binds at action start.
 - First touch layout (5 actions + movement), playtested on iPad with the debug renderer.
 Exit: tests for phase timing, buffering, cancels and combos; touch usability notes recorded.
+iPad check: touch layout playtest (multitouch) on device + install smoke test (ADR 0003).

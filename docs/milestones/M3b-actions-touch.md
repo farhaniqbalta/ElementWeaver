@@ -1,4 +1,4 @@
-# M3b — Actions, combos & touch — IMPLEMENTED (iPad check pending)
+# M3b — Actions, combos & touch — CLOSING (iPad session pending)
 Revised for the game-design review: aim modes, gesture rules, combat feedback, touch ergonomics and a gameplay gate. Rules: [ADR 0007](../decisions/0007-input-action-semantics.md). Feedback ownership: [ADR 0008](../decisions/0008-combat-feedback-ownership.md).
 
 ## Scope
@@ -25,3 +25,16 @@ Tests for phases, buffering, cancels, combos, hold, invulnerability, cooldowns, 
 - Touch controls don't create unnecessary friction, including switching between the two prototype elements mid-combo.
 
 These complement the automated tests and don't replace them. Findings feed the tunables listed in ADR 0007.
+
+## Closure (final review)
+- **Aim corrections:** manual overrides assist by default; taps assist only within the intent direction (move/facing); no redirection behind the player; combo continuity bounded by intent.
+- **Limitation:** light Strike is too fast to drag-re-aim. It's aimed by intent instead, with no added latency (ADR 0007).
+- **Provisional:** all timings, cooldowns, movement multipliers, aim thresholds, hitstop, damage, Ultimate charging and hold-to-heavy stay data and are not final.
+- **Research questions:** continuous casting ergonomics, hold-to-repeat vs hold-to-heavy, pacing, final ability restrictions. Recorded in ADR 0007, not implemented.
+- **Closure checklist:**
+  - [x] automated regression;
+  - [ ] iPad production benchmark;
+  - [ ] simultaneous touches;
+  - [ ] input-to-action latency;
+  - [ ] gameplay gate playtest, recorded in [playtests/M3b-2026-11-29](../playtests/M3b-2026-11-29.md);
+  - [x] limitations documented.

@@ -584,12 +584,16 @@ impl World {
     /// Resolved aim for `actor` using `action`'s aim mode (ADR 0007, hybrid aiming:
     /// "assist execution, not decisions"). Read-only, so the targeting indicator
     /// (`preview_aim`) and real starts share one implementation.
-    /// - `Movement`: manual direction, else current move intent, else facing. No assist.
-    /// - `Enemy`: tap prefers `continuity` (previous combo target, if still a valid enemy in
-    ///   range), else the nearest enemy in the facing cone, else the nearest in range, else
-    ///   facing. Manual is pulled toward an enemy only inside the narrow assist cone.
-    /// - `Point`: like `Enemy` for direction; reach = target distance (tap) or
-    ///   |aim| * point_range (manual), clamped to point_range. Half range when nothing to target.
+    ///
+    /// Intent direction = current move intent if moving, else facing.
+    /// - `Movement`: manual direction, else intent direction. Never assisted.
+    /// - **Manual** (`raw` non-zero) always overrides: `Point` is never assisted (direction
+    ///   and distance are exactly the drag); `Enemy` is pulled toward an enemy inside the
+    ///   narrow assist cone only if `rules.aim_assist_strength > 0` (default 0 = pure manual).
+    /// - **Tap** (`raw` zero) assists only *within the player's intent*: the previous combo
+    ///   target if it is still inside the auto-aim cone around the intent direction, else the
+    ///   nearest enemy inside that cone, else the intent direction itself (point reach = half
+    ///   range). Enemies outside the cone (e.g. behind) never redirect a tap.
     ///
     /// Ties break on lower slot index. Never moves the actor.
     pub fn resolve_aim(
@@ -608,52 +612,59 @@ impl World {
             return fallback;
         };
         let facing = Vec2::from_angle(e.facing);
+        let intent = e.move_intent.normalize_or(facing);
         let rules = self.pack.rules();
         let manual = raw.length_squared() > 1e-12;
         let point = def.aim == AimMode::Point;
         let range = if point {
             def.point_range
-                .min(rules.auto_aim_range.max(def.point_range))
         } else {
             rules.auto_aim_range
         };
         if def.aim == AimMode::Movement {
-            let dir = if manual { raw } else { e.move_intent };
             return ResolvedAim {
-                aim: dir.normalize_or(facing),
+                aim: if manual {
+                    raw.normalize_or(intent)
+                } else {
+                    intent
+                },
                 reach: 0.0,
                 target: None,
             };
         }
         if manual {
-            let dir = raw.normalize_or(facing);
-            let assisted = self.nearest_enemy(actor, dir, range, rules.aim_assist_cone_deg, false);
-            let aim = assisted.map_or(dir, |t| {
-                dir.lerp(t.dir, rules.aim_assist_strength).normalize_or(dir)
-            });
+            let dir = raw.normalize_or(intent);
+            if point {
+                return ResolvedAim {
+                    aim: dir,
+                    reach: raw.length().min(1.0) * def.point_range,
+                    target: None,
+                };
+            }
+            let assisted = (rules.aim_assist_strength > 0.0)
+                .then(|| self.nearest_enemy(actor, dir, range, rules.aim_assist_cone_deg))
+                .flatten();
             return ResolvedAim {
-                aim,
-                reach: if point {
-                    raw.length().min(1.0) * def.point_range
-                } else {
-                    0.0
-                },
+                aim: assisted.map_or(dir, |t| {
+                    dir.lerp(t.dir, rules.aim_assist_strength).normalize_or(dir)
+                }),
+                reach: 0.0,
                 target: assisted.map(|t| t.id),
             };
         }
+        let half_cos = (rules.auto_aim_cone_deg * 0.5).to_radians().cos();
         let kept = continuity.and_then(|id| {
             let t = self.entities.get(id)?;
             let d = t.pos - e.pos;
             let dist = d.length();
-            (t.team != e.team && dist <= range && dist > 1e-6).then(|| Nearest {
-                id,
-                dir: d * (1.0 / dist),
-                dist,
-            })
+            let dir = d * (1.0 / dist.max(1e-6));
+            let valid = t.team != e.team
+                && dist <= range
+                && dist > 1e-6
+                && intent.dot(dir) >= half_cos - 1e-6;
+            valid.then_some(Nearest { id, dir, dist })
         });
-        let found = kept
-            .or_else(|| self.nearest_enemy(actor, facing, range, rules.auto_aim_cone_deg, true));
-        match found {
+        match kept.or_else(|| self.nearest_enemy(actor, intent, range, rules.auto_aim_cone_deg)) {
             Some(t) => ResolvedAim {
                 aim: t.dir,
                 reach: if point {
@@ -664,7 +675,7 @@ impl World {
                 target: Some(t.id),
             },
             None => ResolvedAim {
-                aim: facing,
+                aim: intent,
                 reach: if point { def.point_range * 0.5 } else { 0.0 },
                 target: None,
             },
@@ -682,21 +693,18 @@ impl World {
         Some(self.resolve_aim(actor, action, Vec2::ZERO, continuity))
     }
 
-    /// Nearest enemy-team entity within `range` inside a cone of `cone_deg` around `around`;
-    /// with `fallback_any`, else the nearest in range. Linear scan: only called on action
-    /// starts and once per frame for the preview.
+    /// Nearest enemy-team entity within `range` inside a cone of `cone_deg` around `around`.
+    /// Linear scan: only called on action starts and once per frame for the preview.
     fn nearest_enemy(
         &self,
         actor: EntityId,
         around: Vec2,
         range: f32,
         cone_deg: f32,
-        fallback_any: bool,
     ) -> Option<Nearest> {
         let e = self.entities.get(actor)?;
         let half_cos = (cone_deg * 0.5).to_radians().cos();
-        let mut in_cone: Option<Nearest> = None;
-        let mut any: Option<Nearest> = None;
+        let mut best: Option<Nearest> = None;
         for (id, o) in self.entities.iter() {
             if o.team == e.team {
                 continue;
@@ -706,24 +714,13 @@ impl World {
             if dist > range || dist < 1e-6 {
                 continue;
             }
-            let n = Nearest {
-                id,
-                dir: d * (1.0 / dist),
-                dist,
-            };
-            // Iteration is in slot order, so strict `<` keeps the lower index on ties.
-            if any.is_none_or(|b| dist < b.dist) {
-                any = Some(n);
-            }
-            if around.dot(n.dir) >= half_cos - 1e-6 && in_cone.is_none_or(|b| dist < b.dist) {
-                in_cone = Some(n);
+            let dir = d * (1.0 / dist);
+            // Slot-order iteration with strict `<` keeps the lower index on ties.
+            if around.dot(dir) >= half_cos - 1e-6 && best.is_none_or(|b| dist < b.dist) {
+                best = Some(Nearest { id, dir, dist });
             }
         }
-        if fallback_any {
-            in_cone.or(any)
-        } else {
-            in_cone
-        }
+        best
     }
 
     /// Commands from untrusted sources (bridge) are validated here; invalid ones are ignored.

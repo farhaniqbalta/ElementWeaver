@@ -301,48 +301,60 @@ fn auto_aim_prefers_enemy_in_facing_cone() {
 }
 
 #[test]
-fn auto_aim_falls_back_to_nearest_then_facing() {
+fn tap_never_redirects_outside_player_intent() {
+    // Only enemy is behind: the strike goes where the player faces, not backwards.
     let mut w = test_world();
-    let p = spawn(&mut w, "player", 500.0, 500.0);
-    spawn(&mut w, "dummy", 440.0, 500.0); // only enemy, behind
+    let p = spawn(&mut w, "player", 500.0, 500.0); // facing +x
+    spawn(&mut w, "dummy", 440.0, 500.0);
     press(&mut w, p, "strike");
     w.step();
-    let aim = w
-        .entity(p)
-        .unwrap()
-        .actions
-        .as_ref()
-        .unwrap()
-        .current
-        .as_ref()
-        .unwrap()
-        .aim;
-    assert!((aim - Vec2::new(-1.0, 0.0)).length() < 1e-4);
+    let (aim, _, target) = aim_of(&w, p);
+    assert!(close(aim, Vec2::new(1.0, 0.0)) && target.is_none());
 
+    // No enemy at all: still executes along facing.
     let mut w = test_world();
     let p = spawn(&mut w, "player", 500.0, 500.0);
     press(&mut w, p, "strike");
     w.step();
-    let aim = w
-        .entity(p)
-        .unwrap()
-        .actions
-        .as_ref()
-        .unwrap()
-        .current
-        .as_ref()
-        .unwrap()
-        .aim;
+    assert!(close(aim_of(&w, p).0, Vec2::new(1.0, 0.0)));
+}
+
+#[test]
+fn tap_intent_follows_movement_direction() {
+    // Moving up: an enemy up-ahead is picked; the one straight along old facing (+x) is not.
+    let mut w = test_world();
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    let up = spawn(&mut w, "dummy", 520.0, 380.0);
+    spawn(&mut w, "dummy", 580.0, 500.0);
+    submit(&mut w, p, CommandKind::Move { x: 0.0, y: -1.0 });
+    press(&mut w, p, "strike");
+    w.step();
+    assert_eq!(aim_of(&w, p).2, Some(up));
+}
+
+#[test]
+fn combo_target_dropped_when_outside_intent() {
+    let mut w = test_world();
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    let a = spawn(&mut w, "dummy", 560.0, 500.0);
+    press(&mut w, p, "strike");
+    w.step();
+    assert_eq!(aim_of(&w, p).2, Some(a));
+    steps(&mut w, 7);
+    submit(&mut w, p, CommandKind::Move { x: -1.0, y: 0.0 }); // player turns away
+    press(&mut w, p, "strike");
+    w.step();
+    let (aim, _, target) = aim_of(&w, p);
     assert!(
-        (aim - Vec2::new(1.0, 0.0)).length() < 1e-4,
-        "no enemy: facing"
+        target.is_none() && aim.x < -0.99,
+        "continuity must not pull behind the player"
     );
 }
 
 #[test]
-fn manual_aim_is_assisted_only_inside_assist_cone() {
+fn manual_aim_overrides_assist_by_default() {
     let angle = |v: Vec2| v.y.atan2(v.x).to_degrees();
-    let run = |enemy_deg: f32, strength: Option<&str>| {
+    let run = |enemy_deg: f32, strength: Option<&str>, slot: &str, aim: (f32, f32)| {
         let json = match strength {
             Some(s) => TEST_PACK_JSON.replace(
                 r#""auto_aim_cone_deg": 120 }"#,
@@ -359,33 +371,21 @@ fn manual_aim_is_assisted_only_inside_assist_cone() {
             500.0 + 100.0 * r.cos(),
             500.0 + 100.0 * r.sin(),
         );
-        press_aim(&mut w, p, "strike", 1.0, 0.0);
+        press_aim(&mut w, p, slot, aim.0, aim.1);
         w.step();
-        angle(
-            w.entity(p)
-                .unwrap()
-                .actions
-                .as_ref()
-                .unwrap()
-                .current
-                .as_ref()
-                .unwrap()
-                .aim,
-        )
+        let (a, reach, target) = aim_of(&w, p);
+        (angle(a), reach, target)
     };
-    let pulled = run(10.0, None); // default strength 0.6, cone 30 (half 15)
-    assert!(
-        pulled > 4.0 && pulled < 8.0,
-        "pulled toward 10 deg: {pulled}"
-    );
-    assert!(
-        run(40.0, None).abs() < 1e-3,
-        "outside assist cone: manual kept"
-    );
-    assert!(
-        run(10.0, Some("0")).abs() < 1e-3,
-        "strength 0 = pure manual"
-    );
+    // Default (strength 0): manual is exactly the drag, even with an enemy 10 deg off.
+    let (deg, _, target) = run(10.0, None, "strike", (1.0, 0.0));
+    assert!(deg.abs() < 1e-3 && target.is_none());
+    // Configurable assist still works when enabled, and only inside the assist cone.
+    let (pulled, _, _) = run(10.0, Some("0.6"), "strike", (1.0, 0.0));
+    assert!(pulled > 4.0 && pulled < 8.0, "{pulled}");
+    assert!(run(40.0, Some("0.6"), "strike", (1.0, 0.0)).0.abs() < 1e-3);
+    // Point aim is never assisted: direction and distance are exactly the drag.
+    let (deg, reach, target) = run(10.0, Some("1.0"), "control", (0.5, 0.0));
+    assert!(deg.abs() < 1e-3 && reach == 100.0 && target.is_none());
 }
 
 #[test]

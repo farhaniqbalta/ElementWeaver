@@ -28,7 +28,7 @@
 | `rules.input_buffer_ticks` | Default 8 (≤ 120). |
 | `rules.meter_max`, `rules.meter_per_damage` | Ultimate meter cap and gain per point of credited damage. Defaults 100 and 1. |
 | `rules.auto_aim_range`, `rules.auto_aim_cone_deg` | Contextual auto-aim for taps. Defaults 300 and 120. |
-| `rules.aim_assist_cone_deg`, `rules.aim_assist_strength` | Assist on manual aim (0 = pure manual). Defaults 30 and 0.6. **Provisional until the iPad playtest.** |
+| `rules.aim_assist_cone_deg`, `rules.aim_assist_strength` | Optional assist on manual `enemy` aim. Defaults 30 and **0** (manual overrides; point aim is never assisted). **Provisional.** |
 
 ## Actions
 ```json

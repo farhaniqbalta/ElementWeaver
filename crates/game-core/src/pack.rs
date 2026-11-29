@@ -31,9 +31,9 @@ pub struct Rules {
     /// Auto-aim (zero aim vector): search range and cone around facing.
     pub auto_aim_range: f32,
     pub auto_aim_cone_deg: f32,
-    /// Assist for manual aim: an enemy within this cone around the manual direction pulls
-    /// the aim toward it by `aim_assist_strength` (0 = pure manual, 1 = snap).
-    /// Provisional values; tune on the iPad playtest.
+    /// Optional assist for manual `enemy` aim: an enemy within this cone around the drag
+    /// direction pulls the aim toward it by `aim_assist_strength` (0 = pure manual, the
+    /// default: manual overrides assistance). Point aim is never assisted. Provisional.
     pub aim_assist_cone_deg: f32,
     pub aim_assist_strength: f32,
 }
@@ -48,7 +48,7 @@ impl Default for Rules {
             auto_aim_range: 300.0,
             auto_aim_cone_deg: 120.0,
             aim_assist_cone_deg: 30.0,
-            aim_assist_strength: 0.6,
+            aim_assist_strength: 0.0,
         }
     }
 }

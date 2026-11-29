@@ -39,7 +39,7 @@ pub const WORKLOADS: [Workload; 4] = [
     },
     Workload {
         name: "dense",
-        encounter: "dense",
+        encounter: "bench_dense",
         moving: true,
     },
 ];

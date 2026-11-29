@@ -121,3 +121,8 @@ Every finding was verified against `4631550` before it was changed. "Fails on or
   - **Pilot protocol:** the owner accepted the [draft](../playtests/M4-protocol-draft.md) for running the device pilot. Directional criteria, tolerances and the sample plan are still agreed with the designer after the pilot, before formal review.
 - **Unchanged:** enemy health, action timings, pressure profiles and fixture compositions are provisional. The v1 benchmark results and the v0 caveats in [bench/m4](../bench/m4-horde.md) stand. Deferred research and technical debt are preserved.
 - **Status:** engineering approved. **Gameplay acceptance is not claimed** and is pending the pilot and formal playtest. M4 is not closed, PR #7 is not merged, and M5 has not started.
+
+## Pilot round 1 and fixture tuning (2026-11-30)
+- **Owner pilot:** "control is good, but i felt like we need more enemies". Three runs, all cleared in under 25 s with little damage taken. Record: [playtests/M4-pilot-2026-11-30](../playtests/M4-pilot-2026-11-30.md).
+- **Owner chose** denser crowds and longer encounters. The play fixtures were retuned with pack data only (roughly 4× totals, extra waves of about 50 s, Dense peaking near 360 live). Pressure profiles, enemy stats and actions are unchanged. Values remain provisional.
+- **Benchmark:** the `dense` workload now replays the frozen `bench_dense` (the pre-pilot composition), so the v1 device results stay comparable. Its headless run matched exactly (570 defeats, 565 nav rebuilds). Capturing the tuned designed Dense fixture on device is pending, at final characterization.

@@ -20,7 +20,7 @@
 ¹ From run 1. Rebuild counts and costs per window are identical between the bars-on and bars-off phases, because the workload is deterministic.
 
 ## Findings
-- **120 Hz held in every workload, including 500 enemies with defeat bursts of up to 471 events in one frame.** No frame exceeded the 16.7 ms (60 Hz) budget. The worst frame was 12.07 ms.
+- **120 Hz held in every workload, including 500 enemies with defeat bursts of up to 471 events in one frame.** No frame exceeded the 16.7 ms (60 Hz) budget across three runs. The worst single frame was 15.45 ms (run 1, dense); otherwise the maximum was ≤ 14.1 ms.
 - **Sim:** p99 0.95 ms at 300 and 1.22 ms at 500, within the M7 sim tick budget of 4 ms. p99 spikes coincide with flow-field rebuilds (~0.25 ms each on device, two movement classes) and same-tick mass defeats.
 - **Presentation:** `feedback.gd` (GDScript) is the largest per-frame CPU cost: ~0.75 ms average at 300 and ~1.0 ms at 500, p99 up to 2.3 ms. It is the first optimization target if production presentation adds load. Bridge buffer capture (~40 µs) and snapshot reads (~20–27 µs) are small.
 - **Health bars** (run 3, with a worst-case mode added: one bar for **every** actor):

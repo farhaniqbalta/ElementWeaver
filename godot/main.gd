@@ -6,7 +6,7 @@ extends Node2D
 
 const SAMPLE_FRAMES := 600
 const JOY_RADIUS := 120.0
-# Contract v5 strides (docs/contracts/snapshot-v5.md); MultiMesh 2D transform + colour.
+# Contract v5 strides (docs/contracts/snapshot-v6.md); MultiMesh 2D transform + colour.
 const INT_STRIDE := 12
 const FLOAT_STRIDE := 11
 const EVENT_STRIDE := 8
@@ -23,7 +23,7 @@ const SLOT_KEYS := {"strike": KEY_J, "control": KEY_K, "manipulate": KEY_L, "dod
 # Placeholder visual table (presentation data, not gameplay): archetype name -> colour.
 const ARCHETYPE_COLORS := {
 	"player": Color(0.3, 0.8, 1.0), "bench_player": Color(0.3, 0.8, 1.0),
-	"swarm": Color(1.0, 0.58, 0.2), "rusher": Color(0.95, 0.15, 0.4),
+	"swarm": Color(1.0, 0.58, 0.2), "rusher": Color(0.95, 0.15, 0.4), "bulwark": Color(0.72, 0.5, 0.3),
 	"dummy": Color(0.6, 0.6, 0.6), "bouncer": Color(1.0, 0.45, 0.2)}
 
 
@@ -75,6 +75,8 @@ var run_over := false
 var end_panel := PanelContainer.new()
 var end_label := Label.new()
 var pressure_button: Button
+var select_button: Button
+var manipulate_select := 0 # M5a comparison: 0 = S1 ray then point, 1 = S2 point then point
 var show_nav := false
 var show_spawns := false
 var bouncer_count := 0
@@ -208,6 +210,7 @@ func _build_ui() -> void:
 	_button(box, "Sandbox", _stop)
 	_button(box, "Nav", func() -> void: show_nav = not show_nav)
 	_button(box, "Spawns", func() -> void: show_spawns = not show_spawns)
+	select_button = _button(box, "Select: S1", _cycle_select)
 	_button(box, "Bench", _start_bench)
 	for spec in [["Dummy", _spawn_dummy], ["Pulse", _pulse]]:
 		var b := _button(box, spec[0], spec[1])
@@ -242,6 +245,14 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 
 
 # --- session control ---
+
+## Manipulate source selection comparison (applies by restarting the current setup).
+func _cycle_select() -> void:
+	manipulate_select = 1 - manipulate_select
+	sim.set_manipulate_select(manipulate_select)
+	select_button.text = "Select: S%d" % (manipulate_select + 1)
+	_restart()
+
 
 func _start_fixture(name: String) -> void:
 	fixture = name
@@ -306,10 +317,10 @@ func _end_run(outcome: String) -> void:
 	if player_action_hits >= 0:
 		_close_player_action()
 	var rs: Dictionary = sim.run_stats() # tick-sampled maxima (core state after every tick)
-	var line := "run fixture=%s pressure=%s seed=%d outcome=%s secs=%.1f kills=%d damage_taken=%d player_actions=%d hits=%d max_hits=%d multi_hit_actions=%d multi_kill_actions=%d rusher_lunges=%d rusher_hits=%d dodges=%d max_near60=%d max_enclosure=%d/8 max_committed=%d" % [
-		fixture, pressure, seed, outcome, secs, tele.kills, tele.damage_taken, tele.player_actions, tele.hits,
+	var line := "run select=S%d fixture=%s pressure=%s seed=%d outcome=%s secs=%.1f kills=%d damage_taken=%d player_actions=%d hits=%d max_hits=%d multi_hit_actions=%d multi_kill_actions=%d rusher_lunges=%d rusher_hits=%d dodges=%d max_near60=%d max_enclosure=%d/8 max_committed=%d reactions=%d" % [
+		sim.manipulate_select() + 1, fixture, pressure, seed, outcome, secs, tele.kills, tele.damage_taken, tele.player_actions, tele.hits,
 		tele.max_hits, tele.multi_hit_actions, tele.multi_kill_actions, tele.rusher_lunges, tele.rusher_hits, tele.dodges,
-		rs.max_near60, rs.max_enclosure, rs.max_committed]
+		rs.max_near60, rs.max_enclosure, rs.max_committed, sim.reaction_stats().executed]
 	print(line)
 	var path := "user://playtest_runs.txt"
 	var f := FileAccess.open(path, FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE)
@@ -412,8 +423,12 @@ func _update_label() -> void:
 		enc = "bouncers %d" % bouncer_count
 	var pr: Vector2i = sim.player_pressure(60.0)
 	var d: Dictionary = sim.diagnostics()
-	label.text = "%s\nFPS %d | frame p50 %.2f p99 %.2f ms | sim %.0f us | buffer %.0f us | snapshot %.0f us | feedback %.0f us\nnav rebuilds %d (last %.0f us, max %.0f us) | near %d enclosure %d/8 | events %d\ntouches %d (peak %d) | press->active %s" % [
-		enc, Engine.get_frames_per_second(), p50, p99, sim_usec, bridge_usec, snapshot_usec,
+	var rx: Dictionary = sim.reaction_stats()
+	var els: PackedStringArray = sim.player_elements()
+	var active: int = sim.player_active_element()
+	var el := els[active] if active >= 0 and active < els.size() else "-"
+	label.text = "%s | element %s | select S%d | fields %d reactions %d\nFPS %d | frame p50 %.2f p99 %.2f ms | sim %.0f us | buffer %.0f us | snapshot %.0f us | feedback %.0f us\nnav rebuilds %d (last %.0f us, max %.0f us) | near %d enclosure %d/8 | events %d\ntouches %d (peak %d) | press->active %s" % [
+		enc, el, sim.manipulate_select() + 1, rx.fields, rx.executed, Engine.get_frames_per_second(), p50, p99, sim_usec, bridge_usec, snapshot_usec,
 		feedback.update_usec + feedback.draw_usec, d.nav_rebuilds, d.nav_rebuild_us_last, d.nav_rebuild_us_max,
 		pr.x, pr.y, event_count, touches.size(), touch_peak, _latency_text()]
 

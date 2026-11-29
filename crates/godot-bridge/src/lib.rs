@@ -1,5 +1,5 @@
 //! Godot integration layer (GDExtension). Thin, batched wrapper over game-core.
-//! Snapshot layout: docs/contracts/snapshot-v5.md. Pack schema: docs/contracts/gameplay-pack-v3.md.
+//! Snapshot layout: docs/contracts/snapshot-v6.md. Pack schema: docs/contracts/gameplay-pack-v4.md.
 
 mod multimesh;
 
@@ -52,6 +52,9 @@ struct Sim {
     /// 60 units of the player, blocked directions of 8, committed enemy attacks). Sampled
     /// every tick outside benchmark workloads.
     run_max: [u32; 3],
+    /// Manipulate selection model applied at the next world start (0 = S1, 1 = S2).
+    manipulate_select: u8,
+    field_floats: Vec<f32>,
 }
 
 /// Bound on stored tick samples (~68 s at 60 Hz); later samples are not recorded.
@@ -79,6 +82,8 @@ impl IRefCounted for Sim {
             workload_cmds: Vec::new(),
             tick_us: Vec::with_capacity(MAX_TICK_SAMPLES),
             run_max: [0; 3],
+            manipulate_select: 0,
+            field_floats: Vec::new(),
         };
         sim.spawn_player();
         sim
@@ -99,7 +104,7 @@ impl Sim {
 
     /// Replace the world (fresh clock, no workload).
     fn reset_world(&mut self, world: World) {
-        self.world = world;
+        self.world = world.with_manipulate_select(self.manipulate_select);
         self.clock = Clock::default();
         self.bouncers.clear();
         self.workload = None;
@@ -343,6 +348,90 @@ impl Sim {
         out.set("nav_rebuild_us_max", d.nav_rebuild_us_max);
         out.set("nav_rebuild_us_total", d.nav_rebuild_us_total);
         out
+    }
+
+    /// Phenomena record per live field, contract v6 (FIELD_STRIDE floats each).
+    #[func]
+    fn phenomena_buffer(&mut self) -> PackedFloat32Array {
+        snapshot::write_fields(&self.world, &mut self.field_floats);
+        PackedFloat32Array::from(self.field_floats.as_slice())
+    }
+
+    /// {name, tags (PackedStringArray), radius, lifetime} for a phenomenon def; empty if unknown.
+    #[func]
+    fn phenomenon_info(&self, def: i64) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(p) = u16::try_from(def).ok().and_then(|i| {
+            self.pack
+                .phenomenon_def(game_core::phenomena::PhenomenonId(i))
+        }) else {
+            return d;
+        };
+        d.set("name", p.name.as_str());
+        let mut tags = PackedStringArray::new();
+        for (i, t) in self.pack.tags().iter().enumerate() {
+            if p.tags.0 & (1 << i) != 0 {
+                tags.push(t.as_str());
+            }
+        }
+        d.set("tags", &tags);
+        d.set("radius", p.shape.reach());
+        d.set("lifetime", p.lifetime as i64);
+        d
+    }
+
+    /// What the player's Manipulate on `slot` would do now: tap (`aim` zero) or drag.
+    /// Keys: verb ("vent"/"draw"), has_source, source_pos, dest. Empty if not a
+    /// Manipulate action for the active element.
+    #[func]
+    fn player_preview_manipulate(&self, slot: i64, aim: Vector2) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(t) = u8::try_from(slot).ok().and_then(|s| {
+            self.world
+                .preview_manipulate(self.player, SlotId(s), Vec2::new(aim.x, aim.y))
+        }) else {
+            return d;
+        };
+        d.set(
+            "verb",
+            match t.verb {
+                game_core::action::Verb::Vent => "vent",
+                game_core::action::Verb::Draw => "draw",
+            },
+        );
+        let src = t.source.and_then(|s| self.world.fields().get(s));
+        d.set("has_source", src.is_some());
+        if let Some(f) = src {
+            d.set("source_pos", Vector2::new(f.pos.x, f.pos.y));
+        }
+        d.set("dest", Vector2::new(t.dest.x, t.dest.y));
+        d
+    }
+
+    /// Manipulate selection model for the next world start: 0 = S1 ray then point,
+    /// 1 = S2 point then point (M5a comparison setting).
+    #[func]
+    fn set_manipulate_select(&mut self, mode: i64) {
+        self.manipulate_select = mode.clamp(0, 1) as u8;
+    }
+
+    /// Selection model of the running world.
+    #[func]
+    fn manipulate_select(&self) -> i64 {
+        self.world.config().manipulate_select as i64
+    }
+
+    /// Reaction pass counters: {executed, truncated, dropped, cascade_limited, fields}.
+    #[func]
+    fn reaction_stats(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let r = self.world.reaction_counters();
+        d.set("executed", r.0 as i64);
+        d.set("truncated", r.1 as i64);
+        d.set("dropped", r.2 as i64);
+        d.set("cascade_limited", r.3 as i64);
+        d.set("fields", self.world.fields().len() as i64);
+        d
     }
 
     /// Per-archetype instance colours (index = archetype). Presentation-only.
@@ -700,14 +789,14 @@ impl Sim {
         self.transforms.clone()
     }
 
-    /// Contract v5 int record per entity (12 ints); see docs/contracts/snapshot-v5.md.
+    /// Contract v5 int record per entity (12 ints); see docs/contracts/snapshot-v6.md.
     #[func]
     fn entity_ints(&mut self) -> PackedInt32Array {
         snapshot::write_entities(&self.world, &mut self.ints, &mut self.floats);
         PackedInt32Array::from(self.ints.as_slice())
     }
 
-    /// Contract v5 float record per entity (11 floats); see docs/contracts/snapshot-v5.md.
+    /// Contract v5 float record per entity (11 floats); see docs/contracts/snapshot-v6.md.
     #[func]
     fn entity_floats(&mut self) -> PackedFloat32Array {
         snapshot::write_entities(&self.world, &mut self.ints, &mut self.floats);

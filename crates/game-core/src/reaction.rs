@@ -337,6 +337,12 @@ pub(crate) fn build_rules(
 }
 
 impl World {
+    /// (executed, truncated, dropped, cascade_limited) reaction counters.
+    pub fn reaction_counters(&self) -> (u64, u64, u64, u64) {
+        let r = &self.reactions;
+        (r.executed, r.truncated, r.dropped, r.cascade_limited)
+    }
+
     /// Radial damage, impulse and/or status around `pos` against actors not on
     /// `origin.owner_team` (slot order). Impulse: velocity += strength / mass, away from
     /// the centre; static actors ignore it.

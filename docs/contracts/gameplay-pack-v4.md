@@ -1,12 +1,13 @@
-# Gameplay pack schema v3
+# Gameplay pack schema v4
 
-**Source of truth:** `crates/game-core/src/pack.rs`, `action.rs`, `map.rs`, `ai.rs` and `encounter.rs` (`SCHEMA_VERSION = 3`).
+**Source of truth:** `crates/game-core/src/pack.rs`, `action.rs`, `map.rs`, `ai.rs`, `encounter.rs`, `phenomena.rs` and `reaction.rs` (`SCHEMA_VERSION = 4`).
+- **v4 (M5a)** adds a tag registry, elements as objects with tags, `statuses`, `phenomena`, `reactions`, action `variants`, `outputs` and `manipulate`, archetype starting `elements`, the optional `mass` stat, and M5 bound rules. It is a breaking change: `schema_version` must be 4, and `elements` are objects. See [M5a magic data](#m5a-magic-data).
 - **v3 (M4)** adds `maps`, `nav_classes`, the archetype `ai` block, `pressure` profiles and `encounters`. It is a breaking change: `schema_version` must be 3. See [M4 data](#m4-maps-ai-pressure-and-encounters).
 - **v2** added `slots`, `actions`, the archetype `slots` map, and input/aim/meter rules. The shipped pack is `packs/gameplay/elemental/pack.json`. The bridge embeds it at compile time for now; moving to a runtime `res://` load is a marked shortcut.
 
 ```json
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "rules": { "friendly_fire": false },
   "teams": ["player", "enemy"],
   "elements": ["fire", "water", "earth", "air"],
@@ -127,3 +128,42 @@ A pressure profile is selected when an encounter starts. Worlds without a select
 | `groups[].max_alive` | Skip a wave while that many of the group's actors are alive or pending (0 = no limit). |
 
 The pending spawn queue is bounded at 2 × `live_cap`. Requests beyond it are dropped and counted (`dropped` in the encounter status). A due request whose position is still blocked after collision correction is rejected and counted (`rejected`). Starting an encounter tears down the previous encounter's actors first; a rejected start changes nothing. Encounters whose ids start with `bench_` are benchmark workloads ([workload spec](../bench/horde-workload.md)) and are hidden from the fixture menu.
+
+## M5a magic data
+
+Everything below is pack data, validated at load with every error collected. Core code matches tags and ids, never element names. Decisions: [R51-D01–D07](../design-decisions.md#r51-workshop-review-2026-11-30).
+
+```json
+"tags": ["hot", "wet", "mobile", "ground"],
+"elements": [ { "id": "fire", "tags": ["hot"] }, { "id": "water", "tags": ["wet"] } ],
+"statuses": [ { "id": "soaked", "max_speed_mul": 0.6 }, { "id": "scalded", "damage": 2, "every": 30 } ],
+"phenomena": [
+  { "id": "steam", "shape": { "circle": { "radius": 72 } }, "lifetime": 480, "tags": ["hot", "wet", "mobile"],
+    "tick": { "every": 20, "damage": 2, "status": "scalded", "status_ticks": 60 },
+    "on_vent": { "damage": 12, "impulse": 640, "radius": 140, "residue": "wet_ground" },
+    "on_draw": { "speed": 240, "push": 200 } } ],
+"reactions": [
+  { "id": "steam", "a": { "tags_all": ["hot"], "tags_none": ["wet"] },
+    "b": { "tags_all": ["wet"], "tags_none": ["hot"] },
+    "outputs": [ { "transform": { "who": "b", "into": "steam" } } ], "cooldown": 60 } ]
+```
+
+| Field | Meaning |
+| --- | --- |
+| `tags` | Property registry, at most 32 (a bitmask). Tags decide **eligibility** for reactions and Manipulate verbs. |
+| `elements[].tags` | An element's properties. Ids stay opaque and extensible. |
+| `statuses[]` | `max_speed_mul` in (0, 1] (a slow, applied as a stat modifier), periodic `damage` every `every` ticks. Refresh, not stack. |
+| `phenomena[].shape` | `circle {radius}` (≤ 512). The line shape arrives in M5b. |
+| `phenomena[].lifetime` | 1–36000 ticks. Expiry emits `field_ended`. |
+| `phenomena[].tick` | Effect on non-team actors inside every `every` ticks: damage and/or a status for `status_ticks`. No pulse on the expiry tick. |
+| `phenomena[].on_vent` | Fire Vent consequence: consume into a radial burst (damage, impulse divided by target mass, radius) and optionally spawn a `residue` phenomenon. |
+| `phenomena[].on_draw` | Water Draw consequence: travel to the destination at `speed`; bodies inside are carried at least at `push / mass`. |
+| `reactions[]` | `a`/`b` matchers (`tags_all`, `tags_any`, `tags_none`, optional `def` for signature overrides) and `priority`. Closed `outputs`: `transform {who, into}`, `consume {who}`, `spawn_field {phenomenon, at}`, `damage`, `impulse`, `status` (radial, at a participant). Plus `cooldown` per pair. **Equal-priority rules that could match the same pair are rejected.** No match is valid. |
+| action `variants` | `{element: action}`: with that element active, the variant starts instead. Combos follow the base chain across swaps, and the element binds at start. Variants cannot have variants. |
+| action `outputs` | `[{spawn, at: aim_point|actor, offset, count ≤ 8, spacing}]`: spawned once when the action reaches its active phase. |
+| action `manipulate` | `{verb: vent|draw, eligible: [tags], select_range, standalone?}`. **Every phenomenon whose tags intersect `eligible` must define the verb's consequence** (bounded, explicit eligibility). |
+| archetype `elements` | Starting loadout (first active), ≤ `loadout_capacity`. |
+| stat `mass` | Optional, default 1.0 (0.1–1000). Knockback, impulses and flow divide by it. |
+| rules | `max_phenomena` 256, `max_reaction_candidates` 256, `max_reactions_per_tick` 64, `max_deferred_reactions` 64, `max_lineage_depth` 4. |
+
+Reaction ordering, bounds, attribution and lineage are in [plan §2.3](../milestones/M5-implementation-plan.md#23-reaction-resolver-m5-spec-requirements). Player Manipulate results restart lineage at 0.

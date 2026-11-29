@@ -1,6 +1,26 @@
-# Snapshot / event contract v5
+# Snapshot / event contract v6
 
-**Source of truth:** `crates/game-core/src/snapshot.rs`. `CONTRACT_VERSION = 5`, exposed to GDScript as `Sim.CONTRACT_VERSION`. Bump it on any layout change.
+**Source of truth:** `crates/game-core/src/snapshot.rs`. `CONTRACT_VERSION = 6`, exposed to GDScript as `Sim.CONTRACT_VERSION`. Bump it on any layout change.
+
+**Changes from v5 (M5a):**
+- **New phenomena buffer** `phenomena_buffer()`: `FIELD_STRIDE` 12 floats per live field, in stable slot order: `index, generation, def, team (-1 none), x, y, prev_x, prev_y, radius, remaining, age, drawing (0/1)`. Ids are exact below 2^24.
+- **New events:**
+
+  | Type | Name | a | b | c | value |
+  | --- | --- | --- | --- | --- | --- |
+  | 6 | field_spawned | field | – | – | phenomenon |
+  | 7 | field_ended | field | **ints:** consumed (0/1), -1 | – | phenomenon |
+  | 8 | status | actor | **ints:** on (0/1), -1 | – | status |
+  | 9 | reaction | field a | field b | **ints:** x, y (rounded) | rule |
+  | 10 | manipulate | actor | source field (absent = standalone) | **ints:** x, y | verb (0 vent, 1 draw) |
+
+  A **transform keeps the field id**: `field_ended{consumed}` and then `field_spawned` arrive for the same (index, generation) with a new definition. Caches keyed by field id must update the definition. Reaction and manipulate events carry positions (owner decision 4A), because a consumed field has no later snapshot.
+- **Bridge:**
+  - `phenomenon_info(def)`;
+  - `player_preview_manipulate(slot, aim)`: the same resolver as execution;
+  - `set_manipulate_select(0|1)` (applies at the next world start) and `manipulate_select()`;
+  - `reaction_stats()`.
+- **Actor buffers are unchanged.** Active statuses are reported by events (type 8).
 
 **Changes from v4 (M4):** the per-entity and event record layouts are **unchanged**. These changed:
 - **Coordinates and world setup.** The world comes from pack map data. The viewport-driven `setup(size, seed)` is retired and replaced by:

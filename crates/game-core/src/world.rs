@@ -242,6 +242,14 @@ impl World {
         }
     }
 
+    /// Set the Manipulate selection model (0 = S1, 1 = S2) on a fresh world, before its
+    /// first tick. It is part of the configuration and the state hash.
+    pub fn with_manipulate_select(mut self, mode: u8) -> Self {
+        debug_assert_eq!(self.tick, 0, "configuration is fixed once the world runs");
+        self.cfg.manipulate_select = mode.min(1);
+        self
+    }
+
     /// The map this world was built from.
     pub fn map(&self) -> Option<&crate::map::Map> {
         self.map.map(|i| &self.pack.maps()[i])

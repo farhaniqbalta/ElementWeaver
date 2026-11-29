@@ -21,6 +21,10 @@ const FLOAT_STRIDE := 11
 const EVENT_STRIDE := 8
 const EV_DAMAGED := 2
 const EV_DIED := 3
+const EV_REACTION := 9
+const EV_MANIPULATE := 10
+const FIELD_STRIDE := 12 # contract v6 phenomena record
+const MAX_CUES := 48
 const PHASE_WINDUP := 1
 const PHASE_ACTIVE := 2
 const MAX_POPS := 192
@@ -61,6 +65,14 @@ var prev_floats := PackedFloat32Array()
 var update_usec := 0.0
 var draw_usec := 0.0
 
+# M5a: phenomena (fields) and magic cues. Placeholder, presentation-only.
+var fields := PackedFloat32Array()
+var field_info := {} # def -> {name, tags, radius, lifetime}
+var cues: Array = [] # ring buffer of [pos, kind (0 reaction, 1 manipulate), age]
+var next_cue := 0
+var manip_slot := -1
+var field_alpha := 0.0 # animation clock for patterns
+
 
 func setup(p_sim, p_camera: Camera2D, p_pad) -> void:
 	sim = p_sim
@@ -76,6 +88,9 @@ func setup(p_sim, p_camera: Camera2D, p_pad) -> void:
 
 ## Drop per-world decoration (new encounter or world).
 func reset() -> void:
+	fields = PackedFloat32Array()
+	cues.clear()
+	next_cue = 0
 	flashes.clear()
 	trails.clear()
 	pops.clear()
@@ -120,6 +135,9 @@ func update_frame(delta: float, events: PackedInt32Array, p_ints: PackedInt32Arr
 				trauma = minf(1.0, trauma + 0.25 + 0.5 * strength)
 		elif t == EV_DIED and defeat_rings:
 			dead[_key(events[i + 1], events[i + 2])] = true
+		elif t == EV_REACTION or t == EV_MANIPULATE:
+			# Position travels in the event's c pair (contract v6).
+			_cue(Vector2(events[i + 5], events[i + 6]), 0 if t == EV_REACTION else 1)
 	if not dead.is_empty():
 		_spawn_pops(dead)
 	# Bounded audio: at most a few voices per frame; more simultaneous hits = louder.
@@ -136,6 +154,10 @@ func update_frame(delta: float, events: PackedInt32Array, p_ints: PackedInt32Arr
 			flashes.erase(k)
 	for p in pops:
 		p[2] += delta
+	for c in cues:
+		c[2] += delta
+	field_alpha += delta
+	fields = sim.phenomena_buffer()
 	trauma = maxf(0.0, trauma - delta * 2.5)
 	if camera:
 		var s := trauma * trauma * max_shake_px * shake_scale
@@ -143,6 +165,56 @@ func update_frame(delta: float, events: PackedInt32Array, p_ints: PackedInt32Arr
 	_update_trails()
 	queue_redraw()
 	update_usec = Time.get_ticks_usec() - t0
+
+
+func _cue(pos: Vector2, kind: int) -> void:
+	var c := [pos, kind, 0.0]
+	if cues.size() < MAX_CUES:
+		cues.append(c)
+	else:
+		cues[next_cue] = c
+		next_cue = (next_cue + 1) % MAX_CUES
+
+
+func _info(def: int) -> Dictionary:
+	if not field_info.has(def):
+		field_info[def] = sim.phenomenon_info(def)
+	return field_info[def]
+
+
+## Fields: low-alpha fill plus a non-colour pattern per tag (hot = jagged flicker edge,
+## wet = inner ripple ring, mobile+hot+wet = drifting puffs), fading with lifetime.
+func _draw_fields() -> void:
+	for r in fields.size() / FIELD_STRIDE:
+		var o := r * FIELD_STRIDE
+		var pos := Vector2(fields[o + 4], fields[o + 5])
+		var rad := fields[o + 8]
+		var info := _info(int(fields[o + 2]))
+		var tags: PackedStringArray = info.get("tags", PackedStringArray())
+		var life: float = maxf(1.0, float(info.get("lifetime", 1)))
+		var fade := clampf(fields[o + 9] / minf(60.0, life), 0.25, 1.0)
+		var hot := tags.has("hot")
+		var wet := tags.has("wet")
+		var col := Color(1.0, 0.5, 0.15) if hot and not wet else (Color(0.85, 0.9, 1.0) if hot and wet else Color(0.3, 0.6, 1.0))
+		draw_circle(pos, rad, Color(col, 0.14 * fade))
+		if hot and not wet:
+			var pts := PackedVector2Array()
+			for k in 25:
+				var a := TAU * k / 24.0
+				var j := 1.0 + 0.06 * sin(a * 7.0 + field_alpha * 9.0)
+				pts.append(pos + Vector2.from_angle(a) * rad * j)
+			draw_polyline(pts, Color(col, 0.75 * fade), 2.0)
+		elif hot and wet:
+			for k in 6:
+				var a := TAU * k / 6.0 + field_alpha * 0.6
+				draw_circle(pos + Vector2.from_angle(a) * rad * 0.55, rad * 0.22, Color(col, 0.22 * fade))
+			draw_arc(pos, rad, 0, TAU, 32, Color(col, 0.6 * fade), 2.0)
+		else:
+			draw_arc(pos, rad, 0, TAU, 32, Color(col, 0.6 * fade), 2.0)
+			draw_arc(pos, rad * (0.4 + 0.3 * fposmod(field_alpha, 1.0)), 0, TAU, 24, Color(col, 0.35 * fade), 1.5)
+		if fields[o + 11] > 0.5:
+			var v := Vector2(fields[o + 4] - fields[o + 6], fields[o + 5] - fields[o + 7])
+			draw_line(pos, pos + v.normalized() * (rad + 18.0), Color(col, 0.8), 3.0)
 
 
 ## Rings at the last rendered position of each defeated actor (previous frame snapshot).
@@ -189,6 +261,12 @@ func _update_trails() -> void:
 
 func _draw() -> void:
 	var t0 := Time.get_ticks_usec()
+	_draw_fields()
+	for c in cues:
+		var k: float = c[2] / 0.5
+		if k < 1.0:
+			var cc := Color(1.0, 0.9, 0.5) if c[1] == 0 else Color(0.8, 0.95, 1.0)
+			draw_arc(c[0], 20.0 + 70.0 * k, 0, TAU, 24, Color(cc, 0.9 * (1.0 - k)), 3.0)
 	# Defeat rings first and in grey, so live threats and telegraphs read on top.
 	for p in pops:
 		var k: float = p[2] / POP_SECONDS
@@ -282,6 +360,7 @@ func _draw_targeting() -> void:
 	if preview.get("has_target", false):
 		var tp: Vector2 = preview.target_pos
 		draw_arc(tp, 22.0, 0, TAU, 24, Color(1.0, 0.85, 0.3, 0.8), 2.0)
+	_draw_manipulate_preview()
 	for d in pad.drags():
 		var hb := _hitbox(sim.player_slot_action(d.slot))
 		var dir: Vector2 = d.aim.normalized()
@@ -292,6 +371,34 @@ func _draw_targeting() -> void:
 			draw_arc(spot, float(hb.get("radius", 30.0)), 0, TAU, 32, Color(1, 1, 1, 0.7), 2.0)
 		else:
 			draw_line(p, p + dir * 140.0, Color(1, 1, 1, 0.5), 3.0)
+
+
+## Manipulate preview: the source the same resolver would pick (tap or current drag),
+## and the Draw destination. Same rules as execution (ADR 0007 pattern).
+func _draw_manipulate_preview() -> void:
+	if manip_slot < 0:
+		for i in sim.slot_count():
+			if sim.slot_name(i) == "manipulate":
+				manip_slot = i
+	if manip_slot < 0:
+		return
+	var aim := Vector2.ZERO
+	for d in pad.drags():
+		if d.slot == manip_slot:
+			aim = d.aim
+	var m: Dictionary = sim.player_preview_manipulate(manip_slot, aim)
+	if m.is_empty():
+		return
+	if m.has_source:
+		var sp: Vector2 = m.source_pos
+		for k in 8: # dashed highlight ring
+			draw_arc(sp, 26.0, TAU * k / 8.0, TAU * (k + 0.55) / 8.0, 6, Color(1, 1, 1, 0.9), 3.0)
+		if m.verb == "draw":
+			var dp: Vector2 = m.dest
+			draw_line(sp, dp, Color(0.6, 0.85, 1.0, 0.6), 2.0)
+			draw_arc(dp, 12.0, 0, TAU, 16, Color(0.6, 0.85, 1.0, 0.9), 2.0)
+	elif aim != Vector2.ZERO:
+		draw_arc(m.dest, 16.0, 0, TAU, 16, Color(1, 1, 1, 0.35), 2.0) # standalone: nothing eligible
 
 
 ## Placeholder impact sound: 70 ms decaying low sine with a noise click.

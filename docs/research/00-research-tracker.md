@@ -25,3 +25,17 @@ Research run 2026-11-29. See [owner vision](00-owner-vision.md) for the pinned m
 ## Resume after owner review
 
 The owner approved both pre-M4 scope questions. The [M4 scope brief](synthesis/m4-scope-brief.md) captures the approved directions and candidate exit criteria. GitHub confirmed PR #5 merged into `main` at `41a470ad12ae09860dde2eefb9d8f3b66072a4ae`. M4 still awaits explicit implementation authorization. Later decision windows and their prerequisite evidence are tracked in the [decision register](synthesis/decision-register.md) and [roadmap proposal](synthesis/roadmap-proposal.md).
+
+## Post-research designer review
+
+Reviewed research baseline `21a9eed8af306e65fc7e936f69f7ace81bdbd91d`. GitHub reconfirmed main at merged PR #5 commit `41a470ad12ae09860dde2eefb9d8f3b66072a4ae` and PR #6 open at `54165e28374636d728c29f8b3cb9686acaa47500`. Original session reports and the 18 approved R1/R2 decisions are preserved. Use the consolidated decision register for current status.
+
+| Item | State | Output and dependency |
+| --- | --- | --- |
+| R4.1 | COMPLETE for research and independent review | [Mass destruction](R04.1-mass-destruction.md) extends R1/R3/R4/R11. Device trials await M4. |
+| Targeted synthesis | OWNER APPROVED · DESIGNER REVIEW PENDING | [Resolution log](synthesis/designer-review-resolution.md) and [M4 brief](synthesis/m4-scope-brief.md) record approval of M4 destruction acceptance, M6.5 discovery and gate policy. |
+| R5.1 | DEFERRED · brief ready | [Magic workshop](followups/R05.1-creative-magic-workshop.md), after M4 validation and before M5 implementation. |
+| R11.1 | DEFERRED · brief ready | [Spectacle workshop](followups/R11.1-magical-spectacle.md), alongside M5 design before M6.5 validation. |
+| R8.1 | DEFERRED · brief ready | [Survival escalation](followups/R08.1-survival-power-escalation.md), after M6.5 before survival design lock. |
+
+After final external designer sign-off, reconcile PR #6 and update the authoritative milestones through separately authorized work. M4 implementation requires explicit authorization.

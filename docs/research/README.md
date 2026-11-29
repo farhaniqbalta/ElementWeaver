@@ -1,11 +1,12 @@
 # Element Weaver design research
 
-Start with the [candidate design](synthesis/design-proposal.md) and [owner questionnaire](synthesis/owner-questionnaire.md). The [owner vision](00-owner-vision.md) records the reviewed revisions and PR status. The [approved baseline](00-approved-decisions.md) links both preserved original reports. Terms are defined in the [glossary](glossary.md).
+For final owner and designer review, start with the [designer review resolution](synthesis/designer-review-resolution.md), then read the [candidate design](synthesis/design-proposal.md) and [owner questionnaire](synthesis/owner-questionnaire.md). The [owner vision](00-owner-vision.md) records the reviewed revisions and PR status. The [approved baseline](00-approved-decisions.md) links both preserved original reports. The [decision register](synthesis/decision-register.md) is authoritative for current approvals. The individual reports preserve historical wording. Terms are defined in the [glossary](glossary.md).
 
 | Session | Report |
 | --- | --- |
 | R3 | [Relaxing power fantasy](R03-relaxing-power-fantasy.md) |
 | R4 | [Horde combat](R04-horde-combat.md) |
+| R4.1 | [Satisfying mass destruction](R04.1-mass-destruction.md) |
 | R5 | [Element design](R05-element-design.md) |
 | R6 | [Progression](R06-progression.md) |
 | R7 | [Touchscreen ergonomics](R07-touchscreen-ergonomics.md) |
@@ -26,3 +27,9 @@ Start with the [candidate design](synthesis/design-proposal.md) and [owner quest
 - [Research tracker and resume instructions](00-research-tracker.md)
 
 Research recommendations and validation plans await owner and designer review. M4 remains on hold.
+
+## Deferred briefs
+
+- [R5.1 Creative magic design workshop](followups/R05.1-creative-magic-workshop.md), after M4 validation and before M5 implementation.
+- [R11.1 Extraordinary magical spectacle](followups/R11.1-magical-spectacle.md), alongside M5 design and before M6.5 validation.
+- [R8.1 Survival power escalation](followups/R08.1-survival-power-escalation.md), after M6.5 validation and before finalizing survival design.

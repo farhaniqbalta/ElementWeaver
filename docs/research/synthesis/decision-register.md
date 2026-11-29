@@ -9,7 +9,11 @@ The 8 R1 and 10 R2 entries in the [approved decision register](../00-approved-de
 - **M4 enemy scope (R04-D02).** Start with swarm and rusher in one graybox with two approach patterns. A third archetype is conditional on the first two failing to create distinct choices.
 - **M4 pressure and testing (R03-D01, initial comparison in R03-D03, R04-D01).** Use one forgiving baseline and one optional harder playtest variant, with crowd workload measured separately. A broader assist design and final tuning remain open.
 
-These approvals cover design scope. The [M4 scope brief](m4-scope-brief.md) records the handoff.
+The owner subsequently approved the M4 dense destruction fixture and acceptance criteria (R04.1-D01), the three-level M6.5 discovery bar (DR-D01), and the gameplay gate exception policy (DR-D03). These approvals cover design scope. The [designer review resolution](designer-review-resolution.md) records the outstanding designer review and the [M4 scope brief](m4-scope-brief.md) records the handoff.
+
+## Authority and historical reports
+
+This consolidated register governs current approval status. Original R1–R11 reports retain the status at the time they were written. A later approval is recorded here with its scope and leaves historical wording intact. A recommendation remains provisional unless this register records explicit approval.
 
 ## New decisions
 
@@ -57,3 +61,17 @@ The session column links to the full rationale and proposed experiments. Evidenc
 | R11-D02 | R11 | Bound presentation admission and aggregate overlap with protected cues. | Maximum effect per entity. | Cost and masking risk. S11-04–07, P02. | High rationale, low exact budget | M4/M7 | Profiling and presentation policy | PROTOTYPE AND COMPARE | Tune from device evidence |
 | R11-D03 | R11 | Independent motion, flash, audio controls and auxiliary supported haptics. | Fixed feedback. | Accessibility and platform limits. S11-08–10/P01. | High rationale | R7/M6.5/M11 | Audio/visual preferences | PROVISIONAL | Product settings before release |
 | R11-D04 | R11 | Pick renderer after matched hardware and authoring samples. | Layered 2D or stylized planar 3D. | Actual performance and authoring costs unknown. S11-04–07/P02. | Low prior | M7 and production re-gate | Renderer and asset pipeline | OWNER DECISION REQUIRED | Before production art commitment |
+
+## Designer review recommendations
+
+| Decision | Recommended direction and alternative | Basis and confidence | Status and approval |
+| --- | --- | --- | --- |
+| R04.1-D01 | Add the dense vulnerable variant under the same two-role/default-pressure baseline. Alternative is testing only ordinary mixed encounters. | R1-A02/A06, R04-D01/D02, S04-01, S11-01. High fit, untested player outcome. M4. | OWNER-APPROVED for the fixture and acceptance criteria. Final designer review, counts and tuning remain open. |
+| R04.1-D02 | Compare density, defeat cadence, impulse, grouping, aftermath, attack overlap and coverage. Use immediate small-group impact as the baseline. | S041-01/02, S03-05, S11-01/02 and R041-E01–07. Medium rationale, low treatment winner. M4. | PROTOTYPE AND COMPARE. Review observed results before choosing treatments. |
+| R04.1-D03 | Use presentation-only staged defeat. Defer authoritative spread, pull/compression mechanics and body physics. Alternative is introducing a gameplay cascade in M4. | P02, R11 and reviewed M4 scope. High boundary confidence. M4/M5. | DEFER. Review new primitives when a later gameplay proof needs them. |
+| DR-D01 | Require the three distinct M6.5 discovery levels plus two-element solo and environmental proof. The simpler alternative is a pair reaction plus product transport. | R1-A08, R2-D01–D10, R5, R8, S05-02 and S09-03 as precedents. High fit, untested content. M5/M6.5. | OWNER-APPROVED for the discovery bar. Final designer review is pending. Choose spells and transformation after R5.1. |
+| DR-D02 | Use six positive spectacle dimensions and choose the subset that supports each moment. Intensity-only scaling is a comparison. | R1-A06, R11, S11-01/02 and R4.1. High design fit, unknown best treatment. M4–M6.5. | PROVISIONAL. Review vocabulary now and application after R11.1. |
+| DR-D03 | Record test completion, experience evidence and explicit scope exception separately. The R1-A08 reward-free experiment is mandatory. | R1-A08 and P03's qualitative gate. High policy fit. M4 onward. | OWNER-APPROVED for the policy. Final designer review is pending. Any actual exception requires separate approval. |
+| DR-D04 | Run R5.1 after M4 and before M5 implementation, R11.1 alongside M5 design before M6.5 testing, and R8.1 after M6.5 before survival design lock. Alternative is deciding content before playtest evidence. | R4.1, R5/R8/R11 and the external review. High sequencing fit. M4–M10. | DEFER workshop execution. Confirm timing and review workshop outputs at the respective milestones. |
+
+[Review change log](designer-review-resolution.md)

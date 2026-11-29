@@ -19,6 +19,12 @@ The candidate direction preserves all 18 approved R1/R2 decisions. Several playt
 | Spectacle vs clarity and thermal headroom | R4/R5/R7/R9/R10/R11, R1-A06 and existing workload | Protect authoritative danger and target semantics. Vary decoration in Godot. Profile dense and sustained workloads and re-gate chosen production presentation. Native iPad Core Haptics are unavailable. |
 | Immediate fun vs new content scope | All, R1-A08 | M6.5 gates further scope through repeatable intrinsic play. One arena and representative patterns first. Use strong player preferences to distinguish usability, boredom and tuning. |
 
+## Targeted designer review
+
+R4.1 strengthens the felt-power test without expanding M4's roster or pressure profiles. The [M4 acceptance criteria](gameplay-validation-plan.md#m4-mass-destruction-acceptance) require satisfying ordinary casts and a dense clear that visibly changes the arena while movement and threat cues still work. Actual death state is immediate in every presentation test.
+
+At M6.5, pair interaction and deliberate product movement demonstrate the first two discovery levels. A third level requires a further gameplay transformation with its own tactical outcome. The reward-free playtest must be completed and logged even if the qualitative result falls short. An explicit owner scope exception records the bounded follow-up separately and leaves the shortfall visible. [Designer review resolution](designer-review-resolution.md)
+
 ## PR #6 reconciliation
 
 | Proposal at reviewed head | Disposition in this package |
@@ -26,7 +32,7 @@ The candidate direction preserves all 18 approved R1/R2 decisions. Several playt
 | Combat-first identity and qualitative gates | Retain direction. Add reward-free protocol and explicit M4 encounter quality criteria beside engineering. Exact test duration remains tunable. |
 | Small horde roster, stagger and poise | Prioritize two roles and compare interruption/vulnerability. Defer a general poise resource until a validated need. |
 | Elemental identity and M6 swaps | Retain. Require participant-role semantics, bounded queues and explicit full-loadout choices and effect continuity. Compare meter policies and expanded capacity. |
-| M6.5 content, then M7+ | Retain milestone and extend the study with ambient source and quick reset. M6.5 content and setup path can become the player-facing sandbox foundation. |
+| M6.5 content, then M7+ | Retain milestone and require three distinct discovery levels with ambient source and quick reset. M6.5 content and setup path can become the player-facing sandbox foundation. |
 | M8 primer and grace | Retain primer. Restrict autonomous consumption more strongly for the initial role. A separate finisher can test the grace proposal later. Adopt owner automatic recovery as a requirement for any viable lifecycle option. |
 | M9 sources and lighting | Keep minimum source trial earlier. Review mechanical light before implementing targeting and AI gating. |
 | M10b bounded behavioural hooks | Preserve constrained options with run-only choices. Start with one demonstrated hook. Compare economy presentation after testing the actual choices. |
@@ -71,3 +77,5 @@ R3/R6/R8 were compared against the approved reward-free and capable-start decisi
 | R11 | Independent engagement review checked the experimental contrast and historical M3b figures. Added representative stress parts, the companion chronology conflict, identity semantics and exact planned M7 thresholds. |
 
 Three specialized researchers drafted six reports and provided independent reviews where available. The orchestrator drafted R6/R8/R11 and independently reviewed the remaining delegated reports. Agent capacity ended after the listed independent reviews. The work continued with orchestrator review and final consistency checks.
+
+For the targeted revision, an independent reviewer checked R4.1, the M4 brief, M6.5 discovery and gate plan, roadmap, deferred briefs and selected sources and core paths. The revision now records actual attack overlap, body blocking and realized hit counts, separates lethal visual motion from survivor knockback, and records the source-assisted chain separately from source-free pair viability. [Designer review resolution](designer-review-resolution.md)

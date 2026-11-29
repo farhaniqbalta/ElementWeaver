@@ -95,7 +95,10 @@ Every finding was verified against `4631550` before it was changed. "Fails on or
 - `scripts/check.sh` passes: fmt; clippy with both feature sets; 64 core, 27 action, **22 horde**, 4 replay and 2 bridge tests under both feature sets; production and dev smoke tests (now including tick and run stats); the decorative-feedback test in both flavours; and the main scene loading headless.
 - Six of the new horde tests fail against `4631550`. The other three (unobstructed attack, rejected transition, replacement replay) confirm behaviour that was already correct.
 - Headless benchmark comparison: [bench/m4 v1](../bench/m4-horde.md#v1-results-pr-7-review-corrections). p50 is +10–15 µs per tick from the clear-path check; p99 and max did not regress.
-- **Device rerun pending:** the corrected build was installed, but the launch was refused because the iPad was locked. No v1 device numbers yet.
+- **Device rerun (v1, reference iPad):** done on the second attempt; the first was refused because the iPad was locked.
+  - No frame over 16.7 ms across complete windows; ≤ 0.5% of frames over 8.33 ms.
+  - True tick p99 1.02 ms at 300 and 1.31 ms at 500; no tick over 4 ms; no dropped ticks.
+  - Details: [bench/m4 v1](../bench/m4-horde.md#device-reference-ipad-spec-v1).
 
 ### Deferred technical debt (for M7)
 - **Repeated full scans per tick:** spawner live count, encounter status, the think pass, `pressure_metrics` and `committed_attacks`. Fold them into one pass, or keep counters, if they show up at the M7 sustained gate.

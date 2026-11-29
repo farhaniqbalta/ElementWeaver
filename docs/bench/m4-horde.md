@@ -126,5 +126,45 @@ Compared with the v0 headless run above (same machine, same workloads):
 - **Defeat counts are essentially unchanged.** State hashes changed, as expected from the behaviour corrections.
 - **Not material** against the 4 ms sim tick budget.
 
-### Device (reference iPad)
-**Pending.** The corrected build installed, but the launch was refused because the iPad was locked ("Unable to launch … because the device was not, or could not be, unlocked"). No v1 device numbers have been produced. Rerun: `scripts/bench-ios.sh <udid> 420 horde`, with the iPad unlocked.
+### Device (reference iPad), spec v1
+- **Run:** `20261129T164925Z-A6C30053`, built from `37d8d69` (production bridge, release). iPad13,4, 120 Hz, debug HUD visible, seed 42, 20 s windows (every frame counted), 1,201 tick samples per window. Thermal state not recorded; the run followed earlier benchmark sessions the same day.
+
+| Workload | Bars | Frame ms p50 / p99 / max | > 8.33 ms | > 16.7 ms | **Tick µs p50 / p99 / max** | Ticks > 4 ms | Dropped ticks | Nav rebuilds (µs avg) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| horde300 | damaged | 8.33 / 8.33 / 8.33 | 0 | 0 | 323 / 1018 / 1073 | 0 | 0 | 200 (235) |
+| horde300 | off | 8.33 / 8.33 / 12.23 | 6 | 0 | 318 / 1014 / 1070 | 0 | 0 | 200 (232) |
+| horde300 | all | 8.33 / 8.33 / 12.24 | 6 | 0 | 371 / 1030 / 1095 | 0 | 0 | 200 (246) |
+| horde500 | damaged | 8.33 / 8.33 / 13.00 | 5 | 0 | 648 / 1290 / 1350 | 0 | 0 | 204 (247) |
+| horde500 | off | 8.33 / 8.33 / 13.79 | 4 | 0 | 657 / 1313 / 1347 | 0 | 0 | 204 (255) |
+| horde500 | all | 8.33 / 8.33 / 14.53 | 3 | 0 | 665 / 1310 / 1345 | 0 | 0 | 204 (271) |
+| concentrated300 | damaged | 8.33 / 8.33 / 9.09 | 11 | 0 | 324 / 612 / 835 | 0 | 0 | 69 (221) |
+| concentrated300 | off | 8.33 / 8.33 / 9.25 | 10 | 0 | 325 / 616 / 840 | 0 | 0 | 69 (220) |
+| concentrated300 | all | 8.33 / 8.33 / 9.27 | 10 | 0 | 327 / 659 / 820 | 0 | 0 | 69 (227) |
+| dense | damaged | 8.33 / 8.33 / 10.81 | 8 | 0 | 154 / 716 / 922 | 0 | 0 | 187 (226) |
+| dense | off | 8.33 / 8.33 / 11.57 | 7 | 0 | 155 / 696 / 974 | 0 | 0 | 187 (231) |
+| dense | all | 8.33 / 8.33 / 12.34 | 6 | 0 | 152 / 636 / 839 | 0 | 0 | 187 (223) |
+
+**Findings (v1):**
+- **Frames:** across complete windows, no frame exceeded 16.7 ms. At most 11 of ~2,400 frames per window (≤ 0.5%) exceeded the 8.33 ms 120 Hz budget; the worst frame was 14.53 ms.
+- **True per-tick cost:** p99 1.02 ms at 300 and 1.31 ms at 500, max 1.35 ms. No tick exceeded 4 ms and the clock dropped no ticks.
+- **Versus v0:** the old frame-averaged `sim_us/tick` p99 (946 / 1218 µs) understated tick p99 only slightly (1018 / 1290 µs, which includes the P1.2 clear-path check). `feedback.gd` and health-bar costs match v0 (raw lines below).
+- These are early characterization results. **The M7 sustained gate is not claimed:** no 30-minute run, no thermal or memory recording, no representative M7 combat load.
+
+Raw:
+```
+bench run_id=20261129T164925Z-A6C30053
+BENCH-HEADER run_id=20261129T164925Z-A6C30053 mode=horde model=iPad13,4 os=iOS godot=4.7.2-stable (official) build=release contract=v5 renderer=mobile screen_hz=120 warmup=3.0s window=20.0s seed=42 overlay=hud
+BENCH workload=horde300 health_bars=damaged frames=2401 ticks=1201 live_avg=300 | frame_ms p50=8.33 p99=8.33 max=8.33 over8.33=0 over16.7=0 | tick_us p50=323 p99=1018 max=1073 samples=1201 over4ms=0 dropped_ticks=0 | sim_frame_us_per_tick avg=388 p99=1020 | buffer_us avg=47 p99=120 | snapshot_us avg=22 p99=47 | feedback_us avg=806 p99=1766 | events/frame avg=1.0 max=330 | nav rebuilds=200 avg_us=235 max_us=332
+BENCH workload=horde300 health_bars=off frames=2400 ticks=1201 live_avg=300 | frame_ms p50=8.33 p99=8.33 max=12.23 over8.33=6 over16.7=0 | tick_us p50=318 p99=1014 max=1070 samples=1201 over4ms=0 dropped_ticks=0 | sim_frame_us_per_tick avg=382 p99=1016 | buffer_us avg=48 p99=112 | snapshot_us avg=22 p99=43 | feedback_us avg=794 p99=1761 | events/frame avg=1.0 max=330 | nav rebuilds=200 avg_us=232 max_us=383
+BENCH workload=horde300 health_bars=all frames=2400 ticks=1201 live_avg=300 | frame_ms p50=8.33 p99=8.33 max=12.24 over8.33=6 over16.7=0 | tick_us p50=371 p99=1030 max=1095 samples=1201 over4ms=0 dropped_ticks=0 | sim_frame_us_per_tick avg=404 p99=1033 | buffer_us avg=39 p99=103 | snapshot_us avg=19 p99=40 | feedback_us avg=1003 p99=1889 | events/frame avg=1.0 max=330 | nav rebuilds=200 avg_us=246 max_us=340
+BENCH workload=horde500 health_bars=damaged frames=2400 ticks=1201 live_avg=500 | frame_ms p50=8.33 p99=8.33 max=13.00 over8.33=5 over16.7=0 | tick_us p50=648 p99=1290 max=1350 samples=1201 over4ms=0 dropped_ticks=0 | sim_frame_us_per_tick avg=636 p99=1293 | buffer_us avg=49 p99=148 | snapshot_us avg=30 p99=62 | feedback_us avg=1078 p99=2325 | events/frame avg=1.6 max=471 | nav rebuilds=204 avg_us=247 max_us=330
+BENCH workload=horde500 health_bars=off frames=2400 ticks=1201 live_avg=500 | frame_ms p50=8.33 p99=8.33 max=13.79 over8.33=4 over16.7=0 | tick_us p50=657 p99=1313 max=1347 samples=1201 over4ms=0 dropped_ticks=0 | sim_frame_us_per_tick avg=646 p99=1320 | buffer_us avg=49 p99=147 | snapshot_us avg=30 p99=66 | feedback_us avg=1064 p99=2304 | events/frame avg=1.6 max=471 | nav rebuilds=204 avg_us=255 max_us=395
+BENCH workload=horde500 health_bars=all frames=2400 ticks=1201 live_avg=500 | frame_ms p50=8.33 p99=8.33 max=14.53 over8.33=3 over16.7=0 | tick_us p50=665 p99=1310 max=1345 samples=1201 over4ms=0 dropped_ticks=0 | sim_frame_us_per_tick avg=675 p99=1313 | buffer_us avg=37 p99=84 | snapshot_us avg=26 p99=39 | feedback_us avg=1325 p99=2373 | events/frame avg=1.6 max=471 | nav rebuilds=204 avg_us=271 max_us=325
+BENCH workload=concentrated300 health_bars=damaged frames=2400 ticks=1201 live_avg=300 | frame_ms p50=8.33 p99=8.33 max=9.09 over8.33=11 over16.7=0 | tick_us p50=324 p99=612 max=835 samples=1201 over4ms=0 dropped_ticks=0 | sim_frame_us_per_tick avg=357 p99=614 | buffer_us avg=47 p99=115 | snapshot_us avg=23 p99=47 | feedback_us avg=767 p99=2190 | events/frame avg=1.4 max=408 | nav rebuilds=69 avg_us=221 max_us=323
+BENCH workload=concentrated300 health_bars=off frames=2400 ticks=1201 live_avg=300 | frame_ms p50=8.33 p99=8.33 max=9.25 over8.33=10 over16.7=0 | tick_us p50=325 p99=616 max=840 samples=1201 over4ms=0 dropped_ticks=0 | sim_frame_us_per_tick avg=358 p99=622 | buffer_us avg=48 p99=114 | snapshot_us avg=23 p99=45 | feedback_us avg=752 p99=2219 | events/frame avg=1.4 max=408 | nav rebuilds=69 avg_us=220 max_us=319
+BENCH workload=concentrated300 health_bars=all frames=2400 ticks=1201 live_avg=300 | frame_ms p50=8.33 p99=8.33 max=9.27 over8.33=10 over16.7=0 | tick_us p50=327 p99=659 max=820 samples=1201 over4ms=0 dropped_ticks=0 | sim_frame_us_per_tick avg=368 p99=661 | buffer_us avg=39 p99=108 | snapshot_us avg=20 p99=40 | feedback_us avg=957 p99=2298 | events/frame avg=1.4 max=408 | nav rebuilds=69 avg_us=227 max_us=472
+BENCH workload=dense health_bars=damaged frames=2400 ticks=1201 live_avg=86 | frame_ms p50=8.33 p99=8.33 max=10.81 over8.33=8 over16.7=0 | tick_us p50=154 p99=716 max=922 samples=1201 over4ms=0 dropped_ticks=0 | sim_frame_us_per_tick avg=197 p99=723 | buffer_us avg=36 p99=86 | snapshot_us avg=15 p99=34 | feedback_us avg=380 p99=1032 | events/frame avg=0.4 max=93 | nav rebuilds=187 avg_us=226 max_us=453
+BENCH workload=dense health_bars=off frames=2400 ticks=1201 live_avg=86 | frame_ms p50=8.33 p99=8.33 max=11.57 over8.33=7 over16.7=0 | tick_us p50=155 p99=696 max=974 samples=1201 over4ms=0 dropped_ticks=0 | sim_frame_us_per_tick avg=197 p99=705 | buffer_us avg=36 p99=88 | snapshot_us avg=15 p99=37 | feedback_us avg=374 p99=1033 | events/frame avg=0.4 max=93 | nav rebuilds=187 avg_us=231 max_us=429
+BENCH workload=dense health_bars=all frames=2400 ticks=1201 live_avg=86 | frame_ms p50=8.33 p99=8.33 max=12.34 over8.33=6 over16.7=0 | tick_us p50=152 p99=636 max=839 samples=1201 over4ms=0 dropped_ticks=0 | sim_frame_us_per_tick avg=193 p99=645 | buffer_us avg=35 p99=84 | snapshot_us avg=14 p99=34 | feedback_us avg=439 p99=1109 | events/frame avg=0.4 max=93 | nav rebuilds=187 avg_us=223 max_us=361
+BENCH done run_id=20261129T164925Z-A6C30053
+```

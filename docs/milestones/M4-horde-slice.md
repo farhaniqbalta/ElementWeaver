@@ -1,0 +1,30 @@
+# M4 — Horde slice  **[early benchmark]**
+Validates horde scalability early, before elements and loadout build on the enemy model (requirements §8).
+
+Scope:
+- **Map data in the gameplay pack:**
+  - versioned JSON: static AABB/circle colliders, spawn points, source placements;
+  - cell walkability grid;
+  - validated at load.
+- Obstacle collision for movement (and for projectiles later).
+- **Flow field v1:**
+  - shared per (goal set × movement class);
+  - a **multi-source field toward the nearest allied target**, so player and companions both attract enemies;
+  - full rebuild on change for now, with its cost measured.
+- Enemies:
+  - chase, plus melee that reuses M3b actions;
+  - deterministic target selection with a retarget cooldown.
+- A simple spawner. A live-entity cap under churn.
+- `World::query_radius` uses a reusable scratch buffer (no per-call allocation).
+- **Horde workload spec v0** (`docs/bench/horde-workload.md`): enemy mix, arena, a scripted player via the replay harness, spawn churn.
+- Headless `--bench horde` scene. Debug views for the flow field and spawner.
+
+Exit:
+- Tests:
+  - flow field to multiple sources is correct;
+  - deterministic field rebuild after an obstacle change;
+  - live cap respected under churn;
+  - target selection deterministic;
+  - replay hash.
+
+iPad check: 300 and 500 enemy benchmark recorded (frame p50/p99/max, sim per-tick p99). This benchmark is re-run at the end of **every later milestone** to catch regressions.

@@ -126,3 +126,18 @@ Every finding was verified against `4631550` before it was changed. "Fails on or
 - **Owner pilot:** "control is good, but i felt like we need more enemies". Three runs, all cleared in under 25 s with little damage taken. Record: [playtests/M4-pilot-2026-11-30](../playtests/M4-pilot-2026-11-30.md).
 - **Owner chose** denser crowds and longer encounters. The play fixtures were retuned with pack data only (roughly 4× totals, extra waves of about 50 s, Dense peaking near 360 live). Pressure profiles, enemy stats and actions are unchanged. Values remain provisional.
 - **Benchmark:** the `dense` workload now replays the frozen `bench_dense` (the pre-pilot composition), so the v1 device results stay comparable. Its headless run matched exactly (570 defeats, 565 nav rebuilds). Capturing the tuned designed Dense fixture on device is pending, at final characterization.
+
+## M4 gameplay gate: owner-approved exception (2026-11-30)
+Recorded under [ADR 0009](../decisions/0009-gameplay-quality-gates.md) and [DR-D03](../design-decisions.md#dr-d03). The three outcomes are tracked independently.
+
+| Outcome | Result |
+| --- | --- |
+| 1. Required experiment (M4 gameplay acceptance protocol) | **Partial.** One pilot round, one participant (the owner), three runs. Lanes was not played, and the tuned fixtures have not been played. No formal session was run. Directional criteria and tolerances were not agreed with the designer. |
+| 2. Intended experience | **Inconclusive.** Supporting: the owner reported controls good, and large crowd clears occurred (23 defeats in one action). Contrary or unknown: population and pressure were too low (all runs under 25 s, 0–14 damage taken), and criteria 3, 4, 9, 10 and 11 have no direct observations. |
+| 3. Owner-approved scope exception | **Approved by the owner, 2026-11-30:** "okay we can balance the gameplay later, approve for now". |
+
+- **Bounded continuation:** M4 is accepted as engineering-complete, with gameplay provisional. Balancing (populations, pressure, timings, enemy health) is deferred. This exception authorizes only that continuation. It does not mark the experiment complete, and engineering and performance gates still apply.
+- **Risks:** pressure and population, rusher readability, approach-pattern choices, defeat readability and voluntary replay are unvalidated. R5.1 and M5 will build on an untuned slice.
+- **Follow-up:** a balance pass and a re-pilot of the tuned fixtures (including Lanes), then designer agreement on criteria and tolerances, then the formal session in the [protocol](../playtests/M4-protocol-draft.md).
+- **Retest trigger (proposed; the owner may change it):** before the M4 results are supplied to R5.1 as its input, and in any case no later than the M6.5 gameplay gate.
+- **Outstanding characterization item:** a release-build device capture of the tuned designed Dense fixture (the v1 device run used the frozen pre-pilot composition).

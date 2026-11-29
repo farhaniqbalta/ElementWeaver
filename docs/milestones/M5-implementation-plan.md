@@ -1,6 +1,6 @@
 # M5 implementation plan (for review)
 
-**Status:** **Draft for owner and designer review. Implementation is not authorized.** Scope: [M5 spec](M5-elements-reactions.md). Content: [R51-D01–D07, R51-R01](../design-decisions.md#r51-workshop-review-2026-11-30).
+**Status:** **Review questions answered (all A, 2026-11-30). Implementation is not yet authorized.** Scope: [M5 spec](M5-elements-reactions.md). Content: [R51-D01–D07, R51-R01](../design-decisions.md#r51-workshop-review-2026-11-30).
 
 **Constraints carried forward:**
 - deterministic replay;
@@ -160,7 +160,16 @@ Every field carries its owner, captured team, credited actor and contributors.
 - Balancing of M4 enemies (deferred to M6.5).
 - Final Ultimate charge rules.
 
-## 7. Review questions (answer before authorization)
+## 7. Review questions (answered by the owner, 2026-11-30: all A)
+**Owner answers: 1A 2A 3A 4A 5A.**
+1. Phenomena live in a separate store.
+2. Add the `mass` stat (default 1.0).
+3. S1 selection is the default, with S2 as a comparison setting.
+4. Reaction and manipulate events carry positions.
+5. The owner plays the M5a checkpoint, and the designer reviews the recording and notes.
+
+Implementation still needs explicit authorization.
+
 1. **Phenomena as a separate store** (§2.1)? **A.** Separate store (recommended). **B.** Fields as entities.
 2. **Add the `mass` stat** (§2.5)? **A.** Yes, default 1.0 so M3b/M4 behaviour is unchanged (recommended). **B.** No; impulses ignore weight.
 3. **Manipulate selection** (§2.6)? **A.** Implement S1 as default and S2 as a comparison setting (recommended). **B.** S1 only. **C.** A different model.

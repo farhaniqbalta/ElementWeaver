@@ -190,10 +190,10 @@ impl World {
         if contributors.len() < MAX_CONTRIBUTORS && !contributors.contains(&actor) {
             contributors.push(actor);
         }
-        let origin = Origin {
-            lineage: f.lineage.saturating_add(1),
-            ..caster
-        };
+        // A deliberate player action restarts lineage: the cascade limit counts automatic
+        // reaction generations, so a legitimate new action can always restart an
+        // interaction (R2 §8).
+        let origin = caster;
         match t.verb {
             Verb::Vent => {
                 let v = def.on_vent.expect("eligibility checked");
@@ -218,6 +218,7 @@ impl World {
                     nf.credited = actor;
                     nf.owner_team = caster.owner_team;
                     nf.contributors = contributors;
+                    nf.lineage = 0;
                 }
             }
         }

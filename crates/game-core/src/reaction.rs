@@ -436,7 +436,9 @@ impl World {
         let rules = pack.rules();
         let tick = self.tick;
         // Forget contacts of dead fields and elapsed cooldowns.
-        let live: Vec<u64> = self.fields.iter().map(|(_, f)| f.serial).collect();
+        // Slot order is not serial order once slots are reused: sort before searching.
+        let mut live: Vec<u64> = self.fields.iter().map(|(_, f)| f.serial).collect();
+        live.sort_unstable();
         self.reactions.contacts.retain(|&(a, b, _, until)| {
             tick < until && live.binary_search(&a).is_ok() && live.binary_search(&b).is_ok()
         });

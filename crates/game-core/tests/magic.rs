@@ -749,3 +749,57 @@ fn draw_flow_carries_bodies_and_mass_resists() {
         "a 4x heavier body is carried far less ({dx2} vs {dx1})"
     );
 }
+
+#[test]
+fn contact_cooldown_survives_slot_reuse() {
+    // A rule that leaves both participants matching, with a long cooldown.
+    let mut w = variant_world(|j| {
+        j.replace(
+            r#""outputs": [ { "transform": { "who": "b", "into": "steam" } } ] }"#,
+            r#""outputs": [ { "damage": { "at": "b", "radius": 10, "amount": 1 } } ], "cooldown": 100 }"#,
+        )
+    });
+    let p = spawn(&mut w, "player", 100.0, 900.0);
+    let o = origin(&w, p);
+    let a = put(&mut w, "heat_patch", 900.0, 100.0, o); // slot 0
+    put(&mut w, "heat_patch", 900.0, 300.0, o); // slot 1
+    put(&mut w, "heat_patch", 900.0, 500.0, o); // slot 2
+    w.end_field(a, false); // free slot 0
+    put(&mut w, "heat_patch", 300.0, 500.0, o); // reuses slot 0 with a newer serial
+    put(&mut w, "wake", 360.0, 500.0, o); // slot 3, overlapping it
+    reactions(&mut w);
+    let mut fired = 0;
+    for _ in 0..60 {
+        w.step();
+        fired += reactions(&mut w).len();
+    }
+    assert_eq!(fired, 1, "the pair stays on cooldown");
+}
+
+#[test]
+fn repeating_the_route_in_place_is_not_cut_off_by_lineage() {
+    // S2 selection so each Vent picks the Steam at the aim point, not the patch.
+    let cfg = game_core::WorldConfig {
+        manipulate_select: 1,
+        ..*World::from_map(test_pack(), "test_arena", 3)
+            .unwrap()
+            .config()
+    };
+    let mut w = World::new(cfg, test_pack());
+    let p = caster(&mut w, 500.0, 900.0, 0);
+    let o = origin(&w, p);
+    put(&mut w, "heat_patch", 500.0, 700.0, o);
+    let steam_spot = Vec2::new(560.0, 700.0);
+    put(&mut w, "wake", steam_spot.x, steam_spot.y, o);
+    for cycle in 0..3 {
+        steps(&mut w, 2);
+        assert_eq!(
+            fields_named(&w, "steam").len(),
+            1,
+            "cycle {cycle}: Steam formed"
+        );
+        let d = steam_spot - w.entity(p).unwrap().pos;
+        press(&mut w, p, "manipulate", d * (1.0 / 220.0));
+        steps(&mut w, 30); // vent; the wet residue meets the patch again
+    }
+}

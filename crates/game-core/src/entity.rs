@@ -66,6 +66,10 @@ pub struct Brain {
     pub target: Option<EntityId>,
     /// Tick at which the target is next re-read from the flow field.
     pub retarget_at: u64,
+    /// Target the current attack was admitted against. It holds the admission
+    /// reservation for the attack's whole commitment (windup + active), even if `target`
+    /// changes meanwhile; cleared once the attack is no longer committed.
+    pub attack_target: Option<EntityId>,
 }
 
 impl Entity {

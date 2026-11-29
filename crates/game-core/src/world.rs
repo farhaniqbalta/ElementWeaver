@@ -1109,6 +1109,9 @@ impl World {
                         .target
                         .map_or(u64::MAX, |t| ((t.index as u64) << 32) | t.generation as u64));
                     mix(b.retarget_at);
+                    mix(b
+                        .attack_target
+                        .map_or(u64::MAX, |t| ((t.index as u64) << 32) | t.generation as u64));
                 }
             }
             for f in [

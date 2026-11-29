@@ -45,7 +45,17 @@ struct Sim {
     /// Benchmark workload replayed into the player's commands each tick.
     workload: Option<Workload>,
     workload_cmds: Vec<Command>,
+    /// Individual `World::step` durations (µs) since the last `reset_tick_stats`, bounded.
+    /// Diagnostics only: never read by the simulation, never hashed.
+    tick_us: Vec<f32>,
+    /// Per-tick maxima for playtest telemetry since the world started: (enemies within
+    /// 60 units of the player, blocked directions of 8, committed enemy attacks). Sampled
+    /// every tick outside benchmark workloads.
+    run_max: [u32; 3],
 }
+
+/// Bound on stored tick samples (~68 s at 60 Hz); later samples are not recorded.
+const MAX_TICK_SAMPLES: usize = 4096;
 
 #[godot_api]
 impl IRefCounted for Sim {
@@ -67,6 +77,8 @@ impl IRefCounted for Sim {
             colors: Vec::new(),
             workload: None,
             workload_cmds: Vec::new(),
+            tick_us: Vec::with_capacity(MAX_TICK_SAMPLES),
+            run_max: [0; 3],
         };
         sim.spawn_player();
         sim
@@ -91,6 +103,8 @@ impl Sim {
         self.clock = Clock::default();
         self.bouncers.clear();
         self.workload = None;
+        self.tick_us.clear();
+        self.run_max = [0; 3];
     }
 
     fn submit(&mut self, actor: EntityId, kind: CommandKind) {
@@ -607,10 +621,59 @@ impl Sim {
                     self.world.submit(*c);
                 }
             }
+            let tick_start = Instant::now();
             self.world.step();
+            if self.tick_us.len() < MAX_TICK_SAMPLES {
+                self.tick_us.push(tick_start.elapsed().as_secs_f32() * 1e6);
+            }
+            if self.workload.is_none() {
+                let (near, enc) = workload::pressure_metrics(&self.world, self.player, 60.0);
+                let committed = workload::committed_attacks(&self.world);
+                for (m, v) in self.run_max.iter_mut().zip([near, enc, committed]) {
+                    *m = (*m).max(v);
+                }
+            }
         }
         self.last_step_usec = t.elapsed().as_secs_f64() * 1e6;
         n as i64
+    }
+
+    /// Individual simulation tick durations since `reset_tick_stats`:
+    /// {samples, p50_us, p99_us, max_us, over_4ms, dropped_ticks (dropped by the clock's
+    /// catch-up cap since this world started)}.
+    #[func]
+    fn tick_stats(&self) -> VarDictionary {
+        let mut s = self.tick_us.clone();
+        s.sort_by(f32::total_cmp);
+        let pct = |q: f32| {
+            s.get(((s.len().max(1) - 1) as f32 * q) as usize)
+                .copied()
+                .unwrap_or(0.0)
+        };
+        let mut d = VarDictionary::new();
+        d.set("samples", s.len() as i64);
+        d.set("p50_us", pct(0.5));
+        d.set("p99_us", pct(0.99));
+        d.set("max_us", pct(1.0));
+        d.set("over_4ms", s.iter().filter(|&&t| t > 4000.0).count() as i64);
+        d.set("dropped_ticks", self.clock.dropped_ticks() as i64);
+        d
+    }
+
+    /// Tick-sampled run maxima since the world started: {max_near60, max_enclosure,
+    /// max_committed}. Not sampled during benchmark workloads.
+    #[func]
+    fn run_stats(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        d.set("max_near60", self.run_max[0] as i64);
+        d.set("max_enclosure", self.run_max[1] as i64);
+        d.set("max_committed", self.run_max[2] as i64);
+        d
+    }
+
+    #[func]
+    fn reset_tick_stats(&mut self) {
+        self.tick_us.clear();
     }
 
     /// Pausing or resuming also clears the player's transient input (held slots, input

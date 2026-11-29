@@ -236,8 +236,18 @@ impl Pack {
             let ai = a.ai.as_ref().map(|r| {
                 let nav = nav_names.iter().position(|n| *n == r.nav_class);
                 let slot = raw.slots.iter().position(|s| *s == r.attack_slot);
-                if nav.is_none() {
-                    errors.push(format!("{at}: ai.nav_class {:?} unknown", r.nav_class));
+                match nav {
+                    None => errors.push(format!("{at}: ai.nav_class {:?} unknown", r.nav_class)),
+                    // Walkable cells must fit the actor: clearance >= base radius.
+                    Some(n) if raw.nav_classes[n].clearance < base[StatId::Radius as usize] => {
+                        errors.push(format!(
+                            "{at}: radius {} exceeds ai.nav_class {:?} clearance {}",
+                            base[StatId::Radius as usize],
+                            r.nav_class,
+                            raw.nav_classes[n].clearance
+                        ))
+                    }
+                    _ => {}
                 }
                 match slot {
                     None => {
@@ -264,6 +274,7 @@ impl Pack {
                     role: roles.iter().position(|x| *x == r.role).unwrap_or(0) as u8,
                     attack_slot: SlotId(slot.unwrap_or(0) as u8),
                     attack_range: r.attack_range,
+                    attack_needs_clear_path: r.attack_needs_clear_path,
                 }
             });
             archetypes.push(Archetype {
@@ -559,6 +570,17 @@ mod tests {
         ] {
             assert!(e.contains(want), "missing error {want:?} in:\n{e}");
         }
+    }
+
+    #[test]
+    fn nav_class_clearance_must_fit_actor_radius() {
+        let bad = TEST_PACK_JSON.replace(
+            r#"{ "id": "large", "clearance": 16 }"#,
+            r#"{ "id": "large", "clearance": 10 }"#,
+        );
+        assert!(errors_for(&bad)
+            .join("\n")
+            .contains("radius 14 exceeds ai.nav_class \"large\" clearance 10"));
     }
 
     #[test]

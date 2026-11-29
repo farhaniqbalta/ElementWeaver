@@ -35,6 +35,8 @@ pub struct EncounterState {
     pub seq: u64,
     pub spawned: u64,
     pub dropped: u64,
+    /// Due requests whose position stayed blocked after collision correction.
+    pub rejected: u64,
 }
 
 impl EncounterState {
@@ -44,6 +46,7 @@ impl EncounterState {
         mix(self.seq);
         mix(self.spawned);
         mix(self.dropped);
+        mix(self.rejected);
         mix(self.groups.len() as u64);
         for g in &self.groups {
             mix(g.next_at);
@@ -67,6 +70,7 @@ pub struct EncounterStatus {
     pub pending: u32,
     pub spawned: u64,
     pub dropped: u64,
+    pub rejected: u64,
     /// Every wave has run and nothing is pending.
     pub waves_done: bool,
     /// Waves done and no spawned actor is alive.
@@ -76,6 +80,10 @@ pub struct EncounterStatus {
 impl World {
     /// Start (or restart) an encounter and select a pressure profile. The world must have
     /// been built from the encounter's map. Returns false (and changes nothing) otherwise.
+    ///
+    /// Transition policy: the previous encounter is torn down first. Its live actors are
+    /// despawned in slot order (Despawned events, no deaths or credit), so no actor keeps
+    /// a group index from the previous encounter definition.
     pub fn start_encounter(&mut self, encounter: usize, pressure: Option<usize>) -> bool {
         let pack = std::sync::Arc::clone(&self.pack);
         let Some(def) = pack.encounters().get(encounter) else {
@@ -83,6 +91,15 @@ impl World {
         };
         if self.map != Some(def.map) || pressure.is_some_and(|p| p >= pack.pressures().len()) {
             return false;
+        }
+        let leftovers: Vec<crate::entity::EntityId> = self
+            .entities
+            .iter()
+            .filter(|(_, e)| e.group.is_some())
+            .map(|(id, _)| id)
+            .collect();
+        for id in leftovers {
+            self.despawn(id);
         }
         self.pressure = pressure;
         self.encounter = Some(EncounterState {
@@ -100,6 +117,7 @@ impl World {
             seq: 0,
             spawned: 0,
             dropped: 0,
+            rejected: 0,
         });
         true
     }
@@ -117,6 +135,7 @@ impl World {
             pending: enc.pending.len() as u32,
             spawned: enc.spawned,
             dropped: enc.dropped,
+            rejected: enc.rejected,
             waves_done: done && enc.pending.is_empty(),
             cleared: done && enc.pending.is_empty() && live == 0,
         })
@@ -227,17 +246,24 @@ impl World {
                 break;
             }
             taken += 1;
+            budget -= 1; // rejected requests also consume budget: work stays bounded
             let g = &def.groups[p.group as usize];
-            let id = self.spawn_actor(g.archetype, p.pos);
-            let (w, h) = (self.cfg.width, self.cfg.height);
+            let r = pack
+                .archetype_def(g.archetype)
+                .map_or(1.0, |a| a.base_stats[crate::stats::StatId::Radius as usize]);
+            let pos = place_clear(p.pos, r, &colliders, self.cfg.width, self.cfg.height);
+            // Validate the corrected position; a still-blocked spot (e.g. a gap narrower
+            // than the actor) is rejected deterministically, never spawned inside a wall.
+            if colliders.iter().any(|c| c.overlaps(pos, r - 0.5)) {
+                enc.rejected += 1;
+                continue;
+            }
+            let id = self.spawn_actor(g.archetype, pos);
             if let Some(e) = self.entities.get_mut(id) {
                 e.group = Some(p.group);
-                place_clear(e, &colliders, w, h);
-                e.prev_pos = e.pos;
             }
             enc.spawned += 1;
             live += 1;
-            budget -= 1;
         }
         enc.pending.drain(..taken);
         self.encounter = Some(enc);
@@ -249,16 +275,17 @@ impl World {
     }
 }
 
-/// Move a freshly spawned actor inside the arena and out of static colliders.
-fn place_clear(e: &mut crate::entity::Entity, colliders: &[crate::map::Collider], w: f32, h: f32) {
-    let r = e.radius();
+/// Spawn position for radius `r` near `pos`: inside the arena and pushed out of static
+/// colliders (three passes). The caller validates the result.
+fn place_clear(mut pos: Vec2, r: f32, colliders: &[crate::map::Collider], w: f32, h: f32) -> Vec2 {
     for _ in 0..3 {
         for c in colliders {
-            if let Some(d) = c.push_out(e.pos, r) {
-                e.pos += d;
+            if let Some(d) = c.push_out(pos, r) {
+                pos += d;
             }
         }
-        e.pos.x = e.pos.x.clamp(r, (w - r).max(r));
-        e.pos.y = e.pos.y.clamp(r, (h - r).max(r));
+        pos.x = pos.x.clamp(r, (w - r).max(r));
+        pos.y = pos.y.clamp(r, (h - r).max(r));
     }
+    pos
 }

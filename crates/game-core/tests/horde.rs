@@ -526,3 +526,276 @@ fn stream_of_new_targets_cannot_lock_attacker_in_hitstop() {
         "ultimate completes despite a continuous stream of targets"
     );
 }
+
+// --- PR #7 engineering review regressions ---
+
+/// Test-arena world from a pack variant (pressure edits etc.).
+fn variant_world(edit: impl Fn(String) -> String) -> World {
+    let json = edit(game_core::testing::TEST_PACK_JSON.to_string());
+    assert_ne!(
+        json,
+        game_core::testing::TEST_PACK_JSON,
+        "variant must change the pack"
+    );
+    let pack = std::sync::Arc::new(game_core::Pack::from_json(&json).unwrap());
+    World::from_map(pack, "test_arena", 3).unwrap()
+}
+
+/// Committed enemy attacks (windup/active) whose locked aim points at `target`.
+fn committed_at(w: &World, target: EntityId) -> u32 {
+    let tp = w.entity(target).unwrap().pos;
+    let mut n = 0;
+    for (_, e) in w.entities().iter() {
+        let Some(c) = e.actions.as_ref().and_then(|a| a.current.as_ref()) else {
+            continue;
+        };
+        if e.brain.is_none() {
+            continue;
+        }
+        let ph = w.pack().action_def(c.action).unwrap().phase_at(c.t);
+        let toward = (tp - e.pos).normalize_or(Vec2::ZERO).dot(c.aim) > 0.95;
+        n += (matches!(ph, Some(Phase::Windup) | Some(Phase::Active)) && toward) as u32;
+    }
+    n
+}
+
+/// P1.1: an attacker that retargets during its windup keeps its admission reservation on
+/// the target it was admitted against, for both the total cap and a role cap.
+fn retarget_keeps_reservation(pressure: &str) {
+    let mut w = variant_world(|j| {
+        j.replace(
+        r#"{ "id": "default", "max_attackers": 2, "role_caps": { "rusher": 1 }, "attack_gap_ticks": 20, "retarget_ticks": 30 }"#,
+        pressure,
+    )
+    });
+    let p = spawn(&mut w, "player", 500.0, 800.0);
+    let a = spawn(&mut w, "rusher", 500.0, 700.0);
+    w.step(); // a admitted against p (lunge windup 30)
+    assert_eq!(committed_at(&w, p), 1);
+    // A closer goal appears next to a: it retargets mid-windup (retarget_ticks 2).
+    let q = spawn(&mut w, "ally", 500.0, 640.0);
+    for _ in 0..3 {
+        w.step();
+    }
+    assert_eq!(target_of(&w, a), Some(q), "a retargeted during windup");
+    // A second rusher in range of p must wait while a's attack on p is committed.
+    let b = spawn(&mut w, "rusher", 620.0, 800.0);
+    let mut b_started = false;
+    for t in 0..120 {
+        w.step();
+        assert!(
+            committed_at(&w, p) <= 1,
+            "tick {t}: reservation moved with the retarget"
+        );
+        b_started |= w
+            .entity(b)
+            .unwrap()
+            .actions
+            .as_ref()
+            .unwrap()
+            .current
+            .is_some();
+    }
+    assert!(
+        b_started,
+        "b attacks once a's commitment ends (reservation released)"
+    );
+}
+
+#[test]
+fn retarget_during_windup_keeps_total_cap_reservation() {
+    retarget_keeps_reservation(
+        r#"{ "id": "default", "max_attackers": 1, "role_caps": { "rusher": 5 }, "attack_gap_ticks": 0, "retarget_ticks": 2 }"#,
+    );
+}
+
+#[test]
+fn retarget_during_windup_keeps_role_cap_reservation() {
+    retarget_keeps_reservation(
+        r#"{ "id": "default", "max_attackers": 5, "role_caps": { "rusher": 1 }, "attack_gap_ticks": 0, "retarget_ticks": 2 }"#,
+    );
+}
+
+/// Rusher action starts, with whether the segment to `target` was clear at that moment.
+fn rusher_starts(
+    w: &mut World,
+    rusher: EntityId,
+    target: EntityId,
+    ev: &mut Vec<Event>,
+) -> Vec<bool> {
+    w.drain_events(ev);
+    let wall = w.map().unwrap().colliders.clone();
+    let mut out = Vec::new();
+    for e in ev.iter() {
+        if let Event::ActionStarted { actor, .. } = *e {
+            if actor == rusher {
+                let (a, b) = (w.entity(rusher).unwrap().pos, w.entity(target).unwrap().pos);
+                out.push(!wall.iter().any(|c| c.blocks_segment(a, b, 1.0)));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn target_in_range_behind_wall_is_not_attacked_and_enemy_navigates_around() {
+    let mut w = test_map_world();
+    // Player below the wall (y 480..520), rusher above it: edge gap 102 <= range 120.
+    let p = spawn(&mut w, "player", 500.0, 570.0);
+    let r = spawn(&mut w, "rusher", 500.0, 440.0);
+    let mut ev = Vec::new();
+    let mut attacks = Vec::new();
+    let mut max_dx: f32 = 0.0;
+    for _ in 0..900 {
+        w.step();
+        attacks.extend(rusher_starts(&mut w, r, p, &mut ev));
+        max_dx = max_dx.max((w.entity(r).unwrap().pos.x - 500.0).abs());
+        if !attacks.is_empty() {
+            break;
+        }
+    }
+    assert!(
+        max_dx > 300.0,
+        "rusher navigated around the wall end (moved {max_dx})"
+    );
+    assert!(
+        !attacks.is_empty(),
+        "rusher attacks once it has a clear path"
+    );
+    assert!(
+        attacks.iter().all(|&clear| clear),
+        "never attacks through the wall"
+    );
+}
+
+#[test]
+fn unobstructed_attack_is_unchanged() {
+    let mut w = test_map_world();
+    let p = spawn(&mut w, "player", 500.0, 800.0);
+    let r = spawn(&mut w, "rusher", 500.0, 700.0);
+    let mut ev = Vec::new();
+    w.step();
+    assert_eq!(
+        rusher_starts(&mut w, r, p, &mut ev),
+        vec![true],
+        "attacks on the first tick"
+    );
+}
+
+#[test]
+fn unreachable_target_does_not_cause_wall_pushing_pursuit() {
+    let pack = game_core::testing::test_pack();
+    let mut w = World::from_map(pack, "other_arena", 3).unwrap();
+    spawn(&mut w, "player", 500.0, 500.0); // sealed inside the box (x/y 430..570)
+    let s = spawn(&mut w, "swarm", 300.0, 500.0);
+    for _ in 0..180 {
+        w.step();
+    }
+    let e = w.entity(s).unwrap();
+    assert!(
+        e.pos.x < 400.0,
+        "holds instead of pressing into the box wall: {:?}",
+        e.pos
+    );
+    assert!(e.vel.length() < 1.0, "at rest: {:?}", e.vel);
+}
+
+#[test]
+fn replacing_encounter_with_fewer_groups_tears_down_previous_actors() {
+    let mut w = test_map_world();
+    spawn(&mut w, "player", 500.0, 900.0);
+    assert!(w.start_encounter(w.pack().encounter("test_wave").unwrap(), None));
+    let groups =
+        |w: &World| -> Vec<u16> { w.entities().iter().filter_map(|(_, e)| e.group).collect() };
+    // Free the cap from group-0 swarm until a group-1 rusher is alive.
+    for _ in 0..300 {
+        let swarm: Vec<_> = w
+            .entities()
+            .iter()
+            .filter(|(_, e)| e.group == Some(0))
+            .map(|(id, _)| id)
+            .collect();
+        for id in swarm {
+            w.despawn(id);
+        }
+        w.step();
+        if groups(&w).contains(&1) {
+            break;
+        }
+    }
+    assert!(groups(&w).contains(&1), "test_wave's second group is alive");
+    // test_single has one group: a leftover group-1 actor would index out of bounds.
+    assert!(w.start_encounter(w.pack().encounter("test_single").unwrap(), None));
+    assert!(groups(&w).is_empty(), "previous encounter actors torn down");
+    for _ in 0..120 {
+        w.step();
+    }
+    let g = groups(&w);
+    assert!(
+        !g.is_empty() && g.iter().all(|&g| g == 0),
+        "only the new encounter's group: {g:?}"
+    );
+    assert_eq!(w.encounter_status().unwrap().spawned, 3);
+}
+
+#[test]
+fn rejected_encounter_transition_changes_nothing() {
+    let mut w = test_map_world();
+    spawn(&mut w, "player", 500.0, 900.0);
+    assert!(w.start_encounter(w.pack().encounter("test_wave").unwrap(), None));
+    for _ in 0..30 {
+        w.step();
+    }
+    let before = w.state_hash();
+    // Different map: refused, with the running encounter and its actors untouched.
+    assert!(!w.start_encounter(w.pack().encounter("other_gap").unwrap(), None));
+    assert!(!w.start_encounter(999, None));
+    assert_eq!(w.state_hash(), before);
+    assert_eq!(w.encounter_index(), w.pack().encounter("test_wave"));
+}
+
+#[test]
+fn encounter_replacement_replays_identically() {
+    let run = || {
+        let mut w = test_map_world();
+        spawn(&mut w, "player", 500.0, 900.0);
+        w.start_encounter(
+            w.pack().encounter("test_wave").unwrap(),
+            w.pack().pressure("default"),
+        );
+        for t in 0..400 {
+            if t == 150 {
+                w.start_encounter(
+                    w.pack().encounter("test_single").unwrap(),
+                    w.pack().pressure("harder"),
+                );
+            }
+            if t == 250 {
+                w.start_encounter(w.pack().encounter("test_wave").unwrap(), None);
+            }
+            w.step();
+        }
+        w.state_hash()
+    };
+    assert_eq!(run(), run());
+}
+
+#[test]
+fn spawn_position_still_blocked_after_correction_is_rejected() {
+    let pack = game_core::testing::test_pack();
+    let mut w = World::from_map(pack, "other_arena", 3).unwrap();
+    spawn(&mut w, "player", 100.0, 500.0);
+    // Spawn point "gap" sits in a 4-unit gap between two boxes; swarm radius is 9.
+    assert!(w.start_encounter(w.pack().encounter("other_gap").unwrap(), None));
+    for _ in 0..10 {
+        w.step();
+    }
+    let st = w.encounter_status().unwrap();
+    assert_eq!((st.spawned, st.rejected, st.live), (0, 3, 0), "{st:?}");
+    assert!(st.cleared, "rejected requests do not block clearing");
+    for (_, e) in w.entities().iter() {
+        for c in &w.map().unwrap().colliders {
+            assert!(!c.overlaps(e.pos, e.radius() - 0.5));
+        }
+    }
+}

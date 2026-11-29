@@ -160,15 +160,6 @@ func _spawn_pops(dead: Dictionary) -> void:
 			next_pop = (next_pop + 1) % MAX_POPS
 
 
-## Whether `key` (index, generation) is a live rusher (telemetry).
-func is_rusher(key: Vector2i) -> bool:
-	for r in ints.size() / INT_STRIDE:
-		var o := r * INT_STRIDE
-		if ints[o] == key.x and ints[o + 1] == key.y:
-			return sim.archetype_name(ints[o + 2]) == "rusher"
-	return false
-
-
 ## Short fading trails for actors that are lunging/dodging or in an active phase.
 func _update_trails() -> void:
 	var live := {}

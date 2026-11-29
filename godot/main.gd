@@ -14,6 +14,7 @@ const MM_STRIDE := 12
 const PHASE_WINDUP := 1
 const PHASE_ACTIVE := 2
 const EV_SPAWNED := 0
+const EV_DESPAWNED := 1
 const EV_DAMAGED := 2
 const EV_DIED := 3
 const EV_ACTION_STARTED := 4
@@ -85,6 +86,8 @@ var rusher_arch := -1
 var lunge_action := -1
 var dodge_action := -1
 var player_action_hits := -1 # hits by the player's current action; -1 = none running
+var player_action_kills := 0 # defeats credited to the player during that action
+var rusher_keys := {} # Vector2i -> true for live rushers, from spawn/despawn events
 
 # Touch diagnostics and input-to-active latency (ADR 0004 revisit trigger).
 var touches := {}
@@ -109,6 +112,8 @@ var bench_snap := PackedFloat32Array()
 var bench_fb := PackedFloat32Array()
 var bench_events := PackedFloat32Array()
 var bench_live := PackedFloat32Array()
+var bench_frame_ms := PackedFloat32Array() # whole window (frame_ms is a rolling 600-frame HUD buffer)
+var bench_dropped0 := 0
 var bench_frames := 0
 var bench_ticks := 0
 var bench_nav0 := {}
@@ -282,9 +287,10 @@ func _after_world_change() -> void:
 	end_panel.visible = false
 	feedback.reset()
 	player_action_hits = -1
+	player_action_kills = 0
+	rusher_keys.clear()
 	tele = {"kills": 0, "damage_taken": 0, "player_actions": 0, "hits": 0, "max_hits": 0,
-		"multi_kills": 0, "rusher_lunges": 0, "rusher_hits": 0, "dodges": 0, "max_near": 0,
-		"max_enclosure": 0, "max_committed": 0}
+		"multi_hit_actions": 0, "multi_kill_actions": 0, "rusher_lunges": 0, "rusher_hits": 0, "dodges": 0}
 	_clear_local_input()
 	# Dev builds start with two stub elements to switch between (M3b prototype).
 	if sim.has_debug_commands():
@@ -299,10 +305,11 @@ func _end_run(outcome: String) -> void:
 	end_panel.visible = true
 	if player_action_hits >= 0:
 		_close_player_action()
-	var line := "run fixture=%s pressure=%s seed=%d outcome=%s secs=%.1f kills=%d damage_taken=%d player_actions=%d hits=%d max_hits=%d multi_kill_actions=%d rusher_lunges=%d rusher_hits=%d dodges=%d max_near60=%d max_enclosure=%d/8 max_committed=%d" % [
+	var rs: Dictionary = sim.run_stats() # tick-sampled maxima (core state after every tick)
+	var line := "run fixture=%s pressure=%s seed=%d outcome=%s secs=%.1f kills=%d damage_taken=%d player_actions=%d hits=%d max_hits=%d multi_hit_actions=%d multi_kill_actions=%d rusher_lunges=%d rusher_hits=%d dodges=%d max_near60=%d max_enclosure=%d/8 max_committed=%d" % [
 		fixture, pressure, seed, outcome, secs, tele.kills, tele.damage_taken, tele.player_actions, tele.hits,
-		tele.max_hits, tele.multi_kills, tele.rusher_lunges, tele.rusher_hits, tele.dodges, tele.max_near,
-		tele.max_enclosure, tele.max_committed]
+		tele.max_hits, tele.multi_hit_actions, tele.multi_kill_actions, tele.rusher_lunges, tele.rusher_hits, tele.dodges,
+		rs.max_near60, rs.max_enclosure, rs.max_committed]
 	print(line)
 	var path := "user://playtest_runs.txt"
 	var f := FileAccess.open(path, FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE)
@@ -412,19 +419,27 @@ func _update_label() -> void:
 
 
 ## Telemetry for the playtest record and the run outcome.
-func _track_run(events: PackedInt32Array, ints: PackedInt32Array) -> void:
+func _track_run(events: PackedInt32Array, _ints: PackedInt32Array) -> void:
 	if run_over:
 		return
 	for i in range(0, events.size(), EVENT_STRIDE):
 		var t := events[i]
 		var a := Vector2i(events[i + 1], events[i + 2])
 		var b := Vector2i(events[i + 3], events[i + 4])
-		if t == EV_DIED and Vector2i(events[i + 3], events[i + 4]) == player_key:
+		# Rusher identity comes from the event history, so a rusher that hits and is then
+		# defeated (and despawned) in the same frame is still attributed.
+		if t == EV_SPAWNED and events[i + 7] == rusher_arch:
+			rusher_keys[a] = true
+		elif t == EV_DESPAWNED:
+			rusher_keys.erase(a)
+		elif t == EV_DIED and b == player_key:
 			tele.kills += 1
+			if player_action_hits >= 0:
+				player_action_kills += 1
 		elif t == EV_DAMAGED:
 			if a == player_key:
 				tele.damage_taken += events[i + 7]
-				if feedback.is_rusher(b):
+				if rusher_keys.has(b):
 					tele.rusher_hits += 1
 			elif b == player_key and player_action_hits >= 0:
 				player_action_hits += 1
@@ -433,21 +448,12 @@ func _track_run(events: PackedInt32Array, ints: PackedInt32Array) -> void:
 				if player_action_hits >= 0:
 					_close_player_action()
 				player_action_hits = 0
+				player_action_kills = 0
 				tele.player_actions += 1
 				if events[i + 7] == dodge_action:
 					tele.dodges += 1
 			elif events[i + 7] == lunge_action:
 				tele.rusher_lunges += 1
-	if Engine.get_process_frames() % 6 == 0:
-		var pr: Vector2i = sim.player_pressure(60.0)
-		tele.max_near = maxi(tele.max_near, pr.x)
-		tele.max_enclosure = maxi(tele.max_enclosure, pr.y)
-		var committed := 0
-		for r in ints.size() / INT_STRIDE:
-			var o := r * INT_STRIDE
-			if ints[o + 3] != 0 and (ints[o + 7] == PHASE_WINDUP or ints[o + 7] == PHASE_ACTIVE):
-				committed += 1
-		tele.max_committed = maxi(tele.max_committed, committed)
 	if not sim.player_alive():
 		_end_run("Defeated")
 	else:
@@ -460,8 +466,11 @@ func _close_player_action() -> void:
 	tele.hits += player_action_hits
 	tele.max_hits = maxi(tele.max_hits, player_action_hits)
 	if player_action_hits >= 3:
-		tele.multi_kills += 1
+		tele.multi_hit_actions += 1 # hit 3+ enemies (hits, not necessarily defeats)
+	if player_action_kills >= 3:
+		tele.multi_kill_actions += 1 # defeated 3+ enemies
 	player_action_hits = -1
+	player_action_kills = 0
 
 
 func _record_frame(delta: float) -> void:
@@ -537,13 +546,16 @@ func _bench_tick(delta: float, n_events: int) -> void:
 	var window := HORDE_SECONDS if bench_mode == "horde" else BENCH_SECONDS
 	if bench_t < warmup:
 		frame_ms.clear()
-		for a in [bench_sim_per_tick, bench_buf, bench_snap, bench_fb, bench_events, bench_live]:
+		for a in [bench_sim_per_tick, bench_buf, bench_snap, bench_fb, bench_events, bench_live, bench_frame_ms]:
 			a.clear()
 		bench_frames = 0
 		bench_ticks = 0
 		bench_nav0 = sim.diagnostics()
+		sim.reset_tick_stats()
+		bench_dropped0 = sim.tick_stats().dropped_ticks
 		return
 	bench_frames += 1
+	bench_frame_ms.append(delta * 1000.0)
 	bench_ticks += last_ticks
 	if last_ticks > 0:
 		bench_sim_per_tick.append(sim_usec / last_ticks)
@@ -554,25 +566,33 @@ func _bench_tick(delta: float, n_events: int) -> void:
 	bench_live.append(sim.instance_count())
 	if bench_t < warmup + window:
 		return
+	var over8 := 0
 	var misses := 0
-	for ms in frame_ms:
+	for ms in bench_frame_ms:
+		over8 += int(ms > 8.34) # 120 Hz frame budget (8.33 ms, small vsync tolerance)
 		misses += int(ms > 16.7)
+	var ts: Dictionary = sim.tick_stats() # individual World::step samples (bridge, Rust)
+	var dropped: int = ts.dropped_ticks - bench_dropped0
+	var tick_fields := "tick_us p50=%.0f p99=%.0f max=%.0f samples=%d over4ms=%d dropped_ticks=%d" % [
+		ts.p50_us, ts.p99_us, ts.max_us, ts.samples, ts.over_4ms, dropped]
 	if bench_mode == "horde":
 		var d: Dictionary = sim.diagnostics()
 		var rb: int = d.nav_rebuilds - bench_nav0.nav_rebuilds
 		var rb_us: float = (d.nav_rebuild_us_total - bench_nav0.nav_rebuild_us_total) / maxi(rb, 1)
-		bench_lines.append("BENCH workload=%s health_bars=%s frames=%d ticks=%d live_avg=%.0f | frame_ms p50=%.2f p99=%.2f max=%.2f over16.7=%d | sim_us/tick avg=%.0f p99=%.0f | buffer_us avg=%.0f p99=%.0f | snapshot_us avg=%.0f p99=%.0f | feedback_us avg=%.0f p99=%.0f | events/frame avg=%.1f max=%.0f | nav rebuilds=%d avg_us=%.0f max_us=%.0f" % [
+		bench_lines.append("BENCH workload=%s health_bars=%s frames=%d ticks=%d live_avg=%.0f | frame_ms p50=%.2f p99=%.2f max=%.2f over8.33=%d over16.7=%d | %s | sim_frame_us_per_tick avg=%.0f p99=%.0f | buffer_us avg=%.0f p99=%.0f | snapshot_us avg=%.0f p99=%.0f | feedback_us avg=%.0f p99=%.0f | events/frame avg=%.1f max=%.0f | nav rebuilds=%d avg_us=%.0f max_us=%.0f" % [
 			bench_phases[bench_i][0], bench_phases[bench_i][1], bench_frames, bench_ticks, _avg(bench_live),
-			_pct(frame_ms, 0.5), _pct(frame_ms, 0.99), _pct(frame_ms, 1.0), misses,
+			_pct(bench_frame_ms, 0.5), _pct(bench_frame_ms, 0.99), _pct(bench_frame_ms, 1.0), over8, misses, tick_fields,
 			_avg(bench_sim_per_tick), _pct(bench_sim_per_tick, 0.99), _avg(bench_buf), _pct(bench_buf, 0.99),
 			_avg(bench_snap), _pct(bench_snap, 0.99), _avg(bench_fb), _pct(bench_fb, 0.99),
 			_avg(bench_events), _pct(bench_events, 1.0), rb, rb_us, d.nav_rebuild_us_max])
 	else:
-		bench_lines.append("BENCH bouncers=%d frames=%d ticks=%d frame_ms p50=%.2f p99=%.2f max=%.2f | sim_us/tick avg=%.0f p99=%.0f | buffer_us/frame avg=%.0f p99=%.0f" % [
+		# Historical field names kept for comparison with M1-M3b; sim_us/tick is the
+		# frame-averaged cost (frame sim time / ticks that frame), tick_us the true samples.
+		bench_lines.append("BENCH bouncers=%d frames=%d ticks=%d frame_ms p50=%.2f p99=%.2f max=%.2f over8.33=%d over16.7=%d | sim_us/tick avg=%.0f p99=%.0f | buffer_us/frame avg=%.0f p99=%.0f | %s" % [
 			bouncer_count, bench_frames, bench_ticks,
-			_pct(frame_ms, 0.5), _pct(frame_ms, 0.99), _pct(frame_ms, 1.0),
+			_pct(bench_frame_ms, 0.5), _pct(bench_frame_ms, 0.99), _pct(bench_frame_ms, 1.0), over8, misses,
 			_avg(bench_sim_per_tick), _pct(bench_sim_per_tick, 0.99),
-			_avg(bench_buf), _pct(bench_buf, 0.99)])
+			_avg(bench_buf), _pct(bench_buf, 0.99), tick_fields])
 	print(bench_lines[-1])
 	_next_bench_phase()
 

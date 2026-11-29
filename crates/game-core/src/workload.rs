@@ -66,15 +66,7 @@ pub fn maintain(world: &mut World) -> bool {
     const STRAGGLERS: u32 = 2;
     match (world.encounter_status(), world.encounter_index()) {
         (Some(st), Some(enc)) if st.waves_done && st.live <= STRAGGLERS => {
-            let left: Vec<EntityId> = world
-                .entities()
-                .iter()
-                .filter(|(_, e)| e.group.is_some())
-                .map(|(id, _)| id)
-                .collect();
-            for id in left {
-                world.despawn(id);
-            }
+            // start_encounter tears down the stragglers (transition policy).
             let pressure = world.pressure_index();
             world.start_encounter(enc, pressure)
         }
@@ -139,6 +131,23 @@ pub fn pressure_metrics(world: &World, actor: EntityId, radius: f32) -> (u32, u3
         }
     }
     (near, sectors.count_ones())
+}
+
+/// Enemy attacks currently committed (windup or active) by AI actors.
+pub fn committed_attacks(world: &World) -> u32 {
+    let pack = world.pack();
+    world
+        .entities()
+        .iter()
+        .filter(|(_, e)| e.brain.is_some())
+        .filter_map(|(_, e)| e.actions.as_ref()?.current.as_ref())
+        .filter(|c| {
+            matches!(
+                pack.action_def(c.action).and_then(|d| d.phase_at(c.t)),
+                Some(crate::action::Phase::Windup) | Some(crate::action::Phase::Active)
+            )
+        })
+        .count() as u32
 }
 
 #[cfg(test)]

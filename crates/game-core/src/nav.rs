@@ -271,6 +271,17 @@ impl FlowField {
         })
     }
 
+    /// Whether a goal is reachable from `p`: its cell, or (when pressed into an unwalkable
+    /// cell) a steppable neighbour, has a finite path cost.
+    pub fn reachable(&self, p: Vec2) -> bool {
+        let c = self.cell_of(p);
+        self.dist[c] != UNREACHABLE
+            || NEIGHBOURS.iter().any(|&(dx, dy)| {
+                self.step(c, dx, dy)
+                    .is_some_and(|n| self.dist[n] != UNREACHABLE)
+            })
+    }
+
     /// Debug view: per cell (dir 0..7 or 8 = none, dist), row-major.
     pub fn debug_cells(&self) -> impl Iterator<Item = (u8, u32, bool)> + '_ {
         (0..self.dir.len()).map(|c| (self.dir[c], self.dist[c], self.walkable[c]))

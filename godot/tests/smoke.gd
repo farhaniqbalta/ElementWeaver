@@ -109,12 +109,17 @@ func _check_horde(sim) -> bool:
 	ok = _expect(st.running and st.encounter == "small_swarm" and st.pressure == "default", "status names the fixture") and ok
 	ok = _expect(st.live > 0, "fixture spawned enemies (live %d)" % st.get("live", -1)) and ok
 	ok = _expect(sim.debug_flow_field(0).size() > 3, "flow field debug view") and ok
+	ok = _expect(sim.run_stats().has("max_committed"), "tick-sampled run stats exposed") and ok
 	ok = _expect(sim.encounter_names().size() == 4, "four fixtures listed, bench encounters hidden") and ok
 	ok = _expect(sim.start_workload("horde300", 1), "horde workload starts") and ok
 	for i in 24:
 		sim.advance(DT * 5.0 + 0.001)
 	ok = _expect(sim.instance_count() > 100, "workload spawns a horde (%d)" % sim.instance_count()) and ok
 	ok = _expect(sim.diagnostics().nav_rebuilds > 0, "nav rebuilds counted") and ok
+	var ts: Dictionary = sim.tick_stats()
+	ok = _expect(ts.samples == sim.tick() and ts.max_us >= ts.p99_us and ts.p99_us >= ts.p50_us, "individual tick samples (%d)" % ts.samples) and ok
+	sim.reset_tick_stats()
+	ok = _expect(sim.tick_stats().samples == 0, "tick stats reset") and ok
 	sim.drain_events()
 	return ok
 

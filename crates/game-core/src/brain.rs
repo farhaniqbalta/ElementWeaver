@@ -6,11 +6,16 @@
 //! 1. **Target:** keep the current target until `retarget_at` or until it is gone, then
 //!    take the flow field's nearest goal at the actor's position.
 //! 2. **Move:** straight at the target when the segment is clear of obstacles, else
-//!    along the shared flow field. Actors already in attack range hold position.
+//!    along the shared flow field (holding when the target is unreachable). Actors in
+//!    attack range with a usable path hold position. An attack that needs a clear path
+//!    (`attack_needs_clear_path`, the default) is never requested through an obstacle:
+//!    the actor navigates around it instead.
 //! 3. **Attack admission:** in-range, ready actors request an attack. Requests are granted
 //!    nearest-first (slot order on ties) while the target has fewer than
 //!    `max_attackers` committed (windup or active) attackers, the role is under its cap,
 //!    and `attack_gap_ticks` have passed since the last admitted start on that target.
+//!    The admitted target is captured (`Brain::attack_target`) and holds the reservation
+//!    for the whole commitment, even if the actor retargets during windup.
 //!    A granted actor presses its attack slot with a non-zero aim at the target, so the
 //!    windup direction is committed and no auto-aim scan runs.
 
@@ -140,7 +145,17 @@ impl World {
                         Some(Phase::Windup) | Some(Phase::Active)
                     )
             });
-            if let (true, Some(t)) = (attacking, brain.target) {
+            // Reservations follow the admitted target, never the (retargetable) current one.
+            let mut b = brain;
+            // Released when the attack completes or is cancelled (no longer committed), when
+            // the admitted target is gone, and implicitly when the attacker dies.
+            if !attacking
+                || b.attack_target
+                    .is_some_and(|t| self.entities.get(t).is_none())
+            {
+                b.attack_target = None;
+            }
+            if let (true, Some(t)) = (attacking, b.attack_target) {
                 match committed
                     .iter_mut()
                     .find(|(ct, r, _)| *ct == t && *r == ai.role)
@@ -156,7 +171,6 @@ impl World {
                 .map(|(_, _, f)| f);
 
             // 1. Target.
-            let mut b = brain;
             let valid = b.target.and_then(|t| self.entities.get(t)).is_some();
             if !valid || tick >= b.retarget_at {
                 b.target = field.and_then(|f| f.goal_at(e.pos));
@@ -169,7 +183,10 @@ impl World {
                 let dist = d.length();
                 let gap = dist - t.radius() - e.radius();
                 let dir = d.normalize_or(Vec2::from_angle(e.facing));
-                if gap <= ai.attack_range {
+                let clear = !colliders
+                    .iter()
+                    .any(|c| c.blocks_segment(e.pos, t.pos, e.radius() * 0.9));
+                if gap <= ai.attack_range && (clear || !ai.attack_needs_clear_path) {
                     let ready = e.actions.as_ref().is_some_and(|st| {
                         st.current.is_none()
                             && pack
@@ -188,14 +205,15 @@ impl World {
                             aim: dir,
                         });
                     }
+                } else if clear {
+                    intent = dir;
                 } else {
-                    let clear = !colliders
-                        .iter()
-                        .any(|c| c.blocks_segment(e.pos, t.pos, e.radius() * 0.9));
-                    intent = if clear {
-                        dir
-                    } else {
-                        field.and_then(|f| f.dir_at(e.pos)).unwrap_or(dir)
+                    // Blocked: follow the field toward a reachable position. Direct pursuit
+                    // only at the goal cell; hold when the target is unreachable.
+                    intent = match field.and_then(|f| f.dir_at(e.pos)) {
+                        Some(d) => d,
+                        None if field.is_none_or(|f| f.reachable(e.pos)) => dir,
+                        None => Vec2::ZERO,
                     };
                 }
             }
@@ -272,6 +290,13 @@ impl World {
             {
                 Some(c) => c.2 += 1,
                 None => committed.push((r.target, r.role, 1)),
+            }
+            if let Some(b) = self
+                .entities
+                .get_mut(r.actor)
+                .and_then(|e| e.brain.as_mut())
+            {
+                b.attack_target = Some(r.target);
             }
             match self.last_admit.iter_mut().find(|(t, _)| *t == r.target) {
                 Some(l) => l.1 = tick,

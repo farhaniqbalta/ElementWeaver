@@ -66,9 +66,9 @@ pub const TEST_PACK_JSON: &str = r#"{
     { "id": "rusher", "team": "enemy", "motion": "steered",
       "stats": { "max_health": 30, "max_speed": 90, "accel": 600, "radius": 14 },
       "slots": { "strike": "lunge" },
-      "ai": { "nav_class": "ground", "role": "rusher", "attack_slot": "strike", "attack_range": 120 } }
+      "ai": { "nav_class": "large", "role": "rusher", "attack_slot": "strike", "attack_range": 120 } }
   ],
-  "nav_classes": [ { "id": "ground", "clearance": 10 } ],
+  "nav_classes": [ { "id": "ground", "clearance": 10 }, { "id": "large", "clearance": 16 } ],
   "pressure": [
     { "id": "default", "max_attackers": 2, "role_caps": { "rusher": 1 }, "attack_gap_ticks": 20, "retarget_ticks": 30 },
     { "id": "harder", "max_attackers": 5, "role_caps": { "rusher": 2 }, "attack_gap_ticks": 6, "retarget_ticks": 30 }
@@ -79,7 +79,11 @@ pub const TEST_PACK_JSON: &str = r#"{
         { "archetype": "swarm", "count": 30, "pattern": "front", "points": ["north"], "width": 200,
           "at": 0, "every": 60, "times": 3, "jitter": 5 },
         { "archetype": "rusher", "count": 2, "pattern": "lanes", "points": ["north", "west"], "stagger": 30, "at": 10 }
-      ] }
+      ] },
+    { "id": "test_single", "map": "test_arena", "live_cap": 10,
+      "groups": [ { "archetype": "swarm", "count": 3, "pattern": "front", "points": ["west"], "width": 60 } ] },
+    { "id": "other_gap", "map": "other_arena", "live_cap": 10,
+      "groups": [ { "archetype": "swarm", "count": 3, "pattern": "lanes", "points": ["gap"] } ] }
   ],
   "maps": [
     { "id": "test_arena", "width": 1000, "height": 1000, "nav_cell": 25, "player_start": [500, 800],
@@ -88,7 +92,17 @@ pub const TEST_PACK_JSON: &str = r#"{
         { "shape": "circle", "center": [150, 200], "radius": 40 }
       ],
       "spawn_points": [ { "id": "north", "pos": [500, 100] }, { "id": "west", "pos": [60, 500] } ],
-      "sources": [ { "id": "pool", "kind": "water", "pos": [850, 850] } ] }
+      "sources": [ { "id": "pool", "kind": "water", "pos": [850, 850] } ] },
+    { "id": "other_arena", "width": 600, "height": 600, "nav_cell": 20, "player_start": [50, 50],
+      "colliders": [
+        { "shape": "aabb", "min": [200, 0], "max": [300, 100] },
+        { "shape": "aabb", "min": [304, 0], "max": [400, 100] },
+        { "shape": "aabb", "min": [430, 430], "max": [570, 450] },
+        { "shape": "aabb", "min": [430, 550], "max": [570, 570] },
+        { "shape": "aabb", "min": [430, 450], "max": [450, 550] },
+        { "shape": "aabb", "min": [550, 450], "max": [570, 550] }
+      ],
+      "spawn_points": [ { "id": "gap", "pos": [302, 50] }, { "id": "open", "pos": [100, 300] } ] }
   ]
 }"#;
 

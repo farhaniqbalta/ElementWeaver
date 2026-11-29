@@ -7,6 +7,8 @@ pub struct Clock {
     acc: f64,
     paused: bool,
     max_catchup: u32,
+    /// Ticks owed by real time but dropped by the catch-up cap (diagnostic only).
+    dropped: u64,
 }
 
 impl Default for Clock {
@@ -15,6 +17,7 @@ impl Default for Clock {
             acc: 0.0,
             paused: false,
             max_catchup: 5,
+            dropped: 0,
         }
     }
 }
@@ -30,6 +33,7 @@ impl Clock {
         let n = (self.acc / DT as f64) as u32;
         if n > self.max_catchup {
             self.acc = 0.0;
+            self.dropped += (n - self.max_catchup) as u64;
             self.max_catchup
         } else {
             self.acc -= n as f64 * DT as f64;
@@ -51,6 +55,11 @@ impl Clock {
     pub fn is_paused(&self) -> bool {
         self.paused
     }
+
+    /// Total ticks dropped by the catch-up cap since creation.
+    pub fn dropped_ticks(&self) -> u64 {
+        self.dropped
+    }
 }
 
 #[cfg(test)]
@@ -70,6 +79,12 @@ mod tests {
         let mut c = Clock::default();
         assert_eq!(c.advance(10.0), 5);
         assert_eq!(c.alpha(), 0.0);
+        // ~600 ticks owed (f32 DT rounding can make it 599), 5 run, the rest dropped.
+        assert!(
+            (594..=595).contains(&c.dropped_ticks()),
+            "{}",
+            c.dropped_ticks()
+        );
     }
 
     #[test]

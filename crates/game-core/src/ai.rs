@@ -20,6 +20,10 @@ pub struct AiDef {
     pub attack_slot: SlotId,
     /// Edge-to-edge distance to the target at which the actor may start its attack.
     pub attack_range: f32,
+    /// The attack needs an obstacle-free segment to the target (melee bites, lunges).
+    /// An actor in range but blocked navigates instead of attacking. False is reserved for
+    /// future abilities that intentionally pass obstacles.
+    pub attack_needs_clear_path: bool,
 }
 
 /// Attack pressure, authored independently of population (M4 R03-D01/R03-D03).
@@ -63,6 +67,12 @@ pub(crate) struct RawAi {
     pub role: String,
     pub attack_slot: String,
     pub attack_range: f32,
+    #[serde(default = "yes")]
+    pub attack_needs_clear_path: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Deserialize)]

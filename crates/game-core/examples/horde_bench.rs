@@ -2,7 +2,7 @@
 //! Simulation only: no rendering, bridge or presentation. Mac numbers are relative
 //! indicators, never device results (ADR 0003).
 //!
-//! Usage: cargo run --release -p game-core --example horde_bench [-- <workload> [seconds]]
+//! Usage: cargo run --release -p game-core --example horde_bench [-- <workload|all> [seconds]]
 
 use game_core::workload::{self, WORKLOADS};
 use game_core::{Event, Pack};
@@ -28,7 +28,7 @@ fn main() {
     );
     for wl in WORKLOADS
         .iter()
-        .filter(|w| args.first().is_none_or(|a| a == w.name))
+        .filter(|w| args.first().is_none_or(|a| a == "all" || a == w.name))
     {
         let (mut w, p) = workload::setup(pack.clone(), *wl, SEED).expect("workload");
         let (mut cmds, mut ev) = (Vec::new(), Vec::new());

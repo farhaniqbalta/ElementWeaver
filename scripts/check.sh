@@ -20,6 +20,12 @@ if [[ -x "$GODOT" ]]; then
   # Leave the dev build in place for local editor use.
   scripts/build-bridge.sh macos --dev >/dev/null
   "$GODOT" --headless --path godot -s res://tests/smoke.gd -- --mode=dev
+  # The main scene must load and run a few seconds without script errors.
+  out=$("$GODOT" --headless --path godot --quit-after 300 2>&1)
+  if grep -qE "SCRIPT ERROR|Parse Error|Failed to load script" <<<"$out"; then
+    echo "$out" | grep -E "SCRIPT ERROR|Parse Error|Failed to load|at:" ; echo "MAIN SCENE FAIL"; exit 1
+  fi
+  echo "MAIN SCENE OK"
 else
   echo "Godot not found; skipped Godot smoke tests"
 fi

@@ -15,8 +15,6 @@
 use crate::entity::EntityId;
 use crate::map::Collider;
 use crate::vec2::Vec2;
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
 
 pub const UNREACHABLE: u32 = u32::MAX;
 const ORTHO: u32 = 10;
@@ -33,6 +31,8 @@ const NEIGHBOURS: [(i32, i32); 8] = [
     (1, 1),
 ];
 const NO_DIR: u8 = 8;
+/// Circular buckets: more than the largest edge cost, so live buckets never collide.
+const BUCKETS: usize = 16;
 
 #[derive(Clone, Debug)]
 pub struct FlowField {
@@ -45,6 +45,10 @@ pub struct FlowField {
     /// Goal rank per cell (index into `goals`), u32::MAX when unreachable.
     goal: Vec<u32>,
     dir: Vec<u8>,
+    /// Per cell: bitmask of steppable neighbours (NEIGHBOURS order), from walkability.
+    nbr: Vec<u8>,
+    /// Bucket queue storage (Dial's algorithm), reused across rebuilds.
+    buckets: Vec<Vec<(u32, u32)>>,
     /// Goals in rank (slot) order with their cells, as of the last rebuild.
     goals: Vec<(EntityId, usize)>,
     /// Obstacle epoch the walkability was derived for.
@@ -65,6 +69,8 @@ impl FlowField {
             dist: vec![UNREACHABLE; n],
             goal: vec![u32::MAX; n],
             dir: vec![NO_DIR; n],
+            nbr: vec![0; n],
+            buckets: (0..BUCKETS).map(|_| Vec::new()).collect(),
             goals: Vec::new(),
             epoch: u64::MAX,
         }
@@ -95,6 +101,15 @@ impl FlowField {
                 && p.y <= height - r.min(height / 2.0);
             self.walkable[c] = inside && !colliders.iter().any(|k| k.overlaps(p, r));
         }
+        for c in 0..self.nbr.len() {
+            let mut m = 0u8;
+            for (k, &(dx, dy)) in NEIGHBOURS.iter().enumerate() {
+                if self.step(c, dx, dy).is_some() {
+                    m |= 1 << k;
+                }
+            }
+            self.nbr[c] = m;
+        }
         self.epoch = epoch;
         self.goals.clear(); // force a rebuild
     }
@@ -108,45 +123,67 @@ impl FlowField {
         self.goals != goals
     }
 
-    /// Full multi-source Dijkstra from `goals` (already in rank order).
+    /// Full multi-source Dijkstra from `goals` (already in rank order), using a bucket
+    /// queue over the small integer costs. Each cell ends with the lexicographic minimum
+    /// (cost, goal rank), independent of processing order within a bucket.
     pub fn rebuild(&mut self, goals: &[(EntityId, usize)]) {
         self.goals.clear();
         self.goals.extend_from_slice(goals);
         self.dist.fill(UNREACHABLE);
         self.goal.fill(u32::MAX);
-        let mut heap: BinaryHeap<Reverse<(u32, u32, usize)>> = BinaryHeap::new();
+        let cols = self.cols as isize;
+        let off: [isize; 8] = NEIGHBOURS.map(|(dx, dy)| dy as isize * cols + dx as isize);
+        let mut buckets = std::mem::take(&mut self.buckets);
+        buckets.iter_mut().for_each(Vec::clear);
+        let mut queued = 0usize;
         for (rank, &(_, c)) in goals.iter().enumerate() {
             // Goals arrive in rank order, so a shared cell keeps the lower rank.
             if self.dist[c] != 0 {
                 self.dist[c] = 0;
                 self.goal[c] = rank as u32;
-                heap.push(Reverse((0, rank as u32, c)));
+                buckets[0].push((rank as u32, c as u32));
+                queued += 1;
             }
         }
-        while let Some(Reverse((d, rank, c))) = heap.pop() {
-            if d != self.dist[c] || rank != self.goal[c] {
-                continue;
-            }
-            for (k, &(dx, dy)) in NEIGHBOURS.iter().enumerate() {
-                let Some(n) = self.step(c, dx, dy) else {
-                    continue;
-                };
-                let nd = d + if k < 4 { ORTHO } else { DIAG };
-                if nd < self.dist[n] || (nd == self.dist[n] && rank < self.goal[n]) {
-                    self.dist[n] = nd;
-                    self.goal[n] = rank;
-                    heap.push(Reverse((nd, rank, n)));
+        let mut d = 0u32;
+        let mut cur = Vec::new();
+        while queued > 0 {
+            std::mem::swap(&mut cur, &mut buckets[d as usize % BUCKETS]);
+            queued -= cur.len();
+            for &(rank, c) in &cur {
+                let c = c as usize;
+                if self.dist[c] != d || self.goal[c] != rank {
+                    continue; // stale entry
+                }
+                let mask = self.nbr[c];
+                for (k, &o) in off.iter().enumerate() {
+                    if mask & (1 << k) == 0 {
+                        continue;
+                    }
+                    let n = (c as isize + o) as usize;
+                    let nd = d + if k < 4 { ORTHO } else { DIAG };
+                    if nd < self.dist[n] || (nd == self.dist[n] && rank < self.goal[n]) {
+                        self.dist[n] = nd;
+                        self.goal[n] = rank;
+                        buckets[nd as usize % BUCKETS].push((rank, n as u32));
+                        queued += 1;
+                    }
                 }
             }
+            cur.clear();
+            d += 1;
         }
+        self.buckets = buckets;
         for c in 0..self.dir.len() {
             self.dir[c] = NO_DIR;
             if self.dist[c] == 0 || self.dist[c] == UNREACHABLE {
                 continue;
             }
             let mut best = self.dist[c];
-            for (k, &(dx, dy)) in NEIGHBOURS.iter().enumerate() {
-                if let Some(n) = self.step(c, dx, dy) {
+            let mask = self.nbr[c];
+            for (k, &o) in off.iter().enumerate() {
+                if mask & (1 << k) != 0 {
+                    let n = (c as isize + o) as usize;
                     if self.dist[n] < best {
                         best = self.dist[n];
                         self.dir[c] = k as u8;
@@ -324,6 +361,42 @@ mod tests {
         assert_eq!(
             walled.debug_cells().collect::<Vec<_>>(),
             again.debug_cells().collect::<Vec<_>>()
+        );
+    }
+}
+
+#[cfg(test)]
+mod timing {
+    use super::*;
+
+    /// Opt-in: `cargo test -p game-core --release -- --ignored --nocapture nav_timing`
+    #[test]
+    #[ignore]
+    fn nav_timing() {
+        let pack = crate::pack::Pack::from_json(include_str!(
+            "../../../packs/gameplay/elemental/pack.json"
+        ))
+        .unwrap();
+        let m = &pack.maps()[0];
+        let mut f = FlowField::new(m.width, m.height, m.nav_cell, 10.0);
+        f.derive_walkable(m.width, m.height, &m.colliders, 0);
+        let n = 500;
+        let t = std::time::Instant::now();
+        for i in 0..n {
+            let g = f.cell_of(Vec2::new(1200.0 + (i % 7) as f32 * 32.0, 1000.0));
+            f.rebuild(&[(
+                EntityId {
+                    index: 0,
+                    generation: 0,
+                },
+                g,
+            )]);
+        }
+        println!(
+            "nav rebuild {}x{}: {:.1} us",
+            f.cols,
+            f.rows,
+            t.elapsed().as_secs_f64() * 1e6 / n as f64
         );
     }
 }

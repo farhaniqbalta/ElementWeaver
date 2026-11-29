@@ -1,11 +1,13 @@
 //! Godot integration layer (GDExtension). Thin, batched wrapper over game-core.
-//! Snapshot layout: docs/contracts/snapshot-v4.md. Pack schema: docs/contracts/gameplay-pack-v2.md.
+//! Snapshot layout: docs/contracts/snapshot-v5.md. Pack schema: docs/contracts/gameplay-pack-v3.md.
 
 mod multimesh;
 
+use game_core::map::Collider;
 use game_core::snapshot;
+use game_core::workload::{self, Workload};
 use game_core::{
-    Clock, Command, CommandKind, EntityId, Event, Pack, SlotId, Vec2, World, WorldConfig,
+    Clock, Command, CommandKind, EntityId, Event, Pack, SlotId, TeamId, Vec2, World, WorldConfig,
 };
 use godot::prelude::*;
 use std::sync::Arc;
@@ -38,6 +40,11 @@ struct Sim {
     events: Vec<Event>,
     event_ints: Vec<i32>,
     last_step_usec: f64,
+    /// Per-archetype instance colours from the presentation (visual data only).
+    colors: Vec<[f32; 4]>,
+    /// Benchmark workload replayed into the player's commands each tick.
+    workload: Option<Workload>,
+    workload_cmds: Vec<Command>,
 }
 
 #[godot_api]
@@ -57,6 +64,9 @@ impl IRefCounted for Sim {
             events: Vec::new(),
             event_ints: Vec::new(),
             last_step_usec: 0.0,
+            colors: Vec::new(),
+            workload: None,
+            workload_cmds: Vec::new(),
         };
         sim.spawn_player();
         sim
@@ -64,11 +74,23 @@ impl IRefCounted for Sim {
 }
 
 impl Sim {
+    /// Player at the map's start (or the arena centre without a map).
     fn spawn_player(&mut self) {
         let c = self.world.config();
-        let center = Vec2::new(c.width / 2.0, c.height / 2.0);
+        let start = self
+            .world
+            .map()
+            .map_or(Vec2::new(c.width / 2.0, c.height / 2.0), |m| m.player_start);
         let player = self.pack.archetype("player").expect("pack defines player");
-        self.player = self.world.spawn_actor(player, center);
+        self.player = self.world.spawn_actor(player, start);
+    }
+
+    /// Replace the world (fresh clock, no workload).
+    fn reset_world(&mut self, world: World) {
+        self.world = world;
+        self.clock = Clock::default();
+        self.bouncers.clear();
+        self.workload = None;
     }
 
     fn submit(&mut self, actor: EntityId, kind: CommandKind) {
@@ -88,21 +110,238 @@ impl Sim {
         cfg!(feature = "debug-commands")
     }
 
-    /// shortcut: arena = viewport size; map data defines the arena from M4.
+    /// Free sandbox on a pack map: player at the map start, no encounter running.
     #[func]
-    fn setup(&mut self, size: Vector2, seed: i64) {
-        self.world = World::new(
-            WorldConfig {
-                width: size.x,
-                height: size.y,
-                seed: seed as u32,
-                ..Default::default()
-            },
-            self.pack.clone(),
-        );
-        self.clock = Clock::default();
-        self.bouncers.clear();
+    fn start_sandbox(&mut self, map: GString, seed: i64) -> bool {
+        let Some(w) = World::from_map(self.pack.clone(), &map.to_string(), seed as u32) else {
+            return false;
+        };
+        self.reset_world(w);
         self.spawn_player();
+        true
+    }
+
+    /// Start an encounter fixture on its map under a pressure profile ("" = unbounded).
+    /// Returns false (world unchanged) for unknown names.
+    #[func]
+    fn start_encounter(&mut self, encounter: GString, pressure: GString, seed: i64) -> bool {
+        let Some(enc) = self.pack.encounter(&encounter.to_string()) else {
+            return false;
+        };
+        let p = pressure.to_string();
+        let pressure = if p.is_empty() {
+            None
+        } else {
+            self.pack.pressure(&p)
+        };
+        if !p.is_empty() && pressure.is_none() {
+            return false;
+        }
+        let map = self.pack.maps()[self.pack.encounters()[enc].map]
+            .name
+            .clone();
+        let Some(w) = World::from_map(self.pack.clone(), &map, seed as u32) else {
+            return false;
+        };
+        self.reset_world(w);
+        self.spawn_player();
+        self.world.start_encounter(enc, pressure)
+    }
+
+    /// Benchmark workload (docs/bench/horde-workload.md): its encounter plus scripted
+    /// player inputs replayed every tick. Returns false for unknown workloads.
+    #[func]
+    fn start_workload(&mut self, name: GString, seed: i64) -> bool {
+        let Some(wl) = workload::workload(&name.to_string()) else {
+            return false;
+        };
+        let Some((w, p)) = workload::setup(self.pack.clone(), wl, seed as u32) else {
+            return false;
+        };
+        self.reset_world(w);
+        self.player = p;
+        self.workload = Some(wl);
+        true
+    }
+
+    /// Historical bouncer benchmark world (M1-M3b baseline): 1366x1024, no map.
+    #[func]
+    fn start_bouncer_world(&mut self, seed: i64) {
+        let cfg = WorldConfig {
+            seed: seed as u32,
+            ..Default::default()
+        };
+        self.reset_world(World::new(cfg, self.pack.clone()));
+        self.spawn_player();
+    }
+
+    /// Non-benchmark encounter fixtures in pack order.
+    #[func]
+    fn encounter_names(&self) -> PackedStringArray {
+        let mut out = PackedStringArray::new();
+        for e in self
+            .pack
+            .encounters()
+            .iter()
+            .filter(|e| !e.name.starts_with("bench_"))
+        {
+            out.push(e.name.as_str());
+        }
+        out
+    }
+
+    #[func]
+    fn pressure_names(&self) -> PackedStringArray {
+        let mut out = PackedStringArray::new();
+        for p in self.pack.pressures() {
+            out.push(p.name.as_str());
+        }
+        out
+    }
+
+    /// {running, encounter, pressure, live, pending, spawned, dropped, waves_done, cleared}.
+    #[func]
+    fn encounter_status(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let st = self.world.encounter_status();
+        d.set("running", st.is_some());
+        let name = |i: Option<usize>, names: Vec<&str>| {
+            i.and_then(|i| names.get(i).copied())
+                .unwrap_or("")
+                .to_string()
+        };
+        d.set(
+            "encounter",
+            name(
+                self.world.encounter_index(),
+                self.pack
+                    .encounters()
+                    .iter()
+                    .map(|e| e.name.as_str())
+                    .collect(),
+            ),
+        );
+        d.set(
+            "pressure",
+            name(
+                self.world.pressure_index(),
+                self.pack
+                    .pressures()
+                    .iter()
+                    .map(|p| p.name.as_str())
+                    .collect(),
+            ),
+        );
+        if let Some(st) = st {
+            d.set("live", st.live as i64);
+            d.set("pending", st.pending as i64);
+            d.set("spawned", st.spawned as i64);
+            d.set("dropped", st.dropped as i64);
+            d.set("waves_done", st.waves_done);
+            d.set("cleared", st.cleared);
+        }
+        d
+    }
+
+    /// World size (map dimensions; the camera maps onto this world).
+    #[func]
+    fn world_size(&self) -> Vector2 {
+        let c = self.world.config();
+        Vector2::new(c.width, c.height)
+    }
+
+    /// Map colliders for drawing: [{shape, enabled, min, max} | {shape, enabled, center, radius}].
+    #[func]
+    fn map_colliders(&self) -> VarArray {
+        let mut out = VarArray::new();
+        let Some(m) = self.world.map() else {
+            return out;
+        };
+        for (c, &on) in m.colliders.iter().zip(self.world.obstacles()) {
+            let mut d = VarDictionary::new();
+            d.set("enabled", on);
+            match *c {
+                Collider::Aabb { min, max } => {
+                    d.set("shape", "aabb");
+                    d.set("min", Vector2::new(min[0], min[1]));
+                    d.set("max", Vector2::new(max[0], max[1]));
+                }
+                Collider::Circle { center, radius } => {
+                    d.set("shape", "circle");
+                    d.set("center", Vector2::new(center[0], center[1]));
+                    d.set("radius", radius);
+                }
+            }
+            out.push(&d.to_variant());
+        }
+        out
+    }
+
+    /// Spawn points and source placements for the spawn debug view: {name: Vector2}.
+    #[func]
+    fn map_spawn_points(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        if let Some(m) = self.world.map() {
+            for s in &m.spawn_points {
+                d.set(s.name.as_str(), Vector2::new(s.pos.x, s.pos.y));
+            }
+        }
+        d
+    }
+
+    /// Navigation debug view for the enemy team's field of `nav_class`:
+    /// [cols, rows, cell, then per cell: dir (0..7, 8 none, -1 unwalkable)]. Empty if absent.
+    #[func]
+    fn debug_flow_field(&self, nav_class: i64) -> PackedInt32Array {
+        let mut out = PackedInt32Array::new();
+        let enemy = self.pack.team("enemy").unwrap_or(TeamId(1));
+        let Some(f) = u8::try_from(nav_class)
+            .ok()
+            .and_then(|c| self.world.flow_field(enemy, c))
+        else {
+            return out;
+        };
+        out.push(f.cols as i32);
+        out.push(f.rows as i32);
+        out.push(f.cell as i32);
+        for (dir, _, walkable) in f.debug_cells() {
+            out.push(if walkable { dir as i32 } else { -1 });
+        }
+        out
+    }
+
+    /// Realized pressure on the player: (enemies within `radius`, blocked directions of 8).
+    #[func]
+    fn player_pressure(&self, radius: f32) -> Vector2i {
+        let (near, enc) = workload::pressure_metrics(&self.world, self.player, radius);
+        Vector2i::new(near as i32, enc as i32)
+    }
+
+    /// Benchmark diagnostics: {nav_rebuilds, nav_rebuild_us_last, nav_rebuild_us_max, nav_rebuild_us_total}.
+    #[func]
+    fn diagnostics(&self) -> VarDictionary {
+        let d = self.world.diagnostics;
+        let mut out = VarDictionary::new();
+        out.set("nav_rebuilds", d.nav_rebuilds as i64);
+        out.set("nav_rebuild_us_last", d.nav_rebuild_us_last);
+        out.set("nav_rebuild_us_max", d.nav_rebuild_us_max);
+        out.set("nav_rebuild_us_total", d.nav_rebuild_us_total);
+        out
+    }
+
+    /// Per-archetype instance colours (index = archetype). Presentation-only.
+    #[func]
+    fn set_archetype_colors(&mut self, colors: PackedColorArray) {
+        self.colors = colors
+            .as_slice()
+            .iter()
+            .map(|c| [c.r, c.g, c.b, c.a])
+            .collect();
+    }
+
+    #[func]
+    fn archetype_count(&self) -> i64 {
+        self.pack.archetypes().len() as i64
     }
 
     /// Bench/test filler: grow or shrink the bouncer population to `n`.
@@ -270,7 +509,8 @@ impl Sim {
     }
 
     /// Presentation geometry for an action: {aim_mode, windup, active, damage?, shape?,
-    /// offset?, radius?, range?, angle_deg?, hitstop, knockback}. Empty if unknown.
+    /// offset?, radius?, range?, angle_deg?, hitstop, knockback, lunge_dist, lunge_from}.
+    /// Empty if unknown.
     #[func]
     fn action_hitbox(&self, action: i64) -> VarDictionary {
         let mut d = VarDictionary::new();
@@ -293,6 +533,12 @@ impl Sim {
         d.set("active", def.active as i64);
         d.set("hitstop", def.on_hit.hitstop as i64);
         d.set("knockback", def.on_hit.knockback);
+        // Distance a lunge covers (directional telegraph for committed lunges).
+        d.set(
+            "lunge_dist",
+            def.movement.lunge_speed * def.movement.lunge_ticks as f32 * game_core::DT,
+        );
+        d.set("lunge_from", def.movement.lunge_from as i64);
         let hb = def.hitbox;
         if let Some(h) = hb {
             d.set("damage", h.damage() as i64);
@@ -347,6 +593,20 @@ impl Sim {
         let t = Instant::now();
         let n = self.clock.advance(delta);
         for _ in 0..n {
+            if let Some(wl) = self.workload {
+                workload::maintain(&mut self.world);
+                let tick = self.world.tick();
+                workload::player_commands(
+                    &self.pack,
+                    wl,
+                    tick,
+                    self.player,
+                    &mut self.workload_cmds,
+                );
+                for c in &self.workload_cmds {
+                    self.world.submit(*c);
+                }
+            }
             self.world.step();
         }
         self.last_step_usec = t.elapsed().as_secs_f64() * 1e6;
@@ -369,26 +629,27 @@ impl Sim {
         multimesh::write_transforms(
             &self.world,
             self.clock.alpha(),
+            &self.colors,
             self.transforms.as_mut_slice(),
         );
         self.transforms.clone()
     }
 
-    /// Contract v4 int record per entity (12 ints); see docs/contracts/snapshot-v4.md.
+    /// Contract v5 int record per entity (12 ints); see docs/contracts/snapshot-v5.md.
     #[func]
     fn entity_ints(&mut self) -> PackedInt32Array {
         snapshot::write_entities(&self.world, &mut self.ints, &mut self.floats);
         PackedInt32Array::from(self.ints.as_slice())
     }
 
-    /// Contract v4 float record per entity (11 floats); see docs/contracts/snapshot-v4.md.
+    /// Contract v5 float record per entity (11 floats); see docs/contracts/snapshot-v5.md.
     #[func]
     fn entity_floats(&mut self) -> PackedFloat32Array {
         snapshot::write_entities(&self.world, &mut self.ints, &mut self.floats);
         PackedFloat32Array::from(self.floats.as_slice())
     }
 
-    /// Events since the last call, contract v4: 8 ints per event.
+    /// Events since the last call, contract v5: 8 ints per event.
     #[func]
     fn drain_events(&mut self) -> PackedInt32Array {
         self.world.drain_events(&mut self.events);
@@ -399,6 +660,12 @@ impl Sim {
     #[func]
     fn instance_count(&self) -> i64 {
         self.world.entities().len() as i64
+    }
+
+    /// The player's (index, generation), matching snapshot records and event ids.
+    #[func]
+    fn player_id(&self) -> Vector2i {
+        Vector2i::new(self.player.index as i32, self.player.generation as i32)
     }
 
     #[func]
@@ -540,8 +807,34 @@ mod tests {
     #[test]
     fn shipped_pack_is_valid_and_has_bridge_archetypes() {
         let pack = Pack::from_json(PACK_JSON).unwrap_or_else(|e| panic!("{e}"));
-        for a in ["player", "bouncer", "dummy"] {
+        for a in [
+            "player",
+            "bouncer",
+            "dummy",
+            "bench_player",
+            "swarm",
+            "rusher",
+        ] {
             assert!(pack.archetype(a).is_some(), "shipped pack lacks {a}");
+        }
+        for e in ["small_swarm", "swarm_rusher", "lanes", "dense"] {
+            assert!(
+                pack.encounter(e).is_some(),
+                "shipped pack lacks fixture {e}"
+            );
+        }
+        for p in ["default", "harder"] {
+            assert!(
+                pack.pressure(p).is_some(),
+                "shipped pack lacks pressure {p}"
+            );
+        }
+        for wl in workload::WORKLOADS {
+            assert!(
+                pack.encounter(wl.encounter).is_some(),
+                "workload {} encounter",
+                wl.name
+            );
         }
     }
 }

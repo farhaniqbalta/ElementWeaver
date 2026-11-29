@@ -4,7 +4,7 @@ extends SceneTree
 ## debug commands are absent from production builds (--mode=production) and work through
 ## the core in dev builds (--mode=dev).
 
-const EXPECTED_CONTRACT := 4
+const EXPECTED_CONTRACT := 5
 const INT_STRIDE := 12
 const FLOAT_STRIDE := 11
 const EVENT_STRIDE := 8
@@ -22,14 +22,15 @@ func _init() -> void:
 		return
 	var sim = ClassDB.instantiate("Sim")
 	ok = _expect(sim.CONTRACT_VERSION == EXPECTED_CONTRACT, "contract version %d" % sim.CONTRACT_VERSION) and ok
-	sim.setup(Vector2(1000, 800), 7)
+	ok = _expect(not sim.has_method("setup"), "viewport-driven setup(size) is retired") and ok
+	sim.start_bouncer_world(7)
 	sim.set_bouncer_count(50)
 	sim.submit_move(Vector2(1, 0))
 	var ticks: int = sim.advance(DT * 3.0 + 0.001)
 	ok = _expect(ticks == 3, "advance ran %d ticks" % ticks) and ok
 	var n: int = sim.instance_count()
 	ok = _expect(n == 51, "instance_count %d" % n) and ok
-	ok = _expect(sim.transform_buffer().size() == n * 8, "transform buffer size") and ok
+	ok = _expect(sim.transform_buffer().size() == n * 12, "transform buffer size (transform + colour)") and ok
 	var ints: PackedInt32Array = sim.entity_ints()
 	ok = _expect(ints.size() == n * INT_STRIDE, "entity_ints size") and ok
 	ok = _expect(sim.archetype_name(ints[2]) == "player" and sim.team_name(ints[3]) == "player", "player record first") and ok
@@ -55,6 +56,14 @@ func _init() -> void:
 	sim.set_paused(true) # also clears input
 	sim.set_paused(false)
 	sim.advance(DT * 30.0)
+	sim.drain_events()
+
+	ok = _check_horde(sim) and ok
+	sim.start_bouncer_world(7)
+	sim.set_bouncer_count(50)
+	sim.advance(DT + 0.001)
+	ints = sim.entity_ints()
+	n = sim.instance_count()
 	sim.drain_events()
 
 	var production := "--mode=production" in OS.get_cmdline_user_args()
@@ -83,6 +92,31 @@ func _init() -> void:
 	ok = _expect(not damaged_player and sim.player_alive(), "team filter spared the player") and ok
 
 	_finish(sim, ok, "dev")
+
+
+## M4: map-driven encounter and workload worlds through the bridge.
+func _check_horde(sim) -> bool:
+	var ok := true
+	ok = _expect(not sim.start_encounter("no_such_fixture", "default", 1), "unknown fixture refused") and ok
+	ok = _expect(not sim.start_encounter("small_swarm", "no_such_pressure", 1), "unknown pressure refused") and ok
+	ok = _expect(sim.start_encounter("small_swarm", "default", 1), "fixture starts") and ok
+	ok = _expect(sim.world_size() == Vector2(2400, 1600), "world size from map data") and ok
+	ok = _expect(sim.map_colliders().size() == 6, "map colliders exposed") and ok
+	ok = _expect(sim.map_spawn_points().has("north"), "spawn points exposed") and ok
+	for i in 20:
+		sim.advance(DT * 5.0 + 0.001)
+	var st: Dictionary = sim.encounter_status()
+	ok = _expect(st.running and st.encounter == "small_swarm" and st.pressure == "default", "status names the fixture") and ok
+	ok = _expect(st.live > 0, "fixture spawned enemies (live %d)" % st.get("live", -1)) and ok
+	ok = _expect(sim.debug_flow_field(0).size() > 3, "flow field debug view") and ok
+	ok = _expect(sim.encounter_names().size() == 4, "four fixtures listed, bench encounters hidden") and ok
+	ok = _expect(sim.start_workload("horde300", 1), "horde workload starts") and ok
+	for i in 24:
+		sim.advance(DT * 5.0 + 0.001)
+	ok = _expect(sim.instance_count() > 100, "workload spawns a horde (%d)" % sim.instance_count()) and ok
+	ok = _expect(sim.diagnostics().nav_rebuilds > 0, "nav rebuilds counted") and ok
+	sim.drain_events()
+	return ok
 
 
 func _finish(sim, ok: bool, mode: String) -> void:

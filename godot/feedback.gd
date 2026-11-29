@@ -1,9 +1,18 @@
 extends Node2D
-## Presentation-only combat feedback (ADR 0008). Reads contract v4 snapshots/events and
+## Presentation-only combat feedback (ADR 0008). Reads contract v5 snapshots/events and
 ## never changes gameplay: hitstop and knockback are core-owned (they arrive via the
 ## snapshot as frozen/moved entities); everything here is visual/audio decoration.
 ##
-## Intensity scales with damage (and the action's hitstop) so heavier hits read heavier.
+## M4 additions, all bounded per frame:
+## - enemy telegraphs: windup ramps in a warm colour; committed lunges show their
+##   direction and distance as a lane (the rusher's reason to dodge);
+## - decorative defeats: a short, noninteractive grey ring at the defeated actor's last
+##   rendered position. The authoritative death already happened at the event's tick
+##   (threat, targeting and hitboxes are gone); this only stages the aftermath. Positions
+##   come from the previous frame's snapshot keyed by (index, generation). Fallback: an
+##   actor that spawned and died between two frames has no cached position and gets no ring.
+## - impact sounds are capped per frame and scaled by how many hits landed.
+##
 ## shortcut: placeholder shapes and procedurally generated sounds, no assets; replaced by
 ## the production presentation later, driven by the same events.
 
@@ -11,20 +20,25 @@ const INT_STRIDE := 12
 const FLOAT_STRIDE := 11
 const EVENT_STRIDE := 8
 const EV_DAMAGED := 2
-const EV_ACTION_STARTED := 4
+const EV_DIED := 3
 const PHASE_WINDUP := 1
 const PHASE_ACTIVE := 2
+const MAX_POPS := 192
+const POP_SECONDS := 0.35
+const MAX_SOUNDS_PER_FRAME := 3
 
 # --- tunables / accessibility settings ---
 var shake_scale := 1.0 # 0 disables camera impulses
 var flash_seconds := 0.09
 var sound_volume_db := -6.0
 var max_shake_px := 14.0
+var health_bars := true # benchmarked on and off (M4 device characterization)
+var defeat_rings := true
 
 var sim
 var camera: Camera2D
 var pad
-var player_archetype := -1
+var player_key := Vector2i(-1, -1)
 
 var trauma := 0.0
 var flashes := {} # entity key -> seconds left
@@ -33,9 +47,18 @@ var hitbox_cache := {} # action id -> Dictionary
 var players: Array[AudioStreamPlayer] = []
 var thump: AudioStreamWAV
 var next_player := 0
+# Decorative defeat rings: ring buffer of [pos, radius, age].
+var pops: Array = []
+var next_pop := 0
 
 var ints := PackedInt32Array()
 var floats := PackedFloat32Array()
+var prev_ints := PackedInt32Array()
+var prev_floats := PackedFloat32Array()
+
+# Cost of this layer, for the HUD and benchmarks.
+var update_usec := 0.0
+var draw_usec := 0.0
 
 
 func setup(p_sim, p_camera: Camera2D, p_pad) -> void:
@@ -50,6 +73,18 @@ func setup(p_sim, p_camera: Camera2D, p_pad) -> void:
 		players.append(a)
 
 
+## Drop per-world decoration (new encounter or world).
+func reset() -> void:
+	flashes.clear()
+	trails.clear()
+	pops.clear()
+	next_pop = 0
+	prev_ints = PackedInt32Array()
+	prev_floats = PackedFloat32Array()
+	ints = PackedInt32Array()
+	floats = PackedFloat32Array()
+
+
 func _hitbox(action: int) -> Dictionary:
 	if not hitbox_cache.has(action):
 		hitbox_cache[action] = sim.action_hitbox(action)
@@ -61,48 +96,75 @@ static func _key(index: int, generation: int) -> int:
 
 
 ## Called once per frame after the simulation advanced.
-func update_frame(delta: float, events: PackedInt32Array, p_ints: PackedInt32Array, p_floats: PackedFloat32Array) -> void:
+func update_frame(delta: float, events: PackedInt32Array, p_ints: PackedInt32Array, p_floats: PackedFloat32Array, p_player: Vector2i) -> void:
+	var t0 := Time.get_ticks_usec()
+	prev_ints = ints
+	prev_floats = floats
 	ints = p_ints
 	floats = p_floats
-	if player_archetype < 0:
-		for i in ints.size() / INT_STRIDE:
-			if sim.archetype_name(ints[i * INT_STRIDE + 2]) == "player":
-				player_archetype = ints[i * INT_STRIDE + 2]
-				break
+	player_key = p_player
+	var landed := 0
+	var strongest := 0.0
+	var dead := {} # key -> true, resolved against the previous frame below
 	for i in range(0, events.size(), EVENT_STRIDE):
-		if events[i] == EV_DAMAGED:
-			_on_damaged(events, i)
+		var t := events[i]
+		if t == EV_DAMAGED:
+			var amount := events[i + 7]
+			flashes[_key(events[i + 1], events[i + 2])] = flash_seconds
+			var strength := clampf(amount / 30.0, 0.15, 1.0)
+			strongest = maxf(strongest, strength)
+			landed += 1
+			# Camera impulses only for hits the player deals or takes (readability in hordes).
+			if Vector2i(events[i + 3], events[i + 4]) == player_key or Vector2i(events[i + 1], events[i + 2]) == player_key:
+				trauma = minf(1.0, trauma + 0.25 + 0.5 * strength)
+		elif t == EV_DIED and defeat_rings:
+			dead[_key(events[i + 1], events[i + 2])] = true
+	if not dead.is_empty():
+		_spawn_pops(dead)
+	# Bounded audio: at most a few voices per frame; more simultaneous hits = louder.
+	for k in mini(landed, MAX_SOUNDS_PER_FRAME):
+		var a := players[next_player]
+		next_player = (next_player + 1) % players.size()
+		var crowd := clampf(log(1.0 + landed) / log(30.0), 0.0, 1.0)
+		a.volume_db = sound_volume_db + linear_to_db(0.4 + 0.6 * maxf(strongest, crowd))
+		a.pitch_scale = (1.25 - 0.45 * strongest) * (1.0 - 0.06 * k)
+		a.play()
 	for k in flashes.keys():
 		flashes[k] -= delta
 		if flashes[k] <= 0.0:
 			flashes.erase(k)
+	for p in pops:
+		p[2] += delta
 	trauma = maxf(0.0, trauma - delta * 2.5)
 	if camera:
 		var s := trauma * trauma * max_shake_px * shake_scale
 		camera.offset = Vector2(randf_range(-s, s), randf_range(-s, s))
 	_update_trails()
 	queue_redraw()
+	update_usec = Time.get_ticks_usec() - t0
 
 
-func _on_damaged(ev: PackedInt32Array, i: int) -> void:
-	var amount := ev[i + 7]
-	flashes[_key(ev[i + 1], ev[i + 2])] = flash_seconds
-	var strength := clampf(amount / 30.0, 0.15, 1.0)
-	# Camera impulses only for hits the player deals or takes (readability in hordes).
-	if _is_player(ev[i + 3], ev[i + 4]) or _is_player(ev[i + 1], ev[i + 2]):
-		trauma = minf(1.0, trauma + 0.25 + 0.5 * strength)
-	var a := players[next_player]
-	next_player = (next_player + 1) % players.size()
-	a.volume_db = sound_volume_db + linear_to_db(0.4 + 0.6 * strength)
-	a.pitch_scale = 1.25 - 0.45 * strength
-	a.play()
+## Rings at the last rendered position of each defeated actor (previous frame snapshot).
+func _spawn_pops(dead: Dictionary) -> void:
+	for r in prev_ints.size() / INT_STRIDE:
+		var o := r * INT_STRIDE
+		if not dead.has(_key(prev_ints[o], prev_ints[o + 1])):
+			continue
+		var f := r * FLOAT_STRIDE
+		var pop := [Vector2(prev_floats[f], prev_floats[f + 1]), prev_floats[f + 7], 0.0]
+		if pops.size() < MAX_POPS:
+			pops.append(pop)
+		else:
+			pops[next_pop] = pop # oldest ring is replaced
+			next_pop = (next_pop + 1) % MAX_POPS
 
 
-func _is_player(index: int, generation: int) -> bool:
+## Whether `key` (index, generation) is a live rusher (telemetry).
+func is_rusher(key: Vector2i) -> bool:
 	for r in ints.size() / INT_STRIDE:
 		var o := r * INT_STRIDE
-		if ints[o] == index and ints[o + 1] == generation:
-			return ints[o + 2] == player_archetype
+		if ints[o] == key.x and ints[o + 1] == key.y:
+			return sim.archetype_name(ints[o + 2]) == "rusher"
 	return false
 
 
@@ -111,15 +173,18 @@ func _update_trails() -> void:
 	var live := {}
 	for r in ints.size() / INT_STRIDE:
 		var o := r * INT_STRIDE
-		var phase := ints[o + 7]
-		var moving := Vector2(floats[r * FLOAT_STRIDE + 4], floats[r * FLOAT_STRIDE + 5]).length() > 350.0
+		var acting := ints[o + 6] >= 0
+		if not acting and trails.is_empty():
+			continue
 		var key := _key(ints[o], ints[o + 1])
-		if (ints[o + 6] >= 0 and (phase == PHASE_ACTIVE or moving)) or trails.has(key):
+		var moving := acting and Vector2(floats[r * FLOAT_STRIDE + 4], floats[r * FLOAT_STRIDE + 5]).length() > 350.0
+		var on := acting and (ints[o + 7] == PHASE_ACTIVE or moving)
+		if on or trails.has(key):
 			live[key] = true
 			var t: PackedVector2Array = trails.get(key, PackedVector2Array())
-			if ints[o + 6] >= 0 and (phase == PHASE_ACTIVE or moving):
+			if on:
 				t.append(Vector2(floats[r * FLOAT_STRIDE], floats[r * FLOAT_STRIDE + 1]))
-			if t.size() > 10 or (t.size() > 0 and not (ints[o + 6] >= 0 and (phase == PHASE_ACTIVE or moving))):
+			if t.size() > 10 or (t.size() > 0 and not on):
 				t.remove_at(0)
 			if t.is_empty():
 				trails.erase(key)
@@ -131,43 +196,69 @@ func _update_trails() -> void:
 
 
 func _draw() -> void:
+	var t0 := Time.get_ticks_usec()
+	# Defeat rings first and in grey, so live threats and telegraphs read on top.
+	for p in pops:
+		var k: float = p[2] / POP_SECONDS
+		if k < 1.0:
+			draw_arc(p[0], p[1] + 4.0 + 16.0 * k, 0, TAU, 16, Color(0.75, 0.75, 0.75, 0.55 * (1.0 - k)), 2.0)
 	for t in trails.values():
 		for j in range(1, t.size()):
 			draw_line(t[j - 1], t[j], Color(0.6, 0.9, 1.0, float(j) / t.size() * 0.7), 2.0 + 6.0 * j / t.size())
 	for r in ints.size() / INT_STRIDE:
 		var o := r * INT_STRIDE
+		var hp := ints[o + 4]
+		var max_hp := ints[o + 5]
+		var action := ints[o + 6]
+		var key := _key(ints[o], ints[o + 1])
+		var flashing := flashes.has(key)
+		if action < 0 and not flashing and (hp >= max_hp or not health_bars):
+			continue # common case in a horde: nothing to draw for this actor
 		var f := r * FLOAT_STRIDE
 		var pos := Vector2(floats[f], floats[f + 1])
 		var rad := floats[f + 7]
-		var key := _key(ints[o], ints[o + 1])
-		if flashes.has(key):
+		if flashing:
 			draw_circle(pos, rad + 3.0, Color(1, 1, 1, clampf(flashes[key] / flash_seconds, 0.0, 1.0)))
-		var hp := ints[o + 4]
-		var max_hp := ints[o + 5]
-		if hp < max_hp:
+		if health_bars and hp < max_hp:
 			var w := maxf(24.0, rad * 2.0)
 			var top := pos + Vector2(-w / 2.0, -rad - 10.0)
 			draw_rect(Rect2(top, Vector2(w, 4)), Color(0, 0, 0, 0.6))
 			draw_rect(Rect2(top, Vector2(w * float(hp) / max_hp, 4)), Color(0.3, 1.0, 0.4))
-		var action := ints[o + 6]
 		if action >= 0:
-			_draw_action(_hitbox(action), pos, Vector2(floats[f + 8], floats[f + 9]), floats[f + 10], ints[o + 7], ints[o + 8])
+			var enemy := Vector2i(ints[o], ints[o + 1]) != player_key and ints[o + 3] != 0
+			_draw_action(_hitbox(action), pos, Vector2(floats[f + 8], floats[f + 9]), floats[f + 10], ints[o + 7], ints[o + 8], enemy)
 	_draw_targeting()
+	draw_usec = Time.get_ticks_usec() - t0
 
 
-## Anticipation: windup telegraph ramps up; active flashes bright and sweeps arcs; recovery fades.
-func _draw_action(hb: Dictionary, pos: Vector2, aim: Vector2, reach: float, phase: int, t: int) -> void:
+## Anticipation: windup telegraph ramps up; active flashes bright and sweeps arcs; recovery
+## fades. Enemy telegraphs use a warm colour; a committed lunge shows its lane.
+func _draw_action(hb: Dictionary, pos: Vector2, aim: Vector2, reach: float, phase: int, t: int, enemy: bool) -> void:
 	if not hb.has("shape"):
 		return
 	var windup: int = maxi(1, hb.windup)
 	var alpha := 0.12
-	var col := Color(1, 1, 1)
+	var col := Color(1.0, 0.6, 0.15) if enemy else Color(1, 1, 1)
 	if phase == PHASE_WINDUP:
-		alpha = 0.08 + 0.3 * float(t) / windup
+		alpha = 0.1 + 0.35 * float(t) / windup
 	elif phase == PHASE_ACTIVE:
-		col = Color(1.0, 0.35, 0.3)
-		alpha = 0.55
+		col = Color(1.0, 0.2, 0.25) if enemy else Color(1.0, 0.35, 0.3)
+		alpha = 0.6
+	elif enemy:
+		alpha = 0.0 # recovery: the enemy is open; no threat shape
 	var c := Color(col, alpha)
+	var lunge: float = hb.get("lunge_dist", 0.0)
+	if enemy and lunge > 40.0 and phase == PHASE_WINDUP:
+		# Direction and distance of the coming lunge; brightens as the commitment nears.
+		var k := float(t) / windup
+		var side := Vector2(-aim.y, aim.x) * (rad_of(hb) * 0.9)
+		var end := pos + aim * (lunge + rad_of(hb))
+		draw_colored_polygon(PackedVector2Array([pos + side, end + side, end - side, pos - side]), Color(1.0, 0.25, 0.2, 0.12 + 0.3 * k))
+		draw_line(pos, end, Color(1.0, 0.3, 0.2, 0.5 + 0.5 * k), 3.0)
+		draw_arc(pos, 22.0 + 10.0 * (1.0 - k), 0, TAU, 24, Color(1.0, 0.3, 0.2, 0.9), 3.0)
+		return
+	if alpha <= 0.0:
+		return
 	var origin := pos + aim * reach
 	if hb.shape == "circle":
 		draw_circle(origin + aim * float(hb.offset), float(hb.radius), c)
@@ -183,6 +274,10 @@ func _draw_action(hb: Dictionary, pos: Vector2, aim: Vector2, reach: float, phas
 		for k in 17:
 			pts.append(origin + Vector2.from_angle(a - half + 2.0 * half * sweep * k / 16.0) * float(hb.range))
 		draw_colored_polygon(pts, c)
+
+
+static func rad_of(hb: Dictionary) -> float:
+	return float(hb.get("radius", hb.get("range", 16.0)))
 
 
 ## Targeting indicator: reticle on what a Strike tap would hit; aim line while dragging.

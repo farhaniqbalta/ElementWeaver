@@ -146,6 +146,9 @@ func _ready() -> void:
 	mm.use_colors = true # per-archetype colour (set before instance_count)
 	var mmi := MultiMeshInstance2D.new()
 	mmi.multimesh = mm
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://disc.gdshader") # disc + facing notch, still one draw call
+	mmi.material = mat
 	mmi.show_behind_parent = true # world overlays drawn in _draw stay on top
 	add_child(mmi)
 
@@ -169,7 +172,10 @@ func _ready() -> void:
 	feedback.setup(sim, camera, pad)
 
 	var args := OS.get_cmdline_user_args()
+	var first := fixtures[0] if not fixtures.is_empty() else ""
 	for arg in args:
+		if arg.begins_with("--fixture="): # playtest/dev convenience: start on a fixture
+			first = arg.trim_prefix("--fixture=")
 		if arg.begins_with("--bench-id="):
 			bench_run_id = arg.trim_prefix("--bench-id=")
 		elif arg.begins_with("--bench-mode="):
@@ -177,7 +183,7 @@ func _ready() -> void:
 	if "--bench" in args:
 		_start_bench()
 	else:
-		_start_fixture(fixtures[0] if not fixtures.is_empty() else "")
+		_start_fixture(first)
 
 
 func _build_ui() -> void:

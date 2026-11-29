@@ -417,6 +417,8 @@ pub struct ActionInstance {
     pub held: bool,
     /// Targets already hit by this instance (each at most once).
     pub hit: Vec<EntityId>,
+    /// Tick of this instance's first landed hit: the only tick that freezes the attacker.
+    pub first_hit_tick: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

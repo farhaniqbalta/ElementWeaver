@@ -13,6 +13,9 @@ use crate::stats::{ModOp, StatId};
 use crate::vec2::Vec2;
 use std::sync::Arc;
 
+/// Circle-separation relaxation passes per tick.
+pub const COLLISION_PASSES: u32 = 2;
+
 #[derive(Clone, Copy, Debug)]
 pub struct WorldConfig {
     pub width: f32,
@@ -423,7 +426,11 @@ impl World {
                 e.facing = e.vel.y.atan2(e.vel.x);
             }
         }
-        self.resolve_collisions();
+        // Two relaxation passes: one pass leaves dense crowds visibly interpenetrating
+        // (M4 concentrated-crowd case); each pass is order-independent.
+        for _ in 0..COLLISION_PASSES {
+            self.resolve_collisions();
+        }
         if !colliders.is_empty() {
             for e in self.entities.iter_mut() {
                 push_out_of(e, &colliders, false);
@@ -569,6 +576,7 @@ impl World {
                 element,
                 held,
                 hit: Vec::new(),
+                first_hit_tick: None,
             });
             e.facing = aim.aim.y.atan2(aim.aim.x);
             events.push(Event::ActionStarted {
@@ -652,8 +660,18 @@ impl World {
                         t.vel += dir * on_hit.knockback;
                     }
                 }
+                // The attacker freezes once per action instance (its first landed hit; hits on
+                // the same tick share it). Otherwise a stream of new targets entering a long
+                // active hitbox refreshes the attacker's hitstop forever (ADR 0008 amendment).
                 if let Some(a) = self.entities.get_mut(aid) {
-                    a.hitstop = a.hitstop.max(on_hit.hitstop);
+                    let first = a
+                        .actions
+                        .as_ref()
+                        .and_then(|st| st.current.as_ref())
+                        .is_none_or(|c| c.hit.is_empty() || c.first_hit_tick == Some(tick));
+                    if first {
+                        a.hitstop = a.hitstop.max(on_hit.hitstop);
+                    }
                 }
                 if let Some(c) = self
                     .entities
@@ -661,6 +679,7 @@ impl World {
                     .and_then(|e| e.actions.as_mut())
                     .and_then(|a| a.current.as_mut())
                 {
+                    c.first_hit_tick.get_or_insert(tick);
                     c.hit.push(target);
                 }
             }
@@ -1134,6 +1153,7 @@ impl World {
                             }));
                             mix(c.element.map_or(u64::MAX, |el| el.0 as u64));
                             mix(c.held as u64);
+                            mix(c.first_hit_tick.unwrap_or(u64::MAX));
                             mix(c.hit.len() as u64);
                             for h in &c.hit {
                                 mix(((h.index as u64) << 32) | h.generation as u64);

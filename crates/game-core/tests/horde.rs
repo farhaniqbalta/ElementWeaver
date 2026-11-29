@@ -481,3 +481,48 @@ fn attacker_cap_holds_without_attack_gap() {
     }
     assert_eq!(peak, 2);
 }
+
+#[test]
+fn stream_of_new_targets_cannot_lock_attacker_in_hitstop() {
+    // Regression: an active hitbox kept hitting newly arriving targets while its owner was
+    // frozen, refreshing the owner's hitstop forever (found by the horde300 workload).
+    // Ultimate made free and given hitstop, like the shipped pack's.
+    let json = game_core::testing::TEST_PACK_JSON.replace(
+        r#""meter_cost": 100 }"#,
+        r#""meter_cost": 0, "on_hit": { "hitstop": 8, "knockback": 0 } }"#,
+    );
+    assert_ne!(json, game_core::testing::TEST_PACK_JSON);
+    let pack = std::sync::Arc::new(game_core::Pack::from_json(&json).unwrap());
+    let mut w = World::from_map(pack, "test_arena", 3).unwrap();
+    let p = spawn(&mut w, "player", 500.0, 800.0);
+    let heavy = w.pack().slot("ultimate").unwrap();
+    cmd(
+        &mut w,
+        p,
+        CommandKind::SlotPress {
+            slot: heavy,
+            aim_x: 0.0,
+            aim_y: 0.0,
+        },
+    );
+    cmd(&mut w, p, CommandKind::SlotRelease { slot: heavy });
+    let mut finished = false;
+    let mut ev = Vec::new();
+    for t in 0..240 {
+        // A new target walks into range every tick.
+        spawn(&mut w, "dummy", 500.0 + (t % 7) as f32 * 20.0 - 60.0, 700.0);
+        w.step();
+        w.drain_events(&mut ev);
+        if ev
+            .iter()
+            .any(|e| matches!(e, Event::ActionEnded { actor, .. } if *actor == p))
+        {
+            finished = true;
+            break;
+        }
+    }
+    assert!(
+        finished,
+        "ultimate completes despite a continuous stream of targets"
+    );
+}

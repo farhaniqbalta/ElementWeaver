@@ -9,6 +9,13 @@
 
 **Status:** pinned on 2026-11-29. A release build runs on the iPad Pro M1; see [bench/m1-poc](../bench/m1-poc.md). Rust/gdext is go, so no C++ fallback is needed.
 
+**Enforcement:**
+- `rust-toolchain.toml` pins Rust 1.100.0 plus targets, and rustup installs it automatically.
+- `rust-version = "1.100"` is set in Cargo.
+- `godot = "=0.5.6"` is an exact pin, and `Cargo.lock` is committed.
+- `scripts/check.sh` fails if the installed Godot isn't `4.7.2.stable`.
+- CI (`.github/workflows/check.yml`, ubuntu) runs the Rust checks on every PR and on pushes to main. The Godot smoke test runs locally only, because it needs Godot on macOS.
+
 **Packaging:** the bridge is a cdylib.
 - `scripts/build-bridge.sh` rewrites its install name to `@rpath` and builds `godot/bin/elementweaver.ios.xcframework` (device + simulator).
 - Godot's iOS export wraps it into a signed `Frameworks/libelementweaver.framework` automatically.

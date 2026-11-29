@@ -1,6 +1,7 @@
 //! Snapshot/event contract v1: flat, batched buffers for presentation consumers.
 //! Layout is documented in docs/contracts/snapshot-v1.md; bump CONTRACT_VERSION on change.
 //! All buffers list live entities in the same stable slot order.
+//! Renderer-independent: renderer-specific layouts (e.g. Godot MultiMesh) live in the bridge.
 
 use crate::entity::Kind;
 use crate::world::{Event, World};
@@ -10,8 +11,6 @@ pub const CONTRACT_VERSION: u32 = 1;
 pub const INT_STRIDE: usize = 4;
 /// [x, y, prev_x, prev_y, vx, vy, facing, radius]
 pub const FLOAT_STRIDE: usize = 8;
-/// Godot MultiMesh 2D transform: [xx, yx, 0, ox, xy, yy, 0, oy]
-pub const TRANSFORM_STRIDE: usize = 8;
 /// [type(0=spawned,1=despawned), index, generation, kind]
 pub const EVENT_STRIDE: usize = 4;
 
@@ -33,19 +32,6 @@ pub fn write_entities(world: &World, ints: &mut Vec<i32>, floats: &mut Vec<f32>)
     }
 }
 
-/// Interpolated (prev -> current by `alpha`) transforms, rotated by facing and
-/// scaled so a unit quad spans the entity diameter. `out.len()` must be live * stride.
-pub fn write_transforms(world: &World, alpha: f32, out: &mut [f32]) {
-    assert_eq!(out.len(), world.entities().len() * TRANSFORM_STRIDE);
-    let (chunks, _) = out.as_chunks_mut::<TRANSFORM_STRIDE>();
-    for (chunk, (_, e)) in chunks.iter_mut().zip(world.entities().iter()) {
-        let p = e.prev_pos.lerp(e.pos, alpha);
-        let s = e.radius * 2.0;
-        let (sin, cos) = e.facing.sin_cos();
-        chunk.copy_from_slice(&[cos * s, -sin * s, 0.0, p.x, sin * s, cos * s, 0.0, p.y]);
-    }
-}
-
 pub fn encode_events(events: &[Event], out: &mut Vec<i32>) {
     out.clear();
     for ev in events {
@@ -63,7 +49,7 @@ mod tests {
     use crate::world::WorldConfig;
 
     #[test]
-    fn buffers_align_and_interpolate() {
+    fn buffers_align() {
         let mut w = World::new(WorldConfig::default());
         for _ in 0..5 {
             w.spawn_random_bouncer();
@@ -74,12 +60,9 @@ mod tests {
         let n = w.entities().len();
         assert_eq!(ints.len(), n * INT_STRIDE);
         assert_eq!(floats.len(), n * FLOAT_STRIDE);
-
-        let mut t = vec![0.0; n * TRANSFORM_STRIDE];
-        write_transforms(&w, 0.0, &mut t);
-        assert_eq!((t[3], t[7]), (floats[2], floats[3])); // alpha 0 = prev
-        write_transforms(&w, 1.0, &mut t);
-        assert_eq!((t[3], t[7]), (floats[0], floats[1])); // alpha 1 = current
+        let (_, e) = w.entities().iter().nth(1).unwrap();
+        assert_eq!(&floats[8..10], &[e.pos.x, e.pos.y]);
+        assert_eq!(&ints[4..8], &[1, 0, Kind::Bouncer as i32, 0]);
     }
 
     #[test]

@@ -51,6 +51,13 @@ impl Entity {
     }
 }
 
+impl Entity {
+    /// Render position interpolated from the previous to the current tick, alpha in [0, 1].
+    pub fn render_pos(&self, alpha: f32) -> Vec2 {
+        self.prev_pos.lerp(self.pos, alpha)
+    }
+}
+
 struct Slot {
     generation: u32,
     entity: Option<Entity>,

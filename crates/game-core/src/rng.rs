@@ -7,6 +7,10 @@ impl Rng {
     pub fn new(seed: u32) -> Self {
         Self(seed.max(1))
     }
+    /// Internal state, for state hashing.
+    pub fn state(&self) -> u32 {
+        self.0
+    }
     pub fn next_u32(&mut self) -> u32 {
         let mut x = self.0;
         x ^= x << 13;

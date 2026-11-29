@@ -239,14 +239,41 @@ impl World {
         self.grid_dirty = true;
     }
 
-    /// Order-sensitive FNV-1a hash of authoritative state, for replay checks.
+    /// Order-sensitive FNV-1a hash of all authoritative state: tick, RNG, pending
+    /// commands and every entity field. Any new state field must be added here.
     pub fn state_hash(&self) -> u64 {
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
         let mut mix = |v: u64| h = (h ^ v).wrapping_mul(0x100_0000_01b3);
         mix(self.tick);
+        mix(self.rng.state() as u64);
+        mix(((self.player.index as u64) << 32) | self.player.generation as u64);
+        for (tick, kind) in self.commands.pending() {
+            mix(tick);
+            match kind {
+                CommandKind::Move { x, y } => {
+                    mix(0);
+                    mix(x.to_bits() as u64);
+                    mix(y.to_bits() as u64);
+                }
+            }
+        }
         for (id, e) in self.entities.iter() {
             mix(((id.index as u64) << 32) | id.generation as u64);
-            for f in [e.pos.x, e.pos.y, e.vel.x, e.vel.y, e.facing] {
+            mix(e.kind as u64);
+            for f in [
+                e.pos.x,
+                e.pos.y,
+                e.prev_pos.x,
+                e.prev_pos.y,
+                e.vel.x,
+                e.vel.y,
+                e.facing,
+                e.radius,
+                e.max_speed,
+                e.accel,
+                e.move_intent.x,
+                e.move_intent.y,
+            ] {
                 mix(f.to_bits() as u64);
             }
         }

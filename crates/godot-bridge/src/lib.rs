@@ -1,7 +1,9 @@
 //! Godot integration layer (GDExtension). Thin, batched wrapper over game-core.
 //! Snapshot layout: docs/contracts/snapshot-v1.md.
 
-use game_core::snapshot::{self, TRANSFORM_STRIDE};
+mod multimesh;
+
+use game_core::snapshot;
 use game_core::{Clock, Command, CommandKind, EntityId, Event, World, WorldConfig};
 use godot::prelude::*;
 use std::time::Instant;
@@ -106,9 +108,9 @@ impl Sim {
     /// Interpolated MultiMesh 2D transforms for all live entities (stable slot order).
     #[func]
     fn transform_buffer(&mut self) -> PackedFloat32Array {
-        let len = self.world.entities().len() * TRANSFORM_STRIDE;
+        let len = self.world.entities().len() * multimesh::STRIDE;
         self.transforms.resize(len);
-        snapshot::write_transforms(
+        multimesh::write_transforms(
             &self.world,
             self.clock.alpha(),
             self.transforms.as_mut_slice(),
@@ -150,7 +152,7 @@ impl Sim {
             .world
             .entity(self.world.player())
             .expect("player always exists");
-        let p = e.prev_pos.lerp(e.pos, self.clock.alpha());
+        let p = e.render_pos(self.clock.alpha());
         Vector2::new(p.x, p.y)
     }
 

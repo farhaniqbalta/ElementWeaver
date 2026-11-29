@@ -29,9 +29,11 @@ const BENCH_WARMUP := 1.0
 const BENCH_SECONDS := 5.0
 var bench_i := -1
 var bench_t := 0.0
-var bench_sim_sum := 0.0
-var bench_buf_sum := 0.0
-var bench_n := 0
+var bench_sim_per_tick := PackedFloat32Array() # only frames that ran >= 1 tick
+var bench_buf := PackedFloat32Array()
+var bench_frames := 0
+var bench_ticks := 0
+var last_ticks := 0
 var bench_lines := PackedStringArray()
 
 
@@ -105,7 +107,7 @@ func _process(delta: float) -> void:
 	if input == Vector2.ZERO:
 		input = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 	sim.submit_move(input)
-	sim.advance(delta)
+	last_ticks = sim.advance(delta)
 	sim_usec = sim.last_step_usec()
 	event_count += sim.drain_events().size() / 4 # contract v1 EVENT_STRIDE; debug views consume these later
 
@@ -136,6 +138,13 @@ func _record_frame(delta: float) -> void:
 
 func _start_bench() -> void:
 	bench_lines.clear()
+	var v := Engine.get_version_info()
+	# Header makes every result file self-describing (device, engine, build type, contract).
+	bench_lines.append("BENCH-HEADER model=%s os=%s godot=%s build=%s contract=v%d renderer=%s screen_hz=%.0f warmup=%.1fs window=%.1fs" % [
+		OS.get_model_name(), OS.get_name(), v.string, "debug" if OS.is_debug_build() else "release",
+		sim.CONTRACT_VERSION, ProjectSettings.get_setting("rendering/renderer/rendering_method"),
+		DisplayServer.screen_get_refresh_rate(), BENCH_WARMUP, BENCH_SECONDS])
+	print(bench_lines[-1])
 	bench_i = -1
 	_next_bench_phase()
 
@@ -160,22 +169,39 @@ func _bench_tick(delta: float) -> void:
 	bench_t += delta
 	if bench_t < BENCH_WARMUP:
 		frame_ms.clear()
-		bench_sim_sum = 0.0
-		bench_buf_sum = 0.0
-		bench_n = 0
+		bench_sim_per_tick.clear()
+		bench_buf.clear()
+		bench_frames = 0
+		bench_ticks = 0
 		return
-	bench_sim_sum += sim_usec
-	bench_buf_sum += bridge_usec
-	bench_n += 1
+	bench_frames += 1
+	bench_ticks += last_ticks
+	if last_ticks > 0:
+		bench_sim_per_tick.append(sim_usec / last_ticks)
+	bench_buf.append(bridge_usec)
 	if bench_t >= BENCH_WARMUP + BENCH_SECONDS:
-		var s := frame_ms.duplicate()
-		s.sort()
-		bench_lines.append("BENCH %s bouncers=%d frames=%d frame_p50=%.2fms frame_p99=%.2fms sim_avg=%.0fus buffer_avg=%.0fus" % [
-			OS.get_model_name(), bouncer_count, bench_n,
-			s[s.size() / 2], s[mini(s.size() - 1, int(s.size() * 0.99))],
-			bench_sim_sum / bench_n, bench_buf_sum / bench_n])
+		bench_lines.append("BENCH bouncers=%d frames=%d ticks=%d frame_ms p50=%.2f p99=%.2f max=%.2f | sim_us/tick avg=%.0f p99=%.0f | buffer_us/frame avg=%.0f p99=%.0f" % [
+			bouncer_count, bench_frames, bench_ticks,
+			_pct(frame_ms, 0.5), _pct(frame_ms, 0.99), _pct(frame_ms, 1.0),
+			_avg(bench_sim_per_tick), _pct(bench_sim_per_tick, 0.99),
+			_avg(bench_buf), _pct(bench_buf, 0.99)])
 		print(bench_lines[-1])
 		_next_bench_phase()
+
+
+func _avg(a: PackedFloat32Array) -> float:
+	var t := 0.0
+	for x in a:
+		t += x
+	return t / maxi(a.size(), 1)
+
+
+func _pct(a: PackedFloat32Array, q: float) -> float:
+	if a.is_empty():
+		return 0.0
+	var s := a.duplicate()
+	s.sort()
+	return s[mini(s.size() - 1, int(s.size() * q))]
 
 
 func _input(event: InputEvent) -> void:

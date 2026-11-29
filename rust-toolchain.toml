@@ -1,0 +1,5 @@
+# Enforced toolchain pin (ADR 0002). rustup installs it automatically.
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]
+targets = ["aarch64-apple-darwin", "aarch64-apple-ios", "aarch64-apple-ios-sim"]

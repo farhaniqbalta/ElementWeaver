@@ -25,6 +25,13 @@ impl CommandQueue {
         self.seq += 1;
     }
 
+    /// Pending commands as (tick, kind) in application order, for state hashing.
+    pub fn pending(&self) -> impl Iterator<Item = (u64, CommandKind)> + '_ {
+        let mut v: Vec<_> = self.pending.iter().collect();
+        v.sort_by_key(|&&(t, s, _)| (t, s));
+        v.into_iter().map(|&(t, _, k)| (t, k))
+    }
+
     /// Remove and return all commands due at or before `tick`, in stable order.
     pub fn drain_due(&mut self, tick: u64, out: &mut Vec<CommandKind>) {
         out.clear();

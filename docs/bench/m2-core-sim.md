@@ -26,3 +26,38 @@ BENCH iPad13,4 bouncers=3000 frames=600 frame_p50=8.33ms frame_p99=8.33ms sim_av
 BENCH iPad13,4 bouncers=10000 frames=600 frame_p50=8.33ms frame_p99=8.33ms sim_avg=2083us buffer_avg=547us
 BENCH done
 ```
+
+## Revised methodology (2026-11-29, PR #1 review)
+- Sim cost is now reported **per tick**, averaged only over frames that ran at least one tick. At 120 Hz, half the frames run no tick, so the per-frame averages above understate the cost of a tick by about 2×.
+- p99 and max are added for frame, sim and buffer.
+- Every result file starts with a header line: device, OS, Godot version, build type, contract, renderer, screen Hz, warmup and window.
+
+| Bouncers | iPad sim µs/tick avg / p99 | iPad buffer µs/frame avg / p99 | Frame ms p50 / p99 / max |
+| --- | --- | --- | --- |
+| 300 | 59 / 97 | 52 / 77 | 8.33 / 8.42 / 9.09 |
+| 1 000 | 268 / 383 | 117 / 149 | 8.33 / 8.37 / 8.42 |
+| 3 000 | 918 / 1 395 | 277 / 426 | 8.33 / 8.33 / 8.33 |
+| 10 000 | 4 112 / 4 734 | 550 / 581 | 8.33 / 8.33 / 8.33 |
+
+Budget context: one tick must fit in 16.7 ms (60 Hz sim). At 300 entities, the p99 tick uses about 0.6% of that.
+
+## Buffer reuse: A/B measurement (Mac, headless, 500 calls, best of 5)
+Compares the persistent `PackedFloat32Array` against a fresh Vec plus `PackedFloat32Array::from` on every call (the M1 pattern):
+
+| Entities | Reuse µs/call | Fresh µs/call | Saving |
+| --- | --- | --- | --- |
+| 300 | 1.2 | 1.5 | ~20% |
+| 3 000 | 21.9 | 23.6 | ~7% |
+| 10 000 | 107.8 | 115.7 | ~7% |
+
+**Conclusion:** reuse removes one allocation and one copy per frame, but the saving is small. The bridge call is dominated by computing the transforms (sin/cos and interpolation per entity). The in-app "buffer" time (550 µs at 10k on the iPad) is mostly Godot's real MultiMesh upload, which a headless run doesn't measure. If M6 needs it, the next levers are skipping rotation for entities that don't rotate, and uploading only visible instances.
+
+## Raw (iPad, revised)
+```
+BENCH-HEADER model=iPad13,4 os=iOS godot=4.7.2-stable (official) build=release contract=v1 renderer=mobile screen_hz=120 warmup=1.0s window=5.0s
+BENCH bouncers=300 frames=601 ticks=301 frame_ms p50=8.33 p99=8.42 max=9.09 | sim_us/tick avg=59 p99=97 | buffer_us/frame avg=52 p99=77
+BENCH bouncers=1000 frames=601 ticks=301 frame_ms p50=8.33 p99=8.37 max=8.42 | sim_us/tick avg=268 p99=383 | buffer_us/frame avg=117 p99=149
+BENCH bouncers=3000 frames=600 ticks=300 frame_ms p50=8.33 p99=8.33 max=8.33 | sim_us/tick avg=918 p99=1395 | buffer_us/frame avg=277 p99=426
+BENCH bouncers=10000 frames=600 ticks=300 frame_ms p50=8.33 p99=8.33 max=8.33 | sim_us/tick avg=4112 p99=4734 | buffer_us/frame avg=550 p99=581
+BENCH done
+```

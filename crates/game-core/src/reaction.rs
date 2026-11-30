@@ -438,6 +438,10 @@ impl World {
         if !momentum {
             f.vel = Vec2::ZERO;
             f.drag = 0.0;
+        } else if d.projectile.is_some() {
+            // A projectile never inherits more speed than its own shape can take without
+            // tunnelling (PR #12 review).
+            f.vel = f.vel.clamp_length(d.shape.max_untunnelled_speed());
         }
         if !momentum && f.draw.is_none() {
             f.push = 0.0;
@@ -620,11 +624,13 @@ impl World {
                 };
                 let key = (serial_a.min(serial_b), serial_a.max(serial_b));
                 if self.on_cooldown(serial_a, serial_b, rule)
-                    || self
-                        .reactions
-                        .deferred
-                        .iter()
-                        .any(|c| (c.serial_a.min(c.serial_b), c.serial_a.max(c.serial_b)) == key)
+                    || self.reactions.deferred.iter().any(|c| {
+                        // Only a deferral of the same rule suppresses: after a transform
+                        // (same ids) a different rule may apply, and the stale deferral
+                        // fails revalidation (PR #12 review).
+                        c.rule == rule
+                            && (c.serial_a.min(c.serial_b), c.serial_a.max(c.serial_b)) == key
+                    })
                 {
                     continue;
                 }
@@ -665,6 +671,8 @@ impl World {
         };
         for c in queue {
             if executed >= rules.max_reactions_per_tick {
+                // (A stale deferral is harmless: it can't suppress a different rule and
+                // fails revalidation when its turn comes.)
                 defer(&mut self.reactions, c);
                 continue;
             }

@@ -535,9 +535,14 @@ impl World {
                 .map(|(id, _)| id)
                 .collect();
             for id in movable {
+                let safe = pack
+                    .phenomenon_def(self.fields.get(id).map_or(PhenomenonId(0), |f| f.def))
+                    .filter(|d| d.projectile.is_some())
+                    .map_or(f32::INFINITY, |d| d.shape.max_untunnelled_speed());
                 if let Some(f) = self.fields.get_mut(id) {
                     let to = c - f.pos;
-                    let step = pull * crate::clock::DT;
+                    // Projectiles are drawn in no faster than their tunnelling limit.
+                    let step = pull.min(safe) * crate::clock::DT;
                     f.pos = if to.length() <= step {
                         c
                     } else {

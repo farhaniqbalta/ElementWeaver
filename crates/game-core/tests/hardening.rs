@@ -428,3 +428,180 @@ fn a_fault_through_the_pool_does_not_destroy_the_permanent_source() {
         w.pack().phenomenon("pool").unwrap()
     );
 }
+
+// --- PR #12 review 1: a stale deferred candidate must not suppress a new rule ---
+
+#[test]
+fn deferred_candidate_does_not_suppress_a_rule_that_applies_after_a_transform() {
+    // freeze turns a wake (kept id) into wet ground; sizzle (heat x wet ground) then applies
+    // to a pair whose Steam candidate is still deferred.
+    let extra = r#"{ "id": "freeze", "priority": 7, "a": { "def": "wake" }, "b": { "def": "crosswind" },
+      "outputs": [ { "transform": { "who": "a", "into": "wet_ground" } } ] },
+    { "id": "sizzle", "priority": 6, "a": { "def": "heat_patch" }, "b": { "def": "wet_ground" },
+      "outputs": [ { "transform": { "who": "b", "into": "steam" } } ] }"#;
+    let mut w = world(pack_with(r#""max_reactions_per_tick": 1,"#, extra));
+    let (_, o) = owner(&mut w, 50.0, 950.0);
+    put(&mut w, "heat_patch", 100.0, 100.0, o);
+    put(&mut w, "wake", 160.0, 100.0, o);
+    put(&mut w, "heat_patch", 100.0, 400.0, o);
+    let wake2 = put(&mut w, "wake", 160.0, 400.0, o);
+    w.step(); // tick 1: one Steam runs; (heat2, wake2) Steam is deferred
+    let def = w.pack().phenomenon("crosswind").unwrap();
+    w.spawn_field_oriented(def, Vec2::new(230.0, 400.0), std::f32::consts::FRAC_PI_2, o)
+        .unwrap();
+    reaction_events(&mut w);
+    w.step(); // tick 2: freeze (priority 7) transforms wake2 in place
+    assert_eq!(
+        w.fields().get(wake2).unwrap().def,
+        w.pack().phenomenon("wet_ground").unwrap()
+    );
+    reaction_events(&mut w);
+    w.step(); // tick 3: sizzle must be found now, not a tick later
+    let sizzle = rule_id(&w, "sizzle");
+    assert!(
+        reaction_events(&mut w).iter().any(|e| e.0 == sizzle),
+        "the stale deferred Steam candidate suppressed sizzle"
+    );
+}
+
+// --- PR #12 review 2: projectile motion never exceeds the product's safe speed ---
+
+const PELLET: &str = r#"{ "id": "pellet", "shape": { "circle": { "radius": 2 } }, "lifetime": 120, "tags": ["mobile"],
+      "projectile": { "damage": 1 }, "on_carry": { "speed": 200 } },"#;
+
+fn pellet_pack(rules: &str) -> Arc<Pack> {
+    let mut json = TEST_PACK_JSON.replacen(
+        r#"    { "id": "crosswind","#,
+        &format!("    {PELLET}\n    {{ \"id\": \"crosswind\","),
+        1,
+    );
+    assert!(json.contains("pellet"));
+    if !rules.is_empty() {
+        json = json.replacen(LAST_RULE, &format!("{LAST_RULE},\n{rules}"), 1);
+    }
+    Arc::new(Pack::from_json(&json).unwrap_or_else(|e| panic!("{e:?}")))
+}
+
+#[test]
+fn transform_into_a_small_projectile_caps_inherited_velocity() {
+    let shrink = r#"{ "id": "shrink", "priority": 7, "a": { "def": "wake" }, "b": { "def": "gravity_well" },
+      "outputs": [ { "transform": { "who": "a", "into": "pellet" } } ] }"#;
+    let mut w = world(pellet_pack(shrink));
+    let (p, o) = owner(&mut w, 300.0, 300.0);
+    let wake = put(&mut w, "wake", 380.0, 300.0, o);
+    let tick = w.tick();
+    w.submit(game_core::Command {
+        tick,
+        actor: p,
+        kind: game_core::CommandKind::GrantElement {
+            element: game_core::ElementId(3),
+        },
+    });
+    w.step();
+    let slot = w.pack().slot("manipulate").unwrap();
+    let tick = w.tick();
+    w.submit(game_core::Command {
+        tick,
+        actor: p,
+        kind: game_core::CommandKind::SlotPress {
+            slot,
+            aim_x: 1.0,
+            aim_y: 0.0,
+        },
+    });
+    for _ in 0..8 {
+        w.step();
+    }
+    let v0 = w.fields().get(wake).unwrap().vel.length();
+    assert!(
+        v0 > 240.0,
+        "setup: the wake moves faster than a pellet may ({v0})"
+    );
+    let x = w.fields().get(wake).unwrap().pos.x + 150.0;
+    put(&mut w, "gravity_well", x, 300.0, Origin::ENVIRONMENT);
+    w.step();
+    let f = w.fields().get(wake).unwrap();
+    assert_eq!(f.def, w.pack().phenomenon("pellet").unwrap());
+    let limit = w
+        .pack()
+        .phenomenon_def(f.def)
+        .unwrap()
+        .shape
+        .max_untunnelled_speed();
+    assert!(
+        f.vel.length() <= limit + 1e-3,
+        "inherited {} > safe {limit}",
+        f.vel.length()
+    );
+}
+
+#[test]
+fn attraction_moves_a_projectile_no_faster_than_its_safe_speed() {
+    // A strong well (pull 1000 px/s) and a pellet whose safe speed is 240 px/s.
+    let json = TEST_PACK_JSON
+        .replacen(
+            r#"    { "id": "crosswind","#,
+            &format!("    {PELLET}\n    {{ \"id\": \"crosswind\","),
+            1,
+        )
+        .replacen(r#""pull": 200 }"#, r#""pull": 1000 }"#, 1);
+    let mut w = world(Arc::new(Pack::from_json(&json).unwrap()));
+    let (_, o) = owner(&mut w, 50.0, 950.0);
+    let pellet = put(&mut w, "pellet", 400.0, 300.0, o);
+    put(&mut w, "gravity_well", 520.0, 300.0, Origin::ENVIRONMENT);
+    let limit = w
+        .pack()
+        .phenomenon_def(w.pack().phenomenon("pellet").unwrap())
+        .unwrap()
+        .shape
+        .max_untunnelled_speed();
+    let mut last = w.fields().get(pellet).unwrap().pos;
+    for _ in 0..10 {
+        w.step();
+        let now = w.fields().get(pellet).unwrap().pos;
+        assert!(
+            (now - last).length() <= limit * game_core::DT + 1e-3,
+            "moved {} in one tick",
+            (now - last).length()
+        );
+        last = now;
+    }
+    assert!(last.x > 400.0, "it was still pulled");
+}
+
+#[test]
+fn capacity_deferred_candidate_does_not_suppress_a_rule_after_a_same_tick_transform() {
+    // Store of 3 (heat, wake, crosswind): boil (needs a slot) is capacity-deferred, then
+    // freeze transforms the wake in the same tick. Next tick, sizzle must be discovered
+    // even though the stale boil deferral names the same pair.
+    let extra = r#"{ "id": "boil", "priority": 8, "a": { "def": "heat_patch" }, "b": { "def": "wake" },
+      "outputs": [ { "spawn_field": { "phenomenon": "steam", "at": "a" } } ] },
+    { "id": "freeze", "priority": 7, "a": { "def": "wake" }, "b": { "def": "crosswind" },
+      "outputs": [ { "transform": { "who": "a", "into": "wet_ground" } } ] },
+    { "id": "sizzle", "priority": 6, "a": { "def": "heat_patch" }, "b": { "def": "wet_ground" },
+      "outputs": [ { "transform": { "who": "b", "into": "steam" } } ] }"#;
+    let mut w = world(pack_with(r#""max_phenomena": 3,"#, extra));
+    let (_, o) = owner(&mut w, 50.0, 950.0);
+    put(&mut w, "heat_patch", 100.0, 400.0, o);
+    let wake = put(&mut w, "wake", 160.0, 400.0, o);
+    let def = w.pack().phenomenon("crosswind").unwrap();
+    w.spawn_field_oriented(def, Vec2::new(230.0, 400.0), std::f32::consts::FRAC_PI_2, o)
+        .unwrap();
+    w.step();
+    assert_eq!(
+        w.reaction_capacity_blocked(),
+        1,
+        "setup: boil was capacity-deferred"
+    );
+    assert_eq!(
+        w.fields().get(wake).unwrap().def,
+        w.pack().phenomenon("wet_ground").unwrap()
+    );
+    reaction_events(&mut w);
+    w.step();
+    let sizzle = rule_id(&w, "sizzle");
+    assert!(
+        reaction_events(&mut w).iter().any(|e| e.0 == sizzle),
+        "stale boil deferral suppressed sizzle"
+    );
+}

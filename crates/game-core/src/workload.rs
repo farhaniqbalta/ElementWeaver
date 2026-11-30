@@ -303,4 +303,54 @@ mod tests {
             assert_eq!(run().0, h, "{} replays identically", wl.name);
         }
     }
+
+    /// The magic workloads must actually cast their caster's elements, not only spawn the
+    /// right archetype (PR #12 review): count the element-variant actions that start.
+    #[test]
+    fn magic_workloads_execute_their_elements_actions() {
+        let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
+        for (name, want, forbid) in [
+            (
+                "concentrated_force",
+                ["earth_", "air_"],
+                ["fire_", "water_"],
+            ),
+            ("horde500_ea", ["earth_", "air_"], ["fire_", "water_"]),
+            ("horde500_fw", ["fire_", "water_"], ["earth_", "air_"]),
+            ("overlap", ["fire_", "water_"], ["earth_", "air_"]),
+        ] {
+            let wl = workload(name).unwrap();
+            let (mut w, p) = setup(pack.clone(), wl, 7).unwrap();
+            let (mut cmds, mut ev) = (Vec::new(), Vec::new());
+            let mut started: Vec<String> = Vec::new();
+            for t in 0..900 {
+                maintain(&mut w, wl);
+                player_commands(&pack, wl, t, p, &mut cmds);
+                for c in &cmds {
+                    w.submit(*c);
+                }
+                w.step();
+                w.drain_events(&mut ev);
+                for e in ev.drain(..) {
+                    if let crate::world::Event::ActionStarted { actor, action, .. } = e {
+                        if actor == p {
+                            started.push(pack.action_def(action).unwrap().name.clone());
+                        }
+                    }
+                }
+            }
+            for prefix in want {
+                assert!(
+                    started.iter().any(|n| n.starts_with(prefix)),
+                    "{name}: no {prefix}* action started ({started:?})"
+                );
+            }
+            for prefix in forbid {
+                assert!(
+                    !started.iter().any(|n| n.starts_with(prefix)),
+                    "{name}: unexpected {prefix}*"
+                );
+            }
+        }
+    }
 }

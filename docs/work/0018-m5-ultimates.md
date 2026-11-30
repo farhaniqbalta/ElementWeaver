@@ -1,6 +1,6 @@
 # 0018 — M5 element Ultimates (R51-C02)
 
-**Status:** implemented on branch `m5-ultimates`; **not validated in play.** M5 stays open until the owner's review. No M6 work.
+**Status:** implemented on branch `m5-ultimates` (PR #13). **External technical review: approved for merge** at `d30c122` (2026-12-01); the owner merges. Owner play impression: "play is good" (informal, [note](../playtests/M5-ultimates-impression-2026-12-01.md)). **Not formally validated in play;** M5 stays open until the owner closes it. No M6 work.
 **Decisions:** [R51-C02](../design-decisions.md#r51-c02) · [design](../superpowers/specs/2026-12-01-m5-ultimates-design.md) · [plan](../superpowers/plans/2026-12-01-m5-ultimates.md) · ADR [0006](../decisions/0006-actors-teams-attribution.md) and [0011](../decisions/0011-phenomena-reactions-manipulate.md) amendments.
 
 ## 1. Previous implementation
@@ -78,6 +78,14 @@ The owner restricted the external review to engineering correctness. **Deferred 
 - **A cast is refused only if the store is completely full** (more than 8 extra sources beyond the ordinary cap); meter would be spent. Unreachable with one player (at most 2 sources).
 - **Point-aimed line outputs** (the Air crosswind) still preview as a spot: the line appears along the aim from the caster, which the point preview doesn't draw. Observed during this check, not changed.
 
+## Final technical approval (2026-12-01)
+The external technical review of `d30c122` is complete: **approved for merge**.
+- **Accepted:** deterministic four-Ultimate execution under saturation, bounded field storage, exact rejected-emission counting, benchmark verification and instrumentation, the line-preview orientation fix, and the documentation and debt tracking.
+- **Device:** the existing run (`20261130T175605Z-EBA48F04`, build `d1e7ae5`) is accepted **for its documented workload scope** ([bench](../bench/m5-ultimates.md#what-the-device-run-exercised)); no further run for these changes. It does not cover four simultaneous Ultimates or a saturated store.
+- **Validation at `d30c122`:** `scripts/check.sh` (484 tests across both feature sets, 54 in `tests/ultimates.rs`; smoke, feedback, main scene) and GitHub CI pass; simulation state hashes identical to the benchmarked build.
+- **Preserved:** the future technical considerations above. The meter policy is unchanged (deferred to balancing).
+- This is a technical approval, not gameplay acceptance of M5.
+
 ## Deviations from the plan (decisions taken during the build)
 - `torrent` and `tempest` lifetimes are 721 and 601: a field expires before its final tick (existing behaviour), and this delivers the designed 96 and 120 damage. One extra rain pool appears on the storm's last tick.
 - Cataclysm and craters are drawn as earth-coloured circles (the ground-line pattern draws a rectangle).
@@ -87,11 +95,12 @@ The owner restricted the external review to engineering correctness. **Deferred 
 - One lint exemption on the shared radial effect.
 
 ## 11. Remaining tuning and design decisions
-- The meter refill routes (above): accept, cap the gain while an Ultimate is live, or give no meter from reaction damage while one is live.
+- The meter refill routes (above): **deferred to future game balancing** (owner, 2026-12-01). Options noted: accept, cap the gain while an Ultimate is live, or give no meter from reaction damage while one is live.
 - All numbers; relative reward between the four; meter gain rate.
 - Opposing-team cyclones would flip a shot every tick (unreachable: only players cast Ultimates).
 - Waves, bolts and eruptions ignore walls (unchanged).
 - The front looks like a thin lens; presentation polish belongs to R11.1.
 
 ## 12. Before closing M5
-The owner's iPad review of the four Ultimates ([protocol, step 4](../playtests/M5-exit-identity-protocol.md)), also the retest trigger for the M5-X01 exception; designer review; a decision on the meter routes. No M7 or production claim.
+- **Done:** external technical review (approved); iPad quick benchmark (accepted for its documented scope); an informal owner play impression.
+- **Remaining:** the owner's review of the four Ultimates against the [protocol, step 4](../playtests/M5-exit-identity-protocol.md) questions (also the retest trigger for the M5-X01 exception) or an explicit owner exception, and designer review. The meter loop is deferred to game balancing. No M7 or production claim.

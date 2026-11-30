@@ -76,6 +76,10 @@ var end_panel := PanelContainer.new()
 var end_label := Label.new()
 var pressure_button: Button
 var select_button: Button
+var shake_button: Button
+# Accessibility: camera shake intensity (motion sensitivity). Saved in user settings.
+const SHAKE_STEPS := [1.0, 0.5, 0.25, 0.0]
+const SETTINGS_PATH := "user://settings.cfg"
 var manipulate_select := 0 # M5a comparison: 0 = S1 ray then point, 1 = S2 point then point
 var show_nav := false
 var show_spawns := false
@@ -177,6 +181,8 @@ func _ready() -> void:
 	add_child(camera)
 	add_child(feedback)
 	feedback.setup(sim, camera, pad)
+	feedback.shake_scale = _load_setting("shake_scale", 1.0)
+	_update_shake_button()
 
 	var args := OS.get_cmdline_user_args()
 	var first := fixtures[0] if not fixtures.is_empty() else ""
@@ -211,6 +217,7 @@ func _build_ui() -> void:
 	_button(box, "Nav", func() -> void: show_nav = not show_nav)
 	_button(box, "Spawns", func() -> void: show_spawns = not show_spawns)
 	select_button = _button(box, "Select: S1", _cycle_select)
+	shake_button = _button(box, "Shake", _cycle_shake)
 	_button(box, "Bench", _start_bench)
 	for spec in [["Dummy", _spawn_dummy], ["Pulse", _pulse]]:
 		var b := _button(box, spec[0], spec[1])
@@ -247,6 +254,34 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 # --- session control ---
 
 ## Manipulate source selection comparison (applies by restarting the current setup).
+## Camera shake: 100% -> 50% -> 25% -> off -> 100%. Presentation only; saved.
+func _cycle_shake() -> void:
+	var i := SHAKE_STEPS.find(feedback.shake_scale)
+	feedback.shake_scale = SHAKE_STEPS[(i + 1) % SHAKE_STEPS.size()]
+	_save_setting("shake_scale", feedback.shake_scale)
+	_update_shake_button()
+
+
+func _update_shake_button() -> void:
+	if shake_button:
+		var s: float = feedback.shake_scale
+		shake_button.text = "Shake: off" if s <= 0.0 else "Shake: %d%%" % int(round(s * 100.0))
+
+
+func _load_setting(key: String, default_value: float) -> float:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) != OK:
+		return default_value
+	return float(cfg.get_value("accessibility", key, default_value))
+
+
+func _save_setting(key: String, value: float) -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH) # keep other settings; a missing file is fine
+	cfg.set_value("accessibility", key, value)
+	cfg.save(SETTINGS_PATH)
+
+
 func _cycle_select() -> void:
 	manipulate_select = 1 - manipulate_select
 	sim.set_manipulate_select(manipulate_select)

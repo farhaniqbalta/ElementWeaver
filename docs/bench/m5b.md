@@ -1,13 +1,26 @@
 # M5b benchmark
 
 - **Date:** 2026-11-30 · **Branch:** `m5b-earth-air` · **Workload:** [spec v4](horde-workload.md) (adds `concentrated_force`), seed 42.
-- **Device run: pending.** Three attempts on the reference iPad did not complete:
-  - two installs failed on a dropped wireless connection ("connection reset by peer");
-  - one launch was refused with the iPad locked;
-  - one run started but did not finish within 15 minutes (most likely auto-lock or the app leaving the foreground, which pauses the benchmark).
+- **Device run:** `20261130T062301Z-8190B3BB`, reference iPad (iPad13,4), release build, contract v7, workload spec v5. It includes the R51-C01 strikes: progressive Fire/Water/Earth/Air strikes, finishers and piercing waves (in `overlap` and `concentrated_force`). Raw results: [raw/m5b-20261130T062301Z-8190B3BB.txt](raw/m5b-20261130T062301Z-8190B3BB.txt).
+  - The script's 900 s launch timeout ended before it pulled the results. The file was pulled separately and carries this run's id and its completion line.
+  - Earlier attempts failed on connection, lock and auto-lock.
 
-  No M5b device numbers exist yet. Rerun with `scripts/bench-ios.sh <udid> 900 horde` with Auto-Lock off and the app kept in front (USB preferred).
-- **Latest device evidence:** [bench/m5a](m5a.md) (M5a build). It covers all workloads except `concentrated_force`; Earth/Air content didn't exist then.
+## Device (health bars: damaged; the off/all modes are within noise)
+| Workload | live | frame p50 / p99 / max (ms) | frames > 16.7 ms | tick p50 / p99 / max (µs) | ticks > 4 ms | dropped |
+| --- | --- | --- | --- | --- | --- | --- |
+| horde300 | 300 | 8.33 / 8.36 / 8.64 | 0 | 381 / 1036 / 1081 | 0 | 0 |
+| horde500 | 500 | 8.33 / 8.33 / 10.80 | 0 | 691 / 1313 / 1357 | 0 | 0 |
+| concentrated300 | 300 | 8.33 / 8.33 / 12.36 | 0 | 345 / 642 / 841 | 0 | 0 |
+| dense | 86 | 8.33 / 8.33 / 9.09 | 0 | 149 / 641 / 874 | 0 | 0 |
+| dense_designed | 125 | 8.33 / 8.33 / 10.94 | 0 | 233 / 956 / 1135 | 0 | 0 |
+| **overlap** (~200 fields) | 200 | 8.33 / 8.33 / 12.49 | 0 | 647 / 1260 / 1291 | 0 | 0 |
+| **concentrated_force** | 301 | 8.33 / 8.33 / 9.09 | 0 | 468 / 767 / 796 | 0 | 0 |
+
+**Result:**
+- Every workload in every health-bar mode holds **120 Hz**: no frame over 16.7 ms, no tick over 4 ms, no dropped ticks. Worst frame 15.57 ms (`overlap`, all bars).
+- Tick p99 ≤ 1.31 ms, the same ceiling as M5a.
+- The concentrated-crowd case with the real force primitives (Earth Fault, shock, Carry, and now the strike waves) meets the M5 exit measurement requirement.
+- **Not measured:** the biggest new strike shapes inside the 500 crowd (the M4 workloads use base strikes by design). The analysis says the cost is negligible.
 
 ## Headless simulation (Mac, relative only, spec v4)
 ```

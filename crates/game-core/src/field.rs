@@ -245,8 +245,9 @@ pub struct ActiveStatus {
 }
 
 impl World {
-    /// Spawn a phenomenon. Refused (None, counted) when `rules.max_phenomena` fields are
-    /// live; panics on a def id not from this pack (caller bug).
+    /// Spawn a phenomenon. Refused (None, counted) at the store limit for its kind
+    /// ([`World::field_cap`]); a source first replaces its owner's previous one. Panics on
+    /// a def id not from this pack (caller bug).
     pub fn spawn_field(&mut self, def: PhenomenonId, pos: Vec2, origin: Origin) -> Option<FieldId> {
         self.spawn_field_oriented(def, pos, 0.0, origin)
     }

@@ -44,7 +44,7 @@ Effects keep element, owner, captured team and credit after a swap or death. Rec
 Decision register, game design, requirements, M5 spec and plan, ADR 0006 and 0011 amendments, pack contract, R11.1 brief, identity protocol, this record, [bench](../bench/m5-ultimates.md), worklog; correction in [0016](0016-m5b-earth-air.md) (aim previews).
 
 ## 8. Automated validation
-`scripts/check.sh` passes: 480 tests across both feature sets (52 in `tests/ultimates.rs`), production and dev smoke tests, feedback test, main scene. Tests for each primitive were watched failing first. Mutation checks: meter flag removed from each persistent source, source flag removed from the front, reservation set to 0, turn guard removed.
+`scripts/check.sh` passes: 484 tests across both feature sets (54 in `tests/ultimates.rs`), production and dev smoke tests, feedback test, main scene. Tests for each primitive were watched failing first. Mutation checks: meter flag removed from each persistent source, source flag removed from the front, reservation set to 0, turn guard removed.
 
 **Presentation:** all four rendered on the Mac (windowed): front and embers, rain streaks and pools, craters with fault line, cyclone spiral. Aim previews now use the element variant (this also fixes Strike previews).
 
@@ -59,7 +59,24 @@ One independent whole-branch review. No critical findings; two important:
 - **Fixed:** Infernal Tide stayed pinned to the arena wall and stacked its embers there. A travelling source now ends at the edge (test watched failing first).
 - **Recorded, not changed:** the pool refill route (§6).
 
-Deferred minor findings: live sources count against ordinary capacity (as the design words it); Tempest's pull can drag a turned bolt back inward; turning and swirl still act on a source's final tick; validation doesn't force a source's damaging children to be `meter: false`; two stale code comments; the line preview ignores a turn other than 90°.
+Deferred minor findings: live sources count against ordinary capacity (as the design words it, accepted); Tempest's pull can drag a turned bolt back inward; turning and swirl still act on a source's final tick; validation doesn't force a source's damaging children to be `meter: false`. (The stale comments and the turn preview are fixed below.)
+
+## PR #13 technical follow-up
+The owner restricted the external review to engineering correctness. **Deferred to future game balancing:** the meter refill routes (§6), unchanged. **Accepted:** reserved field capacity and best-effort secondary emissions.
+
+| Check | Result |
+| --- | --- |
+| Four Ultimates under saturation | Deterministic (same state hash and counters twice). Fields never exceed `max_phenomena`; all 4 sources take reserved slots; peak = ordinary cap + 4 (`all_four_ultimates_under_saturation_…`) |
+| Failed emissions | All 65 scheduled children are refused and counted (24 + 21 + 20); no crash; an eruption's burst still lands when its children are refused. The counting test fails if the counter is removed |
+| Benchmarks | Casts, sources, peaks and refusals reported ([bench](../bench/m5-ultimates.md)); three device-run workloads cast no Ultimate in the device window |
+| Device rerun | Not needed: identical state hashes between `d1e7ae5` and the current code |
+| Fixes | Two stale comments (pierce bound, spawn limit, plus the refusal counter's); the line preview now uses the output's orientation (`preview_turn`, tests failed first) |
+
+### Future technical considerations (documented, not changed)
+- **Aggregate emitter work has no global budget.** Live *children* are bounded per rule (≤ 64) and by the store, but **bursts are not stored fields**: a burst-only rule is limited only to 32 positions per tick and 4 rules per source, and nothing caps the sum across sources. Shipped content produces at most one burst per 18 ticks. Add a per-tick burst budget before content uses dense bursts or many casters.
+- **Opposing-team projectile turning:** two turning fields of different teams overlapping a projectile would flip it every tick. Unreachable today (only players cast Ultimates); decide a once-per-projectile policy before enemies or multiple teams get turners.
+- **A cast is refused only if the store is completely full** (more than 8 extra sources beyond the ordinary cap); meter would be spent. Unreachable with one player (at most 2 sources).
+- **Point-aimed line outputs** (the Air crosswind) still preview as a spot: the line appears along the aim from the caster, which the point preview doesn't draw. Observed during this check, not changed.
 
 ## Deviations from the plan (decisions taken during the build)
 - `torrent` and `tempest` lifetimes are 721 and 601: a field expires before its final tick (existing behaviour), and this delivers the designed 96 and 120 damage. One extra rain pool appears on the storm's last tick.

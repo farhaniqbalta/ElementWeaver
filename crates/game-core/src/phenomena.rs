@@ -198,7 +198,7 @@ pub struct Projectile {
     #[serde(default)]
     pub impulse: f32,
     /// Travelling wave (R51-C01): passes through, hitting every non-team actor it
-    /// touches once (bounded by `field::MAX_PIERCE_HITS`), instead of being consumed.
+    /// touches once (bounded by `max_hits`), instead of being consumed.
     #[serde(default)]
     pub pierce: bool,
     /// Actors a piercing wave hits before it ends (default 16, 1–1024).

@@ -190,7 +190,7 @@ pub struct World {
     pub diagnostics: Diagnostics,
     /// Phenomena (fields), M5.
     pub(crate) fields: crate::field::Fields,
-    /// Field spawns refused by `rules.max_phenomena` (hashed).
+    /// Field spawns refused at the store limit (`field_cap`) (hashed).
     pub(crate) refused_fields: u64,
     pub(crate) reactions: crate::reaction::ReactionState,
     /// Environment sources already spawned in this world (hashed).

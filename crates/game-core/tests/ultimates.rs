@@ -1436,3 +1436,113 @@ fn known_fire_then_earth_refills_the_meter_through_the_magma_seam() {
     steps(&mut w, 1400);
     assert_eq!(meter(&w, p), 100.0);
 }
+
+// --- PR #13 technical follow-up: all four Ultimates under field saturation ---
+
+/// The shipped pack plus an inert 1 px permanent field, used only to occupy slots.
+fn shipped_with_filler() -> Arc<Pack> {
+    let mut v: Value = serde_json::from_str(SHIPPED).unwrap();
+    push(
+        &mut v,
+        "phenomena",
+        json!({ "id": "test_filler", "shape": { "circle": { "radius": 1 } },
+        "lifetime": 600, "permanent": true }),
+    );
+    Arc::new(Pack::from_json(&v.to_string()).unwrap())
+}
+
+/// Fill the ordinary capacity with fillers spread far from the action.
+fn saturate(w: &mut World) {
+    let def = w.pack().phenomenon("test_filler").unwrap();
+    let mut i = 0;
+    while w.fields().len() < w.field_cap(false) {
+        let at = Vec2::new(20.0 + 5.0 * (i % 60) as f32, 1400.0 + 5.0 * (i / 60) as f32);
+        w.spawn_field(def, at, Origin::ENVIRONMENT).expect("room");
+        i += 1;
+    }
+}
+
+#[test]
+fn all_four_ultimates_under_saturation_stay_bounded_deterministic_and_counted() {
+    let run = || {
+        let pack = shipped_with_filler();
+        let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
+        let start = w.map().unwrap().player_start;
+        let p = w.spawn_actor(pack.archetype("player").unwrap(), start);
+        w.set_loadout(p, &[pack.element("fire").unwrap()]);
+        let mut casters = vec![p];
+        for (i, element) in ["water", "earth", "air"].iter().enumerate() {
+            let at = start + Vec2::new(-30.0, 40.0 * (i as f32 + 1.0));
+            let c = w.spawn_actor(pack.archetype("player").unwrap(), at);
+            w.set_loadout(c, &[pack.element(element).unwrap()]);
+            casters.push(c);
+        }
+        let target = w.spawn_actor(
+            pack.archetype("dummy").unwrap(),
+            start + Vec2::new(90.0, 80.0),
+        );
+        for &c in &casters {
+            cast(&mut w, c, EAST * 0.7);
+        }
+        saturate(&mut w);
+        let (normal, hard) = (w.field_cap(false), w.field_cap(true));
+        assert_eq!(w.fields().len(), normal);
+        let before = w.refused_fields();
+        let full = health(&w, target);
+        drain(&mut w);
+        let (mut peak, mut peak_sources, mut children, mut sources) = (0, 0, 0, 0);
+        for _ in 0..900 {
+            w.step();
+            let live_sources = w
+                .fields()
+                .iter()
+                .filter(|(_, f)| pack.phenomenon_def(f.def).unwrap().source)
+                .count();
+            peak = peak.max(w.fields().len());
+            peak_sources = peak_sources.max(live_sources);
+            assert!(w.fields().len() <= hard);
+            for e in drain(&mut w) {
+                if let Event::FieldSpawned { def, .. } = e {
+                    if pack.phenomenon_def(def).unwrap().source {
+                        sources += 1;
+                    } else {
+                        children += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            (sources, peak_sources),
+            (4, 4),
+            "every cast landed in a reserved slot"
+        );
+        assert_eq!(peak, normal + 4);
+        assert_eq!(children, 0, "no child fits");
+        // Every scheduled child is counted: embers 8x3, rain 17 + flood 4, eruptions 10x2.
+        assert_eq!(w.refused_fields() - before, 24 + 21 + 20);
+        assert!(full - health(&w, target) > 0, "sources still act on bodies");
+        assert_eq!(
+            w.fields().len(),
+            normal,
+            "sources ended and left nothing behind"
+        );
+        (w.state_hash(), w.refused_fields())
+    };
+    assert_eq!(run(), run());
+}
+
+#[test]
+fn a_refused_eruption_child_does_not_cancel_its_burst() {
+    let pack = shipped_with_filler();
+    let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
+    let start = w.map().unwrap().player_start;
+    let p = w.spawn_actor(pack.archetype("player").unwrap(), start);
+    w.set_loadout(p, &[pack.element("earth").unwrap()]);
+    let dummy = pack.archetype("dummy").unwrap();
+    let t = [w.spawn_actor(dummy, start + Vec2::new(780.0, 0.0))];
+    cast(&mut w, p, EAST);
+    saturate(&mut w);
+    steps(&mut w, 260);
+    assert_eq!(n(&w, "fault_line") + n(&w, "crater"), 0);
+    assert_eq!(200 - health(&w, t[0]), 45);
+}

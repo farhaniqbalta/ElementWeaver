@@ -720,6 +720,7 @@ impl Sim {
                     game_core::phenomena::Shape::Line { length, width } => {
                         d.set("preview_length", length);
                         d.set("preview_width", width);
+                        d.set("preview_turn", o.turn); // radians from the aim
                     }
                 }
                 // An emitter whose bursts march outward (eruptions): how far they go.

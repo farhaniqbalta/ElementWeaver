@@ -385,6 +385,7 @@ mod tests {
             let (mut w, p) = setup(pack.clone(), wl, 7).unwrap();
             let (mut cmds, mut ev) = (Vec::new(), Vec::new());
             let mut started: Vec<String> = Vec::new();
+            let mut sources = 0usize;
             for t in 0..900 {
                 maintain(&mut w, wl);
                 player_commands(&pack, wl, t, p, &mut cmds);
@@ -393,6 +394,13 @@ mod tests {
                 }
                 w.step();
                 w.drain_events(&mut ev);
+                sources += ev
+                    .iter()
+                    .filter(|e| {
+                        matches!(e, crate::world::Event::FieldSpawned { def, .. }
+                            if pack.phenomenon_def(*def).is_some_and(|d| d.source))
+                    })
+                    .count();
                 for e in ev.drain(..) {
                     if let crate::world::Event::ActionStarted { actor, action, .. } = e {
                         if actor == p {
@@ -401,6 +409,13 @@ mod tests {
                     }
                 }
             }
+            // Every Ultimate that started also created its source (a successful cast;
+            // the last one may still be winding up when the window closes).
+            let ults = started.iter().filter(|n| n.starts_with("ult_")).count();
+            assert!(
+                sources == ults || sources + 1 == ults,
+                "{name}: {ults} Ultimates started, {sources} sources"
+            );
             for prefix in want {
                 assert!(
                     started.iter().any(|n| n.starts_with(prefix)),

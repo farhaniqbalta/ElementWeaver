@@ -129,7 +129,7 @@ func _check_horde(sim) -> bool:
 	sim.set_player_elements(PackedStringArray(["fire"]))
 	sim.start_sandbox("graybox", 1)
 	var tide: Dictionary = sim.action_hitbox(sim.player_slot_action(slots.ultimate))
-	ok = _expect(tide.get("preview_length", 0.0) == 520.0 and tide.get("preview_width", 0.0) == 70.0 and tide.get("preview_offset", 0.0) == 80.0, "fire Ultimate preview: the front's line (%s)" % tide) and ok
+	ok = _expect(tide.get("preview_length", 0.0) == 520.0 and tide.get("preview_width", 0.0) == 70.0 and tide.get("preview_offset", 0.0) == 80.0 and is_equal_approx(tide.get("preview_turn", 0.0), PI / 2.0), "fire Ultimate preview: the front's line (%s)" % tide) and ok
 	sim.set_player_elements(PackedStringArray(["earth"]))
 	sim.start_sandbox("graybox", 1)
 	var strike: Dictionary = sim.action_hitbox(sim.player_slot_action(slots.strike))

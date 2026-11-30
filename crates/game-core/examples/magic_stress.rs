@@ -98,6 +98,7 @@ fn main() {
         let mut tick_us = Vec::new();
         let mut fields = 0usize;
         let mut casts = 0usize; // Ultimate sources created
+        let (mut starts, mut peak_sources, mut peak_fields) = (0usize, 0usize, 0usize);
         let ticks = secs * 60;
         for t in 0..ticks {
             match case {
@@ -190,6 +191,20 @@ fn main() {
             fields += w.fields().iter().count();
             let mut ev = Vec::new();
             w.drain_events(&mut ev);
+            starts += ev
+                .iter()
+                .filter(|e| {
+                    matches!(e, game_core::world::Event::ActionStarted { action, .. }
+                        if pack.action_def(*action).is_some_and(|d| d.name.starts_with("ult_")))
+                })
+                .count();
+            peak_fields = peak_fields.max(w.fields().len());
+            peak_sources = peak_sources.max(
+                w.fields()
+                    .iter()
+                    .filter(|(_, f)| pack.phenomenon_def(f.def).is_some_and(|d| d.source))
+                    .count(),
+            );
             casts += ev
                 .iter()
                 .filter(|e| {
@@ -203,12 +218,13 @@ fn main() {
             .phenomenon("magma_seam")
             .map_or(0, |d| w.fields().iter().filter(|(_, f)| f.def == d).count());
         println!(
-            "{case:14} fields avg={:.0} | tick_us p50={:.0} p99={:.0} max={:.0} | reactions={ex} truncated={tr} dropped={dr} cascade_limited={cl} capacity_blocked={} | live seams={seams} sources cast={casts} | hash={:x}",
+            "{case:14} fields avg={:.0} | tick_us p50={:.0} p99={:.0} max={:.0} | reactions={ex} truncated={tr} dropped={dr} cascade_limited={cl} capacity_blocked={} | live seams={seams} ults={starts} sources={casts} peak_sources={peak_sources} peak_fields={peak_fields} refused={} | hash={:x}",
             fields as f32 / ticks as f32,
             pct(&mut tick_us, 0.5),
             pct(&mut tick_us, 0.99),
             pct(&mut tick_us, 1.0),
             w.reaction_capacity_blocked(),
+            w.refused_fields(),
             w.state_hash()
         );
     }

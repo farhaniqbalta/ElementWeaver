@@ -349,6 +349,14 @@ func _draw_action(hb: Dictionary, pos: Vector2, aim: Vector2, reach: float, phas
 			draw_arc(origin, float(end.range), aim.angle() - half - s, aim.angle() + half + s, 24, Color(col, 0.35), 1.5)
 
 
+## Ends of a line output's preview: centred `preview_offset` along the aim, oriented at
+## the output's turn from the aim.
+static func front_preview(p: Vector2, dir: Vector2, hb: Dictionary) -> PackedVector2Array:
+	var at: Vector2 = p + dir * float(hb.preview_offset)
+	var half := dir.rotated(float(hb.get("preview_turn", 0.0))) * float(hb.preview_length) / 2.0
+	return PackedVector2Array([at - half, at + half])
+
+
 ## Furthest point the hitbox reaches during its active phase (mirrors Hitbox::reach).
 static func reach_of(hb: Dictionary) -> float:
 	if hb.get("shape", "") == "circle":
@@ -399,11 +407,10 @@ func _draw_targeting() -> void:
 			draw_line(p, spot, Color(1, 1, 1, 0.4), 2.0)
 			draw_arc(spot, float(hb.get("preview_radius", hb.get("radius", 30.0))), 0, TAU, 48, Color(1, 1, 1, 0.7), 2.0)
 		elif hb.has("preview_length"):
-			# A front thrown along the aim: its width across, at its starting point.
-			var at: Vector2 = p + dir * float(hb.preview_offset)
-			var side := Vector2(-dir.y, dir.x) * float(hb.preview_length) / 2.0
+			# A line thrown along the aim, drawn at its starting point and orientation.
+			var line := front_preview(p, dir, hb)
 			draw_line(p, p + dir * 400.0, Color(1, 1, 1, 0.5), 3.0)
-			draw_line(at - side, at + side, Color(1, 1, 1, 0.8), 4.0)
+			draw_line(line[0], line[1], Color(1, 1, 1, 0.8), 4.0)
 		else:
 			draw_line(p, p + dir * maxf(140.0, float(hb.get("preview_reach", reach_of(hb)))), Color(1, 1, 1, 0.5), 3.0)
 

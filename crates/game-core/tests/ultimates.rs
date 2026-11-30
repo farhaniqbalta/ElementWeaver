@@ -525,3 +525,70 @@ fn emitter_replays_identically() {
     };
     assert_eq!(run(), run());
 }
+
+// --- Task 6: wide travelling front ---
+
+#[test]
+fn output_turn_orients_the_field_but_not_its_velocity() {
+    let pack = pack_with(|v| {
+        push(v, "phenomena", json!({ "id": "bar", "shape": { "line": { "length": 100, "width": 20 } }, "lifetime": 100 }));
+        push(v, "actions", json!({ "id": "cast_bar", "windup": 2, "active": 2, "recovery": 2,
+            "outputs": [ { "spawn": "bar", "at": "actor", "offset": 50, "speed": 100, "turn_deg": 90 } ] }));
+        action(v, "control_placeholder")["variants"]["fire"] = json!("cast_bar");
+    })
+    .unwrap();
+    let mut w = world(pack);
+    let p = caster(&mut w, 0);
+    press(&mut w, p, "control", Vec2::new(1.0, 0.0));
+    steps(&mut w, 4);
+    let (_, f) = w.fields().iter().next().expect("spawned");
+    assert!(
+        (f.angle - std::f32::consts::FRAC_PI_2).abs() < 1e-4,
+        "{}",
+        f.angle
+    );
+    assert!(
+        (f.vel - Vec2::new(100.0, 0.0)).length() < 0.01,
+        "{:?}",
+        f.vel
+    );
+}
+
+fn wave(max_hits: u32) -> Value {
+    json!({ "id": "wide_wave", "shape": { "circle": { "radius": 200 } }, "lifetime": 60,
+            "projectile": { "damage": 5, "pierce": true, "max_hits": max_hits } })
+}
+
+#[test]
+fn max_hits_limits_a_piercing_wave() {
+    let mut w = world(pack_with(|v| push(v, "phenomena", wave(20))).unwrap());
+    let p = spawn(&mut w, "player", 100.0, 100.0);
+    let o = origin(&w, p);
+    let dummies: Vec<EntityId> = (0..25)
+        .map(|i| {
+            spawn(
+                &mut w,
+                "dummy",
+                640.0 + 40.0 * (i % 5) as f32,
+                220.0 + 40.0 * (i / 5) as f32,
+            )
+        })
+        .collect();
+    let full = health(&w, dummies[0]);
+    let id = put(&mut w, "wide_wave", 720.0, 300.0, o);
+    w.step();
+    let hit = dummies.iter().filter(|&&d| health(&w, d) < full).count();
+    assert_eq!(hit, 20);
+    assert!(w.fields().get(id).is_none(), "spent");
+}
+
+#[test]
+fn max_hits_out_of_range_is_rejected() {
+    for bad in [0, 2000] {
+        let err = pack_with(|v| push(v, "phenomena", wave(bad))).expect_err("rejected");
+        assert!(
+            format!("{err:?}").contains("max_hits in [1, 1024]"),
+            "{err:?}"
+        );
+    }
+}

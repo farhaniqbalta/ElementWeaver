@@ -689,12 +689,13 @@ impl World {
         }
 
         // C2) outputs: spawn phenomena once, when the action reaches its active phase.
-        // (phenomenon, position, origin, aim, launch speed)
+        // (phenomenon, position, origin, aim, launch speed, turn)
         let mut spawns: Vec<(
             crate::phenomena::PhenomenonId,
             Vec2,
             crate::field::Origin,
             Vec2,
+            f32,
             f32,
         )> = Vec::new();
         let mut manips: Vec<(EntityId, ActionId, ResolvedAim)> = Vec::new();
@@ -747,12 +748,13 @@ impl World {
                         origin,
                         c.aim,
                         o.speed,
+                        o.turn,
                     ));
                 }
             }
         }
-        for (def, pos, origin, aim, speed) in spawns {
-            let angle = aim.y.atan2(aim.x);
+        for (def, pos, origin, aim, speed, turn) in spawns {
+            let angle = aim.y.atan2(aim.x) + turn;
             if let Some(id) = self.spawn_field_oriented(def, pos, angle, origin) {
                 if speed > 0.0 {
                     if let Some(f) = self.fields.get_mut(id) {

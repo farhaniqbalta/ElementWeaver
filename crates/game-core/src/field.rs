@@ -68,7 +68,7 @@ pub struct Field {
     pub hit: Vec<EntityId>,
 }
 
-/// A piercing wave spends itself (ends) after hitting this many actors.
+/// Default hit limit of a piercing wave (`projectile.max_hits`); it ends at the limit.
 pub const MAX_PIERCE_HITS: usize = 16;
 
 /// What created a field and who answers for it.
@@ -540,7 +540,7 @@ impl World {
                 });
             touched.sort_unstable();
             let room = if pr.pierce {
-                MAX_PIERCE_HITS.saturating_sub(f.hit.len())
+                (pr.max_hits as usize).saturating_sub(f.hit.len())
             } else {
                 1
             };
@@ -573,7 +573,7 @@ impl World {
             let spent = match self.fields.get_mut(fid) {
                 Some(f) if pr.pierce => {
                     f.hit.push(target);
-                    f.hit.len() >= MAX_PIERCE_HITS
+                    f.hit.len() >= pr.max_hits as usize
                 }
                 _ => true,
             };

@@ -201,6 +201,13 @@ pub struct Projectile {
     /// touches once (bounded by `field::MAX_PIERCE_HITS`), instead of being consumed.
     #[serde(default)]
     pub pierce: bool,
+    /// Actors a piercing wave hits before it ends (default 16, 1–1024).
+    #[serde(default = "default_max_hits")]
+    pub max_hits: u32,
+}
+
+fn default_max_hits() -> u32 {
+    crate::field::MAX_PIERCE_HITS as u32
 }
 
 /// A one-shot burst an emitter produces at each of its positions.
@@ -533,6 +540,9 @@ pub(crate) fn build_phenomena(
             if let Some(pr) = p.projectile {
                 if !(0..=1_000_000).contains(&pr.damage) || !(0.0..=5000.0).contains(&pr.impulse) {
                     errors.push(format!("{at}: projectile damage in [0, 1e6], impulse in [0, 5000]"));
+                }
+                if !(1..=1024).contains(&pr.max_hits) {
+                    errors.push(format!("{at}: projectile max_hits in [1, 1024]"));
                 }
                 let fastest = p.on_carry.map_or(0.0, |c| c.speed).max(p.on_draw.as_ref().map_or(0.0, |d| d.speed));
                 if fastest > p.shape.max_untunnelled_speed() {

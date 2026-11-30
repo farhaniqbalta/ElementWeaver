@@ -431,6 +431,7 @@ impl Sim {
             match t.verb {
                 game_core::action::Verb::Vent => "vent",
                 game_core::action::Verb::Draw => "draw",
+                game_core::action::Verb::Fault => "fault",
             },
         );
         let src = t.source.and_then(|s| self.world.fields().get(s));

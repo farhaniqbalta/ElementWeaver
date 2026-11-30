@@ -59,6 +59,14 @@ impl World {
     ) -> Option<ManipulateTarget> {
         let e = self.entities.get(actor)?;
         let m = self.pack.action_def(action)?.manipulate?;
+        if let Some(r) = m.rupture {
+            // Fault acts on the ground along the aim line: no source.
+            return Some(ManipulateTarget {
+                verb: m.verb,
+                source: None,
+                dest: e.pos + aim.aim * (r.offset + r.length * 0.5),
+            });
+        }
         let point = e.pos + aim.aim * aim.reach;
         let eligible = |def: crate::phenomena::PhenomenonId| {
             self.pack
@@ -169,6 +177,10 @@ impl World {
                 .and_then(|s| self.fields.get(s))
                 .map_or(t.dest, |f| f.pos),
         });
+        if let Some(r) = m.rupture {
+            self.rupture(t.dest, aim.aim, r, caster);
+            return;
+        }
         let Some(src) = t.source else {
             if let Some(b) = m.standalone {
                 self.radial_effect(t.dest, b.radius, b.damage, b.impulse, None, caster);
@@ -207,6 +219,7 @@ impl World {
                     }
                 }
             }
+            Verb::Fault => unreachable!("fault has no source"),
             Verb::Draw => {
                 let d = def.on_draw.expect("eligibility checked");
                 if let Some(nf) = self.fields.get_mut(src) {
@@ -221,6 +234,52 @@ impl World {
                     nf.lineage = 0;
                 }
             }
+        }
+    }
+
+    /// Earth Fault: shove actors touching the rupture away from its axis (impulse / mass),
+    /// damage them (slot order), and mark the rupture with its line phenomenon.
+    fn rupture(&mut self, center: Vec2, aim: Vec2, r: crate::action::Rupture, origin: Origin) {
+        let angle = aim.y.atan2(aim.x);
+        let shape = crate::phenomena::Shape::Line {
+            length: r.length,
+            width: r.width,
+        };
+        self.ensure_grid();
+        let max_r = self.max_radius;
+        let ents = &self.entities;
+        let mut hits: Vec<u32> = Vec::new();
+        self.grid.query(center, shape.reach() + max_r, |i| {
+            if let Some(e) = ents.by_index(i) {
+                if shape.touches(center, angle, e.pos, e.radius())
+                    && origin.owner_team != Some(e.team)
+                {
+                    hits.push(i);
+                }
+            }
+        });
+        hits.sort_unstable();
+        for i in hits {
+            let Some(id) = self.entities.id_at(i) else {
+                continue;
+            };
+            let e = self.entities.get_mut(id).expect("live");
+            if e.motion != crate::entity::Motion::Static && r.impulse > 0.0 {
+                let dir = shape.away(center, angle, e.pos);
+                e.vel += dir * (r.impulse / e.stats.get(crate::stats::StatId::Mass));
+            }
+            if r.damage > 0 {
+                self.deal_damage(crate::world::Hit {
+                    target: id,
+                    amount: r.damage,
+                    owner: origin.owner,
+                    owner_team: origin.owner_team,
+                    credited: origin.credited,
+                });
+            }
+        }
+        if let Some(p) = r.spawn {
+            self.spawn_field_oriented(p, center, angle, origin);
         }
     }
 }

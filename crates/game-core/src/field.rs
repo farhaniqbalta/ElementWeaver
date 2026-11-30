@@ -34,6 +34,8 @@ pub struct Field {
     pub pos: Vec2,
     pub prev_pos: Vec2,
     pub vel: Vec2,
+    /// Orientation in radians (line shapes run along it).
+    pub angle: f32,
     /// Ticks left; the field expires when it reaches 0.
     pub remaining: u32,
     /// Ticks since spawn (drives periodic effects).
@@ -175,6 +177,7 @@ impl Fields {
                 f.prev_pos.y,
                 f.vel.x,
                 f.vel.y,
+                f.angle,
             ] {
                 mix(v.to_bits() as u64);
             }
@@ -215,6 +218,17 @@ impl World {
     /// Spawn a phenomenon. Refused (None, counted) when `rules.max_phenomena` fields are
     /// live; panics on a def id not from this pack (caller bug).
     pub fn spawn_field(&mut self, def: PhenomenonId, pos: Vec2, origin: Origin) -> Option<FieldId> {
+        self.spawn_field_oriented(def, pos, 0.0, origin)
+    }
+
+    /// Spawn a phenomenon with an orientation (line shapes run along `angle`).
+    pub fn spawn_field_oriented(
+        &mut self,
+        def: PhenomenonId,
+        pos: Vec2,
+        angle: f32,
+        origin: Origin,
+    ) -> Option<FieldId> {
         let d = self
             .pack
             .phenomenon_def(def)
@@ -236,6 +250,7 @@ impl World {
             pos,
             prev_pos: pos,
             vel: Vec2::ZERO,
+            angle,
             remaining: d.lifetime,
             age: 0,
             owner: origin.owner,
@@ -393,8 +408,9 @@ impl World {
             let ents = &self.entities;
             self.grid.query(f.pos, reach + max_r, |i| {
                 if let Some(e) = ents.by_index(i) {
-                    let r = reach + e.radius();
-                    if (e.pos - f.pos).length_squared() <= r * r && f.owner_team != Some(e.team) {
+                    if d.shape.touches(f.pos, f.angle, e.pos, e.radius())
+                        && f.owner_team != Some(e.team)
+                    {
                         near.push(i);
                     }
                 }

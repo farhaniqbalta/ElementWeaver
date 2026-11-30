@@ -417,13 +417,14 @@ impl World {
         let (Some(fa), Some(fb)) = (self.fields.get(a), self.fields.get(b)) else {
             return false;
         };
-        let reach = |f: &crate::field::Field| {
-            self.pack
-                .phenomenon_def(f.def)
-                .map_or(0.0, |d| d.shape.reach())
+        let (Some(da), Some(db)) = (
+            self.pack.phenomenon_def(fa.def),
+            self.pack.phenomenon_def(fb.def),
+        ) else {
+            return false;
         };
-        let r = reach(fa) + reach(fb);
-        (fa.pos - fb.pos).length_squared() <= r * r
+        da.shape
+            .overlaps(fa.pos, fa.angle, &db.shape, fb.pos, fb.angle)
     }
 
     fn on_cooldown(&self, sa: u64, sb: u64, rule: u16) -> bool {
@@ -467,7 +468,7 @@ impl World {
             for j in i + 1..ids.len() {
                 let (ia, sa, pa, ra) = ids[i];
                 let (ib, sb, pb, rb) = ids[j];
-                if (pa - pb).length_squared() > (ra + rb) * (ra + rb) {
+                if (pa - pb).length_squared() > (ra + rb) * (ra + rb) || !self.overlapping(ia, ib) {
                     continue;
                 }
                 // Try both role orders; the lower serial plays `a` on equal priority.

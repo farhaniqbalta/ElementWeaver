@@ -803,3 +803,67 @@ fn repeating_the_route_in_place_is_not_cut_off_by_lineage() {
         steps(&mut w, 30); // vent; the wet residue meets the patch again
     }
 }
+
+// --- M5b: Earth Fault ---
+
+/// Player carrying exactly `elements` (first active).
+fn caster_with(w: &mut World, x: f32, y: f32, elements: &[u16]) -> EntityId {
+    let p = spawn(w, "player", x, y);
+    for &e in elements {
+        cmd(
+            w,
+            p,
+            CommandKind::GrantElement {
+                element: ElementId(e),
+            },
+        );
+    }
+    w.step();
+    p
+}
+
+#[test]
+fn fault_ruptures_along_aim_and_shoves_away_from_its_axis() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[2]); // earth
+                                                     // Rupture runs right from x 320 to 520 along y 800. Two bulwarks on either side
+                                                     // and a light swarm: displacement is perpendicular and scaled by mass.
+    let above = spawn(&mut w, "bulwark", 420.0, 785.0);
+    let below = spawn(&mut w, "bulwark", 440.0, 815.0);
+    let light = spawn(&mut w, "swarm", 480.0, 790.0);
+    let ally = spawn(&mut w, "ally", 360.0, 800.0);
+    let mut ev = Vec::new();
+    w.drain_events(&mut ev);
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
+    let mut vy = (0.0f32, 0.0f32, 0.0f32);
+    for _ in 0..12 {
+        w.step();
+        let g = |id| w.entity(id).map_or(0.0, |e| e.vel.y);
+        vy = (vy.0.min(g(above)), vy.1.max(g(below)), vy.2.min(g(light)));
+    }
+    assert!(vy.0 < -100.0, "above the axis pushed up ({})", vy.0);
+    assert!(vy.1 > 100.0, "below the axis pushed down ({})", vy.1);
+    assert!(
+        w.entity(light).is_none() || vy.2 < 2.0 * vy.0,
+        "light body (mass 1 vs 3) flies further"
+    );
+    assert_eq!(w.entity(ally).unwrap().health, 80, "allies are not hit");
+    let line = w.pack().phenomenon("fault_line").unwrap();
+    let f = w
+        .fields()
+        .iter()
+        .find(|(_, f)| f.def == line)
+        .map(|(_, f)| f.clone())
+        .expect("rupture marked");
+    assert!(
+        f.angle.abs() < 1e-4 && (f.pos - Vec2::new(420.0, 800.0)).length() < 1.0,
+        "{:?} {}",
+        f.pos,
+        f.angle
+    );
+    steps(&mut w, 40);
+    assert!(
+        fields_named(&w, "fault_line").is_empty(),
+        "short-lived rupture expired"
+    );
+}

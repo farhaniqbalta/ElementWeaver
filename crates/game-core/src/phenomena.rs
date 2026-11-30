@@ -5,6 +5,7 @@
 //! reactions and Manipulate verbs (R51-D01); per-phenomenon consequence blocks
 //! (`on_vent`, `on_draw`) decide what happens, through shared primitives.
 
+use crate::vec2::Vec2;
 use serde::Deserialize;
 
 pub const MAX_TAGS: usize = 32;
@@ -42,7 +43,14 @@ pub struct StatusDef {
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase", deny_unknown_fields)]
 pub enum Shape {
-    Circle { radius: f32 },
+    Circle {
+        radius: f32,
+    },
+    /// Oriented segment centred on the field position, along the field's angle (M5b).
+    Line {
+        length: f32,
+        width: f32,
+    },
 }
 
 impl Shape {
@@ -50,8 +58,78 @@ impl Shape {
     pub fn reach(&self) -> f32 {
         match *self {
             Shape::Circle { radius } => radius,
+            Shape::Line { length, width } => length * 0.5 + width * 0.5,
         }
     }
+
+    /// Core segment (circle: a point) and half-thickness, in world space.
+    fn core(&self, center: Vec2, angle: f32) -> (Vec2, Vec2, f32) {
+        match *self {
+            Shape::Circle { radius } => (center, center, radius),
+            Shape::Line { length, width } => {
+                let d = Vec2::from_angle(angle) * (length * 0.5);
+                (center - d, center + d, width * 0.5)
+            }
+        }
+    }
+
+    /// Whether a circle at `p` with radius `r` touches this shape.
+    pub fn touches(&self, center: Vec2, angle: f32, p: Vec2, r: f32) -> bool {
+        let (a, b, t) = self.core(center, angle);
+        dist_point_segment(p, a, b) <= t + r
+    }
+
+    /// Whether two shapes overlap.
+    pub fn overlaps(&self, center: Vec2, angle: f32, other: &Shape, oc: Vec2, oa: f32) -> bool {
+        let (a1, b1, t1) = self.core(center, angle);
+        let (a2, b2, t2) = other.core(oc, oa);
+        dist_segment_segment(a1, b1, a2, b2) <= t1 + t2
+    }
+
+    /// Signed side of `p` relative to the shape's axis (lines), else the direction from
+    /// the centre; returns the unit push direction away from the shape.
+    pub fn away(&self, center: Vec2, angle: f32, p: Vec2) -> Vec2 {
+        match *self {
+            Shape::Circle { .. } => (p - center).normalize_or(Vec2::new(1.0, 0.0)),
+            Shape::Line { .. } => {
+                let n = Vec2::new(-angle.sin(), angle.cos());
+                if (p - center).dot(n) >= 0.0 {
+                    n
+                } else {
+                    n * -1.0
+                }
+            }
+        }
+    }
+}
+
+pub fn dist_point_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+    let ab = b - a;
+    let l2 = ab.length_squared();
+    let t = if l2 > 1e-12 {
+        ((p - a).dot(ab) / l2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (a + ab * t - p).length()
+}
+
+/// Minimum distance between segments ab and cd (zero when they cross).
+pub fn dist_segment_segment(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> f32 {
+    let cross = |o: Vec2, p: Vec2, q: Vec2| (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
+    let (d1, d2, d3, d4) = (
+        cross(c, d, a),
+        cross(c, d, b),
+        cross(a, b, c),
+        cross(a, b, d),
+    );
+    if ((d1 > 0.0) != (d2 > 0.0)) && ((d3 > 0.0) != (d4 > 0.0)) {
+        return 0.0;
+    }
+    dist_point_segment(a, c, d)
+        .min(dist_point_segment(b, c, d))
+        .min(dist_point_segment(c, a, b))
+        .min(dist_point_segment(d, a, b))
 }
 
 /// Effect on actors inside the field every `every` ticks.
@@ -220,9 +298,14 @@ pub(crate) fn build_phenomena(
         .enumerate()
         .map(|(i, p)| {
             let at = format!("phenomena[{i}] ({:?})", p.id);
-            let Shape::Circle { radius } = p.shape;
-            if !(radius.is_finite() && radius > 0.0 && radius <= 512.0) {
-                errors.push(format!("{at}: shape radius in (0, 512]"));
+            let shape_ok = match p.shape {
+                Shape::Circle { radius } => radius.is_finite() && radius > 0.0 && radius <= 512.0,
+                Shape::Line { length, width } => {
+                    length.is_finite() && width.is_finite() && length > 0.0 && length <= 2048.0 && width > 0.0 && width <= 512.0
+                }
+            };
+            if !shape_ok {
+                errors.push(format!("{at}: shape radius in (0, 512], or line length in (0, 2048] and width in (0, 512]"));
             }
             if !(1..=MAX_LIFETIME).contains(&p.lifetime) {
                 errors.push(format!("{at}: lifetime in [1, {MAX_LIFETIME}] ticks"));
@@ -294,4 +377,37 @@ pub(crate) fn build_phenomena(
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn line_geometry() {
+        let line = Shape::Line {
+            length: 200.0,
+            width: 20.0,
+        };
+        let c = Vec2::new(100.0, 100.0);
+        // Horizontal line from x 0..200 at y 100, half-thickness 10.
+        assert!(line.touches(c, 0.0, Vec2::new(10.0, 112.0), 3.0));
+        assert!(!line.touches(c, 0.0, Vec2::new(10.0, 120.0), 3.0));
+        assert!(
+            !line.touches(c, 0.0, Vec2::new(-20.0, 100.0), 3.0),
+            "past the end"
+        );
+        // Rotated 90 degrees: now vertical through x 100.
+        assert!(line.touches(c, std::f32::consts::FRAC_PI_2, Vec2::new(100.0, 10.0), 1.0));
+        let circle = Shape::Circle { radius: 30.0 };
+        assert!(line.overlaps(c, 0.0, &circle, Vec2::new(150.0, 135.0), 0.0));
+        assert!(!line.overlaps(c, 0.0, &circle, Vec2::new(150.0, 145.0), 0.0));
+        // Crossing lines overlap.
+        assert!(line.overlaps(c, 0.0, &line, c, 1.0));
+        assert_eq!(
+            line.away(c, 0.0, Vec2::new(50.0, 140.0)),
+            Vec2::new(0.0, 1.0)
+        );
+        assert_eq!(line.away(c, 0.0, Vec2::new(50.0, 60.0)).y, -1.0);
+    }
 }

@@ -147,6 +147,8 @@ pub enum Verb {
     Vent = 0,
     /// Move an eligible field as a wave toward a destination (Water).
     Draw = 1,
+    /// Rupture the ground along the aim line (Earth): no source to select.
+    Fault = 2,
 }
 
 impl Verb {
@@ -155,6 +157,7 @@ impl Verb {
         match self {
             Verb::Vent => def.on_vent.is_some(),
             Verb::Draw => def.on_draw.is_some(),
+            Verb::Fault => false,
         }
     }
 }
@@ -170,6 +173,38 @@ pub struct Burst {
     pub impulse: f32,
 }
 
+/// Earth Fault rupture: a segment from `offset` to `offset + length` along the aim.
+/// Actors touching it (within `width / 2`) are shoved away from its axis by
+/// `impulse / mass` and damaged; `spawn` (a line phenomenon) marks the rupture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rupture {
+    pub length: f32,
+    pub width: f32,
+    pub offset: f32,
+    pub damage: i32,
+    pub impulse: f32,
+    pub spawn: Option<PhenomenonId>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawRupture {
+    length: f32,
+    width: f32,
+    #[serde(default = "rupture_offset")]
+    offset: f32,
+    #[serde(default)]
+    damage: i32,
+    #[serde(default)]
+    impulse: f32,
+    #[serde(default)]
+    spawn: Option<String>,
+}
+
+fn rupture_offset() -> f32 {
+    20.0
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Manipulate {
     pub verb: Verb,
@@ -177,6 +212,8 @@ pub struct Manipulate {
     pub eligible: crate::phenomena::Tags,
     pub select_range: f32,
     pub standalone: Option<Burst>,
+    /// Fault only.
+    pub rupture: Option<Rupture>,
 }
 
 /// Where an action output is placed.
@@ -319,7 +356,10 @@ pub(crate) struct RawAction {
 #[serde(deny_unknown_fields)]
 pub(crate) struct RawManipulate {
     verb: Verb,
+    #[serde(default)]
     eligible: Vec<String>,
+    #[serde(default)]
+    rupture: Option<RawRupture>,
     #[serde(default = "select_range")]
     select_range: f32,
     #[serde(default)]
@@ -540,11 +580,42 @@ pub(crate) fn build_actions(
         }
         let manipulate = a.manipulate.as_ref().map(|m| {
             let eligible = crate::phenomena::tag_mask(&m.eligible, tags, &format!("{at}: manipulate"), errors);
-            if eligible.0 == 0 || !(m.select_range > 0.0 && m.select_range <= 2048.0) || a.active == 0 {
+            let fault = m.verb == Verb::Fault;
+            if (!fault && eligible.0 == 0)
+                || (fault != m.rupture.is_some())
+                || !(m.select_range > 0.0 && m.select_range <= 2048.0)
+                || a.active == 0
+            {
                 errors.push(format!(
-                    "{at}: manipulate needs eligible tags, select_range in (0, 2048] and active > 0"
+                    "{at}: manipulate needs eligible tags (vent/draw) or a rupture (fault only), \
+                     select_range in (0, 2048] and active > 0"
                 ));
             }
+            let rupture = m.rupture.as_ref().map(|r| {
+                let spawn = r.spawn.as_deref().and_then(|n| {
+                    let p = phenomena.iter().position(|x| x.name == n);
+                    if p.is_none() {
+                        errors.push(format!("{at}: rupture.spawn {n:?} unknown"));
+                    }
+                    p.map(|i| PhenomenonId(i as u16))
+                });
+                if !(r.length > 0.0 && r.length <= 2048.0)
+                    || !(r.width > 0.0 && r.width <= 512.0)
+                    || !(0.0..=1024.0).contains(&r.offset)
+                    || !(0..=1_000_000).contains(&r.damage)
+                    || !(0.0..=5000.0).contains(&r.impulse)
+                {
+                    errors.push(format!("{at}: rupture out of range"));
+                }
+                Rupture {
+                    length: r.length,
+                    width: r.width,
+                    offset: r.offset,
+                    damage: r.damage,
+                    impulse: r.impulse,
+                    spawn,
+                }
+            });
             if let Some(b) = m.standalone {
                 if !(b.radius > 0.0 && b.radius <= 1024.0)
                     || !(0..=1_000_000).contains(&b.damage)
@@ -568,6 +639,7 @@ pub(crate) fn build_actions(
                 eligible,
                 select_range: m.select_range,
                 standalone: m.standalone,
+                rupture,
             }
         });
         out.push(Action {

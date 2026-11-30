@@ -283,7 +283,11 @@ func _set_field_styles() -> void:
 		var tags: PackedStringArray = info.tags
 		var hot := tags.has("hot")
 		var wet := tags.has("wet")
-		if hot and wet:
+		if tags.has("ground"):
+			# Ground lines (ruptures, seams): band pattern; hot ground glows orange.
+			colors.append(Color(1.0, 0.42, 0.1) if hot else Color(0.72, 0.6, 0.45))
+			kinds.append(3.0)
+		elif hot and wet:
 			colors.append(Color(0.88, 0.92, 1.0))
 			kinds.append(2.0)
 		elif hot:

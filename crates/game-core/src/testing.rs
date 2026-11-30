@@ -13,7 +13,8 @@ pub const TEST_PACK_JSON: &str = r#"{
              "meter_per_damage": 1.0, "auto_aim_range": 300, "auto_aim_cone_deg": 120 },
   "teams": ["player", "enemy"],
   "tags": ["hot", "wet", "mobile", "ground"],
-  "elements": [ { "id": "fire", "tags": ["hot"] }, { "id": "water", "tags": ["wet"] } ],
+  "elements": [ { "id": "fire", "tags": ["hot"] }, { "id": "water", "tags": ["wet"] },
+                { "id": "earth", "tags": ["ground"] } ],
   "statuses": [
     { "id": "scalded", "damage": 2, "every": 30 },
     { "id": "soaked", "max_speed_mul": 0.6 }
@@ -29,6 +30,7 @@ pub const TEST_PACK_JSON: &str = r#"{
       "tick": { "every": 20, "damage": 3, "status": "scalded", "status_ticks": 60 },
       "on_vent": { "damage": 10, "impulse": 520, "radius": 120, "residue": "wet_ground" },
       "on_draw": { "speed": 260, "push": 30 } },
+    { "id": "fault_line", "shape": { "line": { "length": 200, "width": 30 } }, "lifetime": 30, "tags": ["ground"] },
     { "id": "wet_ground", "shape": { "circle": { "radius": 80 } }, "lifetime": 240, "tags": ["wet"],
       "tick": { "every": 10, "status": "soaked", "status_ticks": 30 },
       "on_draw": { "speed": 200, "push": 60 } }
@@ -73,7 +75,10 @@ pub const TEST_PACK_JSON: &str = r#"{
     { "id": "manipulate_placeholder", "windup": 5, "active": 3, "recovery": 10,
       "hitbox": { "shape": "circle", "offset": 0, "radius": 40, "damage": 5 },
       "aim": "point", "point_range": 160,
-      "variants": { "fire": "fire_vent", "water": "water_draw" } },
+      "variants": { "fire": "fire_vent", "water": "water_draw", "earth": "earth_fault" } },
+    { "id": "earth_fault", "windup": 10, "active": 2, "recovery": 14, "aim": "point", "point_range": 240,
+      "manipulate": { "verb": "fault",
+                      "rupture": { "length": 200, "width": 30, "damage": 6, "impulse": 500, "spawn": "fault_line" } } },
     { "id": "fire_vent", "windup": 5, "active": 2, "recovery": 10, "aim": "point", "point_range": 220,
       "manipulate": { "verb": "vent", "eligible": ["hot"], "select_range": 260,
                       "standalone": { "radius": 30, "damage": 3 } } },

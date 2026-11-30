@@ -1,5 +1,5 @@
 //! Godot integration layer (GDExtension). Thin, batched wrapper over game-core.
-//! Snapshot layout: docs/contracts/snapshot-v6.md. Pack schema: docs/contracts/gameplay-pack-v4.md.
+//! Snapshot layout: docs/contracts/snapshot-v7.md. Pack schema: docs/contracts/gameplay-pack-v4.md.
 
 mod multimesh;
 
@@ -844,14 +844,14 @@ impl Sim {
         self.transforms.clone()
     }
 
-    /// Contract v5 int record per entity (12 ints); see docs/contracts/snapshot-v6.md.
+    /// Contract v5 int record per entity (12 ints); see docs/contracts/snapshot-v7.md.
     #[func]
     fn entity_ints(&mut self) -> PackedInt32Array {
         snapshot::write_entities(&self.world, &mut self.ints, &mut self.floats);
         PackedInt32Array::from(self.ints.as_slice())
     }
 
-    /// Contract v5 float record per entity (11 floats); see docs/contracts/snapshot-v6.md.
+    /// Contract v5 float record per entity (11 floats); see docs/contracts/snapshot-v7.md.
     #[func]
     fn entity_floats(&mut self) -> PackedFloat32Array {
         snapshot::write_entities(&self.world, &mut self.ints, &mut self.floats);

@@ -2,7 +2,7 @@
 
 ## Status and design dependency
 
-**Status:** **Implementation authorized by the owner on 2026-11-30.** M5a (Fire/Water) is in progress on branch `m5a-fire-water`; M5b waits for the M5a device checkpoint. [Implementation plan (for review)](M5-implementation-plan.md)
+**Status:** **Implementation authorized by the owner on 2026-11-30.** M5a (Fire/Water, PR #10) passed its checkpoint. M5b (Earth/Air) is implemented on `m5b-earth-air`. **M5 exit evidence is pending:** the device benchmark and the owner identity check. [Implementation plan (for review)](M5-implementation-plan.md)
 
 M4 is complete. Its gameplay gate was closed by an owner-approved exception, and balancing is deferred to M6.5. [R5.1](../research/R05.1-creative-magic-workshop.md) was accepted on 2026-11-30 as a creative design workshop. Its approved decisions ([R51-D01–D07, R51-R01](../design-decisions.md#r51-workshop-review-2026-11-30)) authorize **prototype selection**, not validated mechanics. Run [R11.1 Magical Spectacle](../research/followups/R11.1-magical-spectacle.md) alongside M5 design, coordinating representative spectacle concepts for the selected magic, and deliver its validation plan before M6.5 validation.
 
@@ -35,7 +35,7 @@ M4 is complete. Its gameplay gate was closed by an owner-approved exception, and
 
 ## Interfaces and exit evidence
 
-M5a ships [gameplay pack schema v4](../contracts/gameplay-pack-v4.md) and [snapshot/event v6](../contracts/snapshot-v6.md). Select version increments when an approved interface change is implemented. Plan renderer-independent semantic reaction events carrying the context needed to identify participants, attribution and location, plus placeholder views of fields and products. Keep gameplay timing and geometry core-owned. Telegraph damaging threats with enough time to act and preserve cues when decoration is reduced.
+M5a ships [gameplay pack schema v4](../contracts/gameplay-pack-v4.md) and [snapshot/event v7](../contracts/snapshot-v7.md). Select version increments when an approved interface change is implemented. Plan renderer-independent semantic reaction events carrying the context needed to identify participants, attribution and location, plus placeholder views of fields and products. Keep gameplay timing and geometry core-owned. Telegraph damaging threats with enough time to act and preserve cues when decoration is reduced.
 
 - Test property matching, participant role eligibility, signature precedence, no match, consumption, expiry, lineage and cascade limits, bounded discovery and deferral, stale participant revalidation and rejection of bad references, unknown primitives and ambiguous priorities. Verify order invariance for independent reactions and exact replay for the same authoritative history.
 - Test redirection, owner/team transfer and correct attribution, including environmental and allied triggers without double-counting credit. Add a force-like fixture element through data alone that interacts with existing elements without new rules.

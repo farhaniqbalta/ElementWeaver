@@ -167,3 +167,21 @@ Everything below is pack data, validated at load with every error collected. Cor
 | rules | `max_phenomena` 256, `max_reaction_candidates` 256, `max_reactions_per_tick` 64, `max_deferred_reactions` 64, `max_lineage_depth` 4. |
 
 Reaction ordering, bounds, attribution and lineage are in [plan §2.3](../milestones/M5-implementation-plan.md#23-reaction-resolver-m5-spec-requirements). Player Manipulate results restart lineage at 0.
+
+## M5b additions (still schema v4)
+| Field | Meaning |
+| --- | --- |
+| `phenomena[].shape: line {length, width}` | An oriented segment (≤ 2048 × 512) centred on the field position, along its angle (spawned along the action's aim). Containment and overlap are exact for circle–line and line–line. |
+| `phenomena[].on_carry {speed, drag, push}` | Air Carry consequence: launched along the aim at `speed`; momentum decays by `drag` per second; bodies inside the moving field are carried at `push / mass`. |
+| `phenomena[].projectile {damage, impulse}` | Hits the first non-team actor touched (lowest slot), impulse divided by mass, then is consumed. |
+| `phenomena[].flow` | Constant push along the field's angle for bodies inside (a crosswind lane). |
+| `phenomena[].pull` | Attraction: bodies inside move toward the centre at least at `pull / mass`; movable fields (those with `on_carry`) drift toward it at `pull`. |
+| `phenomena[].permanent` | Never expires (environment sources). |
+| `on_draw.spawn` | For sources: Draw pulls this phenomenon out of the source and moves it, leaving the source in place. |
+| action `outputs[].speed` | Launch speed along the aim (projectiles). |
+| `manipulate.verb: fault` + `rupture {length, width, offset, damage, impulse, spawn}` | Earth: a segment along the aim from `offset`. Actors touching it are shoved away from its axis by `impulse / mass` and damaged; `spawn` marks it. A fault has no eligible tags. |
+| `manipulate.verb: carry` | Air: captures up to 4 eligible fields with `on_carry` within `select_range`, in a 90° sector around the aim; launches them, and the caster's team takes over (turned projectiles hit their former allies). |
+| `environment [{kind, phenomenon}]` | Map source kind → environment phenomenon (owner none, team none). |
+| `encounters[].sources` | Spawn the map's environment sources at encounter start (default false; the sandbox always does). |
+
+**Ambiguity check:** for a matcher that pins a phenomenon (`def`), the phenomenon's actual tags are checked against the other rule's matcher, so signature rules on different pinned participants can share a priority when they cannot match the same pair.

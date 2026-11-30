@@ -16,7 +16,7 @@
 | Earth | a rupture rolling out along your aim, then an eruption at a distance | ground shock around you | the **ground** along the aim: a rupture |
 | Air | a sweeping gust, then a travelling pressure wave | crosswind lane | **moving things** in front of you: throws them along the aim, turning enemy bolts |
 
-## Session (about 25 minutes)
+## Session (about 33 minutes)
 1. **Each pair, about 3 minutes** (Fire/Water, Fire/Earth, Fire/Air, Water/Earth, Water/Air, Earth/Air). Observe unprompted:
    - Fire/Water: Steam → Draw → Vent.
    - Fire/Earth: rupture through fire → magma seam.

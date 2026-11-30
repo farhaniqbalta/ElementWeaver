@@ -312,6 +312,8 @@ func _draw_action(hb: Dictionary, pos: Vector2, aim: Vector2, reach: float, phas
 		draw_circle(origin + aim * g.offset, g.radius, c)
 		if phase == PHASE_WINDUP:
 			draw_arc(origin + aim * g.offset, g.radius, 0, TAU, 32, Color(col, 0.6), 2.0)
+			var end := geometry_at(hb, 1.0) # where it will finish
+			draw_arc(origin + aim * float(end.offset), float(end.radius), 0, TAU, 32, Color(col, 0.35), 1.5)
 	else:
 		var half := deg_to_rad(float(hb.angle_deg)) / 2.0
 		var a: float = aim.angle() + g.rot
@@ -325,6 +327,20 @@ func _draw_action(hb: Dictionary, pos: Vector2, aim: Vector2, reach: float, phas
 		else:
 			pts.append(origin)
 		draw_colored_polygon(pts, c)
+		if phase == PHASE_WINDUP:
+			# Full swept footprint, so the player can predict reach and sweep.
+			var end := geometry_at(hb, 1.0)
+			var s := deg_to_rad(absf(float(hb.get("sweep_deg", 0.0)))) / 2.0
+			draw_arc(origin, float(end.range), aim.angle() - half - s, aim.angle() + half + s, 24, Color(col, 0.35), 1.5)
+
+
+## Furthest point the hitbox reaches during its active phase (mirrors Hitbox::reach).
+static func reach_of(hb: Dictionary) -> float:
+	if hb.get("shape", "") == "circle":
+		return maxf(absf(float(hb.offset)), absf(float(hb.get("offset_to", hb.offset)))) + maxf(float(hb.radius), float(hb.get("radius_from", hb.radius)))
+	if hb.get("shape", "") == "arc":
+		return maxf(float(hb.range), float(hb.get("range_from", hb.range)))
+	return 140.0
 
 
 ## Mirrors game-core Hitbox::progress: 0 on the first active tick, 1 on the last.
@@ -368,7 +384,7 @@ func _draw_targeting() -> void:
 			draw_line(p, spot, Color(1, 1, 1, 0.4), 2.0)
 			draw_arc(spot, float(hb.get("radius", 30.0)), 0, TAU, 32, Color(1, 1, 1, 0.7), 2.0)
 		else:
-			draw_line(p, p + dir * 140.0, Color(1, 1, 1, 0.5), 3.0)
+			draw_line(p, p + dir * maxf(140.0, reach_of(hb)), Color(1, 1, 1, 0.5), 3.0)
 
 
 ## Manipulate preview: the source the same resolver would pick (tap or current drag),

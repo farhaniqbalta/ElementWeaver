@@ -63,7 +63,12 @@ The owner clarified that combat is **elemental bending, not ammunition** ([R51-C
   - stage 2 is a **pressure wave**: a 50 px band travelling from 50 to 230 px.
 
   Both are fast, with low hitstop so the front doesn't stall.
-- **Tests:** a unit test for travel, extension, band, sweep and static invariance; gameplay tests that the Earth front hits a near and a far target once each and the Air sweep hits targets on both sides. Mutation-checked: freezing progress fails both.
+- **Combo window defect fixed (pre-existing since M5a):** after an element variant finished, the post-recovery combo window was read from the variant, which defines none, so it was 0. Only cancel-window presses chained; a press just after recovery restarted at stage 1. The window now comes from the base action, like the next stage already did. This also changes Fire/Water: a press within 10 ticks of recovery now continues the chain, as the base data intended.
+- **Tests:** a unit test for travel, extension, band, sweep and static invariance; gameplay tests that the Earth front hits a near and a far target once each and the Air sweep hits targets on both sides. Mutation-checked: freezing progress fails both. **Shipped-pack tests** for both stages:
+  - Earth: the front rolls over a target at 40 and reaches 170; the remote eruption lands at 170 and spares 40; stage 2 chains.
+  - Air: the sweep hits both sides at ±60°; the wave reaches 220; stage 2 chains.
+  - A test that the combo continues after recovery (mutation-checked).
+- **Validation:** progressive fields require at least 2 active ticks. Windup shows the full swept or final footprint, and the aim line extends to the action's real reach.
 
 ### Proposed for review (not implemented)
 **Fire/Water Strike** (M5a content passed its checkpoint, so it is unchanged). With the primitive these are data-only:
@@ -86,7 +91,7 @@ The owner clarified that combat is **elemental bending, not ammunition** ([R51-C
 
 ### Architecture and performance
 - The progressive hitbox adds one interpolation per active hitbox per tick. The candidate query widens to the maximum reach over the phase (≤ 230 px for the new strikes), still through the spatial grid. No new state and no snapshot change.
-- **Headless:** M4 workloads give identical defeats and rebuilds. `concentrated_force` defeats are unchanged even with Earth/Air strike damage zeroed, so **no benchmark workload exercises element Strike**. The new geometry's cost is measured only by analysis.
+- **Headless:** M4 workloads give identical defeats and rebuilds. Zeroing Earth/Air Strike damage didn't change `concentrated_force` defeats (1,539). The new Earth/Air geometry is therefore **not load-tested** by any workload; the cause is not investigated (possibly long Fault/shock actions absorbing the 12-tick Strike presses). Its cost is estimated by analysis only. `overlap` still exercises the unchanged Fire/Water strikes.
 - **Device:** pending (see above).
 
 ### Validation questions (for the identity check)

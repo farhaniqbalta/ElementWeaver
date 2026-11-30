@@ -1,6 +1,6 @@
 # M5 implementation plan (for review)
 
-**Status:** review questions answered (all A); **implementation authorized by the owner on 2026-11-30**. **M5a is done** ([work/0015](../work/0015-m5a-fire-water.md); checkpoint: owner found the interaction good). **M5b steps 9–14a are done** ([work/0016](../work/0016-m5b-earth-air.md)). **Pending:** the M5b device benchmark and the M5 exit identity check ([protocol](../playtests/M5-exit-identity-protocol.md)). Scope: [M5 spec](M5-elements-reactions.md). Content: [R51-D01–D07, R51-R01](../design-decisions.md#r51-workshop-review-2026-11-30).
+**Status:** review questions answered (all A); **implementation authorized by the owner on 2026-11-30**. **M5a is done** ([work/0015](../work/0015-m5a-fire-water.md); checkpoint: owner found the interaction good). **M5b steps 9–14a are done** ([work/0016](../work/0016-m5b-earth-air.md)). **R51-C01 bending refinement** (owner clarification): progressive hitbox and Earth/Air strikes are implemented; Fire/Water strike refinements are proposed ([work/0016 §bending](../work/0016-m5b-earth-air.md#elemental-bending-refinement-r51-c01)). **Pending:** the M5b device benchmark and the M5 exit identity check ([protocol](../playtests/M5-exit-identity-protocol.md)). Scope: [M5 spec](M5-elements-reactions.md). Content: [R51-D01–D07, R51-R01](../design-decisions.md#r51-workshop-review-2026-11-30).
 
 **Constraints carried forward:**
 - deterministic replay;

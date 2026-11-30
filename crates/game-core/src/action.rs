@@ -601,6 +601,21 @@ pub(crate) fn build_actions(
             if !geom_ok {
                 err("hitbox geometry out of range".into());
             }
+            let progressive = match *h {
+                Hitbox::Circle {
+                    offset_to,
+                    radius_from,
+                    ..
+                } => offset_to.is_some() || radius_from.is_some(),
+                Hitbox::Arc {
+                    range_from,
+                    sweep_deg,
+                    ..
+                } => range_from.is_some() || sweep_deg != 0.0,
+            };
+            if progressive && a.active < 2 {
+                err("progressive hitbox needs active >= 2".into());
+            }
             if !(0..=1_000_000).contains(&dmg) {
                 err(format!("hitbox damage {dmg} out of range [0, 1000000]"));
             }

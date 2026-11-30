@@ -1230,3 +1230,101 @@ fn air_strike_sweeps_across_targets_on_both_sides() {
         "the sweep covered 110 + 50 deg"
     );
 }
+
+// Shipped Earth/Air strikes (not test-pack copies): both combo stages, chained.
+const SHIPPED: &str = include_str!("../../../packs/gameplay/elemental/pack.json");
+
+/// Shipped world with a player holding `element`, plus static dummies at the given
+/// distances along +x from the player start. Returns (world, player, start, dummies).
+fn shipped_strike_world(
+    element: &str,
+    dummies: &[(f32, f32)],
+) -> (World, EntityId, Vec2, Vec<EntityId>) {
+    let pack = std::sync::Arc::new(game_core::Pack::from_json(SHIPPED).unwrap());
+    let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
+    let start = w.map().unwrap().player_start;
+    let p = w.spawn_actor(pack.archetype("player").unwrap(), start);
+    w.set_loadout(p, &[pack.element(element).unwrap()]);
+    let dummy = pack.archetype("dummy").unwrap();
+    let ds = dummies
+        .iter()
+        .map(|&(dx, dy)| w.spawn_actor(dummy, start + Vec2::new(dx, dy)))
+        .collect();
+    (w, p, start, ds)
+}
+
+fn current_action_name(w: &World, p: EntityId) -> Option<String> {
+    let id = w.entity(p)?.actions.as_ref()?.current.as_ref()?.action;
+    Some(w.pack().action_def(id)?.name.clone())
+}
+
+/// Stage 1 now; stage 2 pressed inside stage 1's cancel window. Returns the stage-2 name.
+fn two_stage(w: &mut World, p: EntityId, cancel_at: u32) -> Option<String> {
+    let aim = Vec2::new(1.0, 0.0);
+    press(w, p, "strike", aim);
+    steps(w, cancel_at);
+    press(w, p, "strike", aim); // buffered if early; starts at the cancel window
+    steps(w, 8);
+    let name = current_action_name(w, p);
+    steps(w, 40);
+    name
+}
+
+#[test]
+fn shipped_earth_strikes_roll_out_then_erupt_remote() {
+    // On the axis: 40 px (front only) and 170 px (front 15 + eruption 20).
+    let (mut w, p, _, d) = shipped_strike_world("earth", &[(40.0, 0.0), (170.0, 0.0)]);
+    let full = hp(&w, d[0]);
+    let stage2 = two_stage(&mut w, p, 14);
+    assert_eq!(
+        stage2.as_deref(),
+        Some("earth_strike_2"),
+        "stage 2 chains from the cancel window"
+    );
+    assert_eq!(
+        full - hp(&w, d[0]),
+        15.0,
+        "near: rolled over by the front, spared by the remote eruption"
+    );
+    assert_eq!(
+        full - hp(&w, d[1]),
+        35.0,
+        "far: the front reached it and the eruption landed on it"
+    );
+}
+
+#[test]
+fn shipped_air_strikes_sweep_wide_then_send_a_wave_out() {
+    // +-60 deg at 100 px (sweep only); 220 px on the axis (beyond the sweep: wave only).
+    let (mut w, p, _, d) =
+        shipped_strike_world("air", &[(50.0, -86.6), (50.0, 86.6), (220.0, 0.0)]);
+    let full = hp(&w, d[0]);
+    let stage2 = two_stage(&mut w, p, 8);
+    assert_eq!(
+        stage2.as_deref(),
+        Some("air_strike_2"),
+        "stage 2 chains from the cancel window"
+    );
+    assert_eq!(full - hp(&w, d[0]), 9.0, "the sweep reached one side");
+    assert_eq!(full - hp(&w, d[1]), 9.0, "and the other");
+    assert_eq!(
+        full - hp(&w, d[2]),
+        10.0,
+        "the pressure wave travelled to 220 px"
+    );
+}
+
+#[test]
+fn element_variant_combo_continues_inside_the_base_window_after_recovery() {
+    // Variants carry no combo_window of their own; the base's window (10) applies.
+    let (mut w, p, _, _) = shipped_strike_world("earth", &[]);
+    press(&mut w, p, "strike", Vec2::new(1.0, 0.0));
+    steps(&mut w, 25 + 4); // earth_strike_1 is 25 ticks; no target, so no hitstop
+    assert_eq!(current_action_name(&w, p), None, "stage 1 finished");
+    press(&mut w, p, "strike", Vec2::new(1.0, 0.0));
+    steps(&mut w, 1);
+    assert_eq!(
+        current_action_name(&w, p).as_deref(),
+        Some("earth_strike_2")
+    );
+}

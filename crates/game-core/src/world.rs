@@ -563,13 +563,15 @@ impl World {
                 if cur.t >= def.total() {
                     let cur = st.current.take().expect("checked");
                     // The chain continues from the base action (element-agnostic combos).
-                    let base_next = pack.action_def(cur.base).and_then(|b| b.combo_next);
-                    if let Some(next) = base_next {
+                    // Next stage and window both come from the base: a variant (e.g. an
+                    // element strike) doesn't carry its own combo window.
+                    let base = pack.action_def(cur.base);
+                    if let Some(next) = base.and_then(|b| b.combo_next) {
                         st.combo = Some(Combo {
                             slot: cur.slot,
                             next,
                             target: cur.target,
-                            until: tick + def.combo_window as u64,
+                            until: tick + base.map_or(0, |b| b.combo_window) as u64,
                         });
                     }
                     events.push(Event::ActionEnded {

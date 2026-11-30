@@ -1,4 +1,4 @@
-//! Horde benchmark workloads, spec v6 (docs/bench/horde-workload.md). Shared by the
+//! Horde benchmark workloads, spec v7 (docs/bench/horde-workload.md). Shared by the
 //! headless Rust runner (`examples/horde_bench.rs`) and the Godot `--bench horde` scene,
 //! so both replay the same deterministic player inputs against the same encounters.
 
@@ -8,6 +8,9 @@ use crate::pack::Pack;
 use crate::world::World;
 use std::sync::Arc;
 
+/// v7 (R51-C02): element Ultimates replace the shared one for element casters (content
+/// change in the magic workloads); adds `ult500_fw` / `ult500_ea`. M4 workloads are
+/// unchanged (their player has no element, so it casts the base Ultimate).
 /// v6 (M5 hardening): adds `horde500_fw` / `horde500_ea` (progressive strikes in the 500
 /// crowd). Fix: `setup` now honours `Workload::player`; before, every magic workload
 /// used `bench_mage`, so `concentrated_force` (v4, v5) actually ran Fire/Water, not the
@@ -23,7 +26,7 @@ use std::sync::Arc;
 /// v1 (PR #7 review): same workloads and windows; AI behaviour corrected (reservations,
 /// clear-path attacks, encounter teardown) and device metrics corrected (per-tick samples,
 /// whole-window frame stats). v0 results are historical.
-pub const WORKLOAD_SPEC_VERSION: u32 = 6;
+pub const WORKLOAD_SPEC_VERSION: u32 = 7;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Workload {
@@ -37,12 +40,15 @@ pub struct Workload {
     /// Player archetype (`bench_player` carries no elements, so no fields spawn).
     pub player: &'static str,
     pub seed_fields: bool,
+    /// Refill the player's meter on a schedule so element Ultimates keep casting
+    /// (benchmark upkeep only: no command or bridge path can do this).
+    pub top_up_meter: bool,
 }
 
 /// Target live fields for magic workloads (below the default cap of 256).
 pub const OVERLAP_FIELDS: usize = 200;
 
-pub const WORKLOADS: [Workload; 9] = [
+pub const WORKLOADS: [Workload; 11] = [
     Workload {
         name: "horde300",
         encounter: "bench_300",
@@ -50,6 +56,7 @@ pub const WORKLOADS: [Workload; 9] = [
         magic: false,
         player: "bench_player",
         seed_fields: false,
+        top_up_meter: false,
     },
     Workload {
         name: "horde500",
@@ -58,6 +65,7 @@ pub const WORKLOADS: [Workload; 9] = [
         magic: false,
         player: "bench_player",
         seed_fields: false,
+        top_up_meter: false,
     },
     Workload {
         name: "concentrated300",
@@ -66,6 +74,7 @@ pub const WORKLOADS: [Workload; 9] = [
         magic: false,
         player: "bench_player",
         seed_fields: false,
+        top_up_meter: false,
     },
     Workload {
         name: "dense",
@@ -74,6 +83,7 @@ pub const WORKLOADS: [Workload; 9] = [
         magic: false,
         player: "bench_player",
         seed_fields: false,
+        top_up_meter: false,
     },
     // The designed Dense fixture as currently tuned (changes with pilot balancing; record
     // the pack commit with each capture).
@@ -84,6 +94,7 @@ pub const WORKLOADS: [Workload; 9] = [
         magic: false,
         player: "bench_player",
         seed_fields: false,
+        top_up_meter: false,
     },
     // M5 overlap (spec v3): many overlapping fields and reactions around a crowd.
     Workload {
@@ -93,6 +104,7 @@ pub const WORKLOADS: [Workload; 9] = [
         magic: true,
         player: "bench_mage",
         seed_fields: true,
+        top_up_meter: false,
     },
     // M5b (spec v4): the concentrated crowd with the real force primitives (Earth Fault
     // and ground shock, Air Carry) cast into it by a stationary Earth/Air player.
@@ -103,6 +115,7 @@ pub const WORKLOADS: [Workload; 9] = [
         magic: true,
         player: "bench_earth",
         seed_fields: false,
+        top_up_meter: false,
     },
     // Post-merge review (spec v6): progressive element strikes (streams, sweeps,
     // fronts, finisher waves and the Earth ring) inside the 500-enemy crowd. The player
@@ -114,6 +127,7 @@ pub const WORKLOADS: [Workload; 9] = [
         magic: true,
         player: "bench_mage",
         seed_fields: false,
+        top_up_meter: false,
     },
     Workload {
         name: "horde500_ea",
@@ -122,6 +136,27 @@ pub const WORKLOADS: [Workload; 9] = [
         magic: true,
         player: "bench_earth",
         seed_fields: false,
+        top_up_meter: false,
+    },
+    // R51-C02 (spec v7): the 500 crowd with each caster's two element Ultimates cast in
+    // turn, the meter refilled by upkeep.
+    Workload {
+        name: "ult500_fw",
+        encounter: "bench_500",
+        moving: true,
+        magic: true,
+        player: "bench_mage",
+        seed_fields: false,
+        top_up_meter: true,
+    },
+    Workload {
+        name: "ult500_ea",
+        encounter: "bench_500",
+        moving: true,
+        magic: true,
+        player: "bench_earth",
+        seed_fields: false,
+        top_up_meter: true,
     },
 ];
 
@@ -154,6 +189,9 @@ pub fn maintain(world: &mut World, w: Workload) -> bool {
     if w.seed_fields {
         seed_overlap(world);
     }
+    if w.top_up_meter && world.tick() % TOP_UP_EVERY == TOP_UP_PHASE {
+        top_up_meter(world, w.player);
+    }
     const STRAGGLERS: u32 = 2;
     match (world.encounter_status(), world.encounter_index()) {
         (Some(st), Some(enc)) if st.waves_done && st.live <= STRAGGLERS => {
@@ -162,6 +200,27 @@ pub fn maintain(world: &mut World, w: Workload) -> bool {
             world.start_encounter(enc, pressure)
         }
         _ => false,
+    }
+}
+
+/// The meter refills one tick before an Ultimate press; the element alternates between
+/// refills (ticks 30, 390, 750, … use slots 0, 1, 0).
+const TOP_UP_EVERY: u64 = 360;
+const TOP_UP_PHASE: u64 = 29;
+/// Around a refilled press, other slots are not pressed so the cast can start.
+const TOP_UP_CLEAR: u64 = 60;
+
+fn top_up_meter(world: &mut World, archetype: &str) {
+    let Some(a) = world.pack().archetype(archetype) else {
+        return;
+    };
+    let full = world.pack().rules().meter_max;
+    for e in world.entities.iter_mut() {
+        if e.archetype == a {
+            if let Some(actions) = e.actions.as_mut() {
+                actions.meter = full;
+            }
+        }
     }
 }
 
@@ -217,7 +276,8 @@ pub fn player_commands(
         ("ultimate", 60, 30),
         ("dodge", 180, 90),
     ] {
-        if tick % every == phase {
+        let held_back = w.top_up_meter && slot != "ultimate" && tick % TOP_UP_EVERY < TOP_UP_CLEAR;
+        if tick % every == phase && !held_back {
             if let Some(slot) = pack.slot(slot) {
                 push(CommandKind::SlotPress {
                     slot,
@@ -310,6 +370,8 @@ mod tests {
     fn magic_workloads_execute_their_elements_actions() {
         let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
         for (name, want, forbid) in [
+            ("ult500_fw", ["ult_fire", "ult_water"], ["earth_", "air_"]),
+            ("ult500_ea", ["ult_earth", "ult_air"], ["fire_", "water_"]),
             (
                 "concentrated_force",
                 ["earth_", "air_"],

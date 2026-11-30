@@ -1266,3 +1266,87 @@ fn tempest_turns_a_spit_bolt() {
     }
     assert!(turned);
 }
+
+// --- Task 12: integration ---
+
+fn dummy_field(columns: u32) -> Vec<(&'static str, f32, f32)> {
+    (0..columns * 5)
+        .map(|i| {
+            (
+                "dummy",
+                120.0 + 45.0 * (i % columns) as f32,
+                -100.0 + 50.0 * (i / columns) as f32,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn all_four_overlap_without_errors_and_replay() {
+    let run = || {
+        let (mut w, p, start, _) = shipped(&["fire"], &dummy_field(16));
+        let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
+        let mut casters = vec![p];
+        for (i, element) in ["water", "earth", "air"].iter().enumerate() {
+            let at = start + Vec2::new(-30.0, 40.0 * (i as f32 + 1.0));
+            let c = w.spawn_actor(pack.archetype("player").unwrap(), at);
+            w.set_loadout(c, &[pack.element(element).unwrap()]);
+            casters.push(c);
+        }
+        for &c in &casters {
+            cast(&mut w, c, EAST * 0.7);
+        }
+        steps(&mut w, 30);
+        for source in ["inferno_front", "torrent", "cataclysm", "tempest"] {
+            assert_eq!(n(&w, source), 1, "{source} is live");
+        }
+        steps(&mut w, 1200);
+        assert_eq!(
+            n(&w, "torrent") + n(&w, "tempest") + n(&w, "cataclysm") + n(&w, "inferno_front"),
+            0
+        );
+        (w.state_hash(), w.reaction_counters().0)
+    };
+    let (a, b) = (run(), run());
+    assert_eq!(a, b);
+    assert!(a.1 > 0, "they interact through the existing rules");
+}
+
+#[test]
+fn two_ultimates_meter_report() {
+    let (mut w, p, _, _) = shipped(&["water", "fire"], &dummy_field(16));
+    cast(&mut w, p, EAST);
+    steps(&mut w, 120);
+    cmd(&mut w, p, CommandKind::SelectElement { index: 1 });
+    cast(&mut w, p, EAST);
+    steps(&mut w, 30);
+    assert_eq!(meter(&w, p), 0.0, "setup: both cast");
+    steps(&mut w, 1200);
+    let m = meter(&w, p);
+    eprintln!("two-Ultimate meter after both end (rain x embers): {m}");
+    assert!(m.is_finite() && (0.0..=100.0).contains(&m));
+}
+
+#[test]
+fn saturated_store_keeps_reactions_whole() {
+    let (mut w, p, start, _) = shipped(&["water"], &[]);
+    let o = origin(&w, p);
+    put(
+        &mut w,
+        "pool",
+        start.x + 600.0,
+        start.y,
+        Origin::ENVIRONMENT,
+    );
+    put(&mut w, "heat_patch", start.x + 690.0, start.y, o);
+    fill_store(&mut w);
+    cast(&mut w, p, EAST);
+    steps(&mut w, 400);
+    assert_eq!(n(&w, "torrent"), 1, "the cast is never lost");
+    assert!(w.refused_fields() > 0, "water is skipped, and counted");
+    assert!(
+        w.reaction_capacity_blocked() > 0,
+        "pool Steam waits instead of vanishing"
+    );
+    assert!(w.fields().len() <= w.field_cap(true));
+}

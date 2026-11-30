@@ -1,4 +1,4 @@
-//! Headless horde benchmark (workload spec v6, docs/bench/horde-workload.md).
+//! Headless horde benchmark (workload spec v7, docs/bench/horde-workload.md).
 //! Simulation only: no rendering, bridge or presentation. Mac numbers are relative
 //! indicators, never device results (ADR 0003).
 //!
@@ -35,6 +35,7 @@ fn main() {
         let (mut tick_us, mut live, mut evs, mut fields) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let (mut deaths, mut max_near, mut max_enclosure) = (0u64, 0u32, 0u32);
+        let mut ults = 0u32; // element Ultimates started in the window
         let window = secs * 60;
         let mut rebuilds_at_warmup = (0, 0.0);
         for t in 0..WARMUP_TICKS + window {
@@ -62,6 +63,13 @@ fn main() {
                     .iter()
                     .filter(|e| matches!(e, Event::Died { .. }))
                     .count() as u64;
+                ults += ev
+                    .iter()
+                    .filter(|e| {
+                        matches!(e, Event::ActionStarted { actor, action, .. }
+                            if *actor == p && pack.action_def(*action).is_some_and(|d| d.name.starts_with("ult_")))
+                    })
+                    .count() as u32;
                 let (near, enc) = workload::pressure_metrics(&w, p, 60.0);
                 max_near = max_near.max(near);
                 max_enclosure = max_enclosure.max(enc);
@@ -72,7 +80,7 @@ fn main() {
         let avg_rb = (d.nav_rebuild_us_total - rebuilds_at_warmup.1) / n_rb.max(1) as f64;
         let avg = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
         println!(
-            "{:<16} live avg={:.0} min={:.0} fields avg={:.0} reactions={} | tick_us p50={:.0} p99={:.0} max={:.0} | nav rebuilds={} ({:.1}/s) avg={:.0}us max={:.0}us | events/tick avg={:.1} max={:.0} | deaths={} | near60 max={} enclosure max={}/8 | hash={:016x}",
+            "{:<16} live avg={:.0} min={:.0} fields avg={:.0} reactions={} ults={ults} | tick_us p50={:.0} p99={:.0} max={:.0} | nav rebuilds={} ({:.1}/s) avg={:.0}us max={:.0}us | events/tick avg={:.1} max={:.0} | deaths={} | near60 max={} enclosure max={}/8 | hash={:016x}",
             wl.name,
             avg(&live),
             pct(&mut live.clone(), 0.0),

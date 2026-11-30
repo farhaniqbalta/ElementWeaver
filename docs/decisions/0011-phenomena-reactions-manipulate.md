@@ -86,7 +86,7 @@ No new state was needed: "original owner" vs "current controller" is `owner` vs 
 
 The first cheap step, if device tails need it, is to skip pairs where neither phenomenon can take part in any rule. A spatial index comes after that.
 
-## Amendment 2026-12-01 (approved, implementation pending): element Ultimate primitives
+## Amendment 2026-12-01 (implemented on `m5-ultimates`): element Ultimate primitives
 For [R51-C02](../design-decisions.md#r51-c02); details in the [design §5](../superpowers/specs/2026-12-01-m5-ultimates-design.md#5-mechanism). All default to previous behaviour.
 
 27. **Repeating emitter:** a phenomenon may periodically create child phenomena and one-shot bursts at preset positions in its own frame (≤ 4 rules, ≤ 64 live children per rule, validated). No randomness or new runtime state. Children outside the arena are skipped; a full store skips and counts them.

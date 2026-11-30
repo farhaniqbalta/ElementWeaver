@@ -219,3 +219,19 @@ See [ADR 0011 items 21–26](../decisions/0011-phenomena-reactions-manipulate.md
 **Projectiles:** carry, draw and launch speeds must satisfy speed × tick ≤ 2 × the narrowest half-extent (no tunnelling). Inherited (transform) and attraction motion are capped to the same limit at runtime.
 
 **Action `outputs`** are best-effort: they're skipped when the store is full, and the action's hitbox still applies.
+
+## Element Ultimate additions (2026-12-01, still schema v4)
+All optional; absent means previous behaviour. See [ADR 0011 items 27–31](../decisions/0011-phenomena-reactions-manipulate.md#amendment-2026-12-01-implemented-on-m5-ultimates-element-ultimate-primitives).
+
+| Field | Meaning and limits |
+| --- | --- |
+| `rules.reserved_phenomena` | Slots of `max_phenomena` only sources may use (< max; default 0; shipped 8). Other spawns and the reaction capacity preflight see the difference. |
+| `phenomena[].source` | Created only by action outputs; one per (owner, definition); never consumed or transformed; no tags, `on_vent`/`on_draw`/`on_carry` or `permanent`. |
+| `phenomena[].emit[]` (≤ 4) | `every` ≥ 1, `start` ≥ 1 (default 1), `count` ≥ 1, `at` 1–32 `[x, y]` in the field frame, `spawn` and/or `burst {radius ≤ 1024, damage, impulse ≤ 5000}`, `turn_deg`. Children may not be sources, emitters or permanent; `ceil(child lifetime / every) × count` ≤ 64. Emitters and sources can't be named by reaction outputs, residue, `on_draw.spawn` or `rupture.spawn`. A field's tick effect doesn't run on its final age; emissions do. |
+| `phenomena[].meter` | Default true. False: its damage (tick, projectile, burst) gives no meter; it may not apply a damaging status. |
+| `phenomena[].swirl` | 0–5000: non-team bodies circle the centre at least at `swirl / mass`. |
+| `phenomena[].turns_projectiles` | A non-team, non-source projectile inside takes this team and credit and leaves along the tangent, speed capped, hit history kept. |
+| `projectile.max_hits` | 1–1024, default 16. |
+| action `outputs[].turn_deg` | Field orientation relative to the aim (velocity follows the aim). |
+| action `variants` | A variant's `meter_cost` must equal the base action's. |
+

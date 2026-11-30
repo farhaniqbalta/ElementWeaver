@@ -92,7 +92,7 @@ A subsequent owner clarification of R5.1 and the M5 combat foundation. It refine
 | 6 | Hold-to-channel stream belongs with the open hold comparison | "okay" | **Candidate** in the experimental hold-to-repeat vs hold-to-heavy comparison. **Not built.** |
 
 ### Element Ultimates (owner and designer, 2026-12-01)
-A refinement of M5, from the "M5 Ultimate Redesign" brief and the owner's answers to the [design](superpowers/specs/2026-12-01-m5-ultimates-design.md). **Not yet built; not validated through gameplay.**
+A refinement of M5, from the "M5 Ultimate Redesign" brief and the owner's answers to the [design](superpowers/specs/2026-12-01-m5-ultimates-design.md). **Implemented on `m5-ultimates` ([record](work/0018-m5-ultimates.md)); not validated through gameplay.**
 
 | ID | Status and limit of approval |
 | --- | --- |

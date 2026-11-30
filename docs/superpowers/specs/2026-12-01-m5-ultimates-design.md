@@ -1,6 +1,6 @@
 # M5 refinement: element Ultimates (design)
 
-**Status:** for owner review (self-checked as builder, plus an advisor review). Nothing in this document is built.
+**Status:** approved by the owner and implemented ([record and deviations](../../work/0018-m5-ultimates.md)); not validated in play.
 **Decision ID:** R51-C02 (to be recorded in the [decision register](../../design-decisions.md) by the first plan task).
 **Source:** owner and designer brief "M5 Ultimate Redesign" (2026-12-01), plus the owner's answers: meter policy **A**, building-block **approach 1**.
 **Branch:** `m5-ultimates`, from `main` after PR #12. One independently reviewable PR. No M6 work. The branch's first commit also records earlier M6 conversation answers (M6-D01, M6-D02, M5-X01); the PR will name it.
@@ -81,7 +81,7 @@ Base `ultimate` is unchanged and remains the no-element fallback, so M4 workload
 | Move speed while casting | 0.3 | 0.3 | 0.2 | 0.5 |
 | Dodge-cancel (ticks) | 21–33 | 25–37 | 23–37 | 19–31 |
 | Source | `inferno_front` | `torrent` | `cataclysm` | `tempest` |
-| Duration | 2.5 s | 12 s | 3 s | 10 s |
+| Duration | 2.5 s | 12 s (721 ticks) | 3 s | 10 s (601 ticks) |
 
 **Fire.** `inferno_front`: line 520 × 70 across the aim (`turn_deg` 90), 360 px/s for 150 ticks (about 900 px), piercing, `max_hits` 600, 60 damage, impulse 260. Emits every 20 ticks (from 10) three `ember_patch` at x = −170, 0, 170: 24 patches, spaced so that a water wake (radius 40) anywhere in the path from about 140 px out touches one.
 `ember_patch`: radius 75, 240 ticks, `hot` `mobile`, 3 damage every 20, Vent and Carry like a heat patch.

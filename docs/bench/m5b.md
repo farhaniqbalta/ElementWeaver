@@ -19,7 +19,7 @@
 **Result:**
 - Every workload in every health-bar mode holds **120 Hz**: no frame over 16.7 ms, no tick over 4 ms, no dropped ticks. Worst frame 15.57 ms (`overlap`, all bars).
 - Tick p99 ≤ 1.31 ms, the same ceiling as M5a.
-- The concentrated-crowd case with the real force primitives (Earth Fault, shock, Carry, and now the strike waves) meets the M5 exit measurement requirement.
+- ~~The concentrated-crowd case with the real force primitives meets the M5 exit measurement requirement.~~ **Withdrawn:** `concentrated_force` ran Fire/Water here (see the correction below). The Earth/Air force-primitive case is not yet measured on the device.
 - **Not measured:** the biggest new strike shapes inside the 500 crowd (the M4 workloads use base strikes by design). The analysis says the cost is negligible.
 
 ## Headless simulation (Mac, relative only, spec v4)
@@ -34,5 +34,11 @@ overlap          live avg=199 min=179 fields avg=199 reactions=989 | tick_us p50
 concentrated_force live avg=300 min=190 fields avg=0 reactions=0 | tick_us p50=112 p99=137 max=199 | nav rebuilds=28 (0.5/s) avg=71us max=82us | events/tick avg=1.8 max=330 | deaths=1539 | near60 max=29 enclosure max=5/8 | hash=85bdc8762becda01
 ```
 - The M4 workloads reproduce identical defeats, live counts and nav rebuilds.
-- **`concentrated_force`:** 300 packed enemies under Earth Fault, ground shock and Air Carry. Tick p99 137 µs (same as without force primitives); 1,539 defeats vs 1,141.
+- **`concentrated_force`** (*actually Fire/Water; see the correction below*): tick p99 137 µs (same as without force primitives); 1,539 defeats vs 1,141.
 - **`overlap`:** p50 158 µs (M5a: 119), from the added motion, flow and pull passes and the mobile heat patches. Well inside the 4 ms budget.
+
+## Correction (2026-11-30, M5 hardening)
+`workload::setup` ignored `Workload::player` and used `bench_mage` (Fire/Water) for every magic workload. So **`concentrated_force` in this report ran Fire/Water, not the intended Earth/Air force primitives.**
+- The device row above is a valid Fire/Water concentrated-crowd measurement, but **not** the Earth/Air force-primitive case.
+- The step 14a statement that zeroing Earth/Air strike damage didn't change `concentrated_force` is explained by this bug.
+- Fixed in [bench/m5-hardening](m5-hardening.md) (spec v6), which also gives the corrected numbers.

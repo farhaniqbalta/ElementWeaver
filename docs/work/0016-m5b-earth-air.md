@@ -1,6 +1,6 @@
 # 0016 — M5b: Earth/Air, signature, projectiles, Gravity fixture, environment source
 
-**Status:** implemented on branch `m5b-earth-air` (PR #11 to `main`; M5a, PR #10, merged 2026-11-30). Device benchmark done. **M5 exit gameplay evidence is pending** ([identity protocol](../playtests/M5-exit-identity-protocol.md)).
+**Status:** implemented on branch `m5b-earth-air` (PR #11 to `main`; M5a, PR #10, merged 2026-11-30). Device benchmark done. The Earth/Air concentrated-crowd case was measured later, after a workload fix ([correction](../bench/m5b.md#correction-2026-11-30-m5-hardening), [result](../bench/m5-hardening.md#device)). **M5 exit gameplay evidence is pending** ([identity protocol](../playtests/M5-exit-identity-protocol.md)).
 - **Authorization:** the owner said "continue" after the M5a checkpoint ([record](../playtests/M5a-checkpoint-2026-11-30.md)).
 - **Plan:** [M5 plan steps 9–14](../milestones/M5-implementation-plan.md#5-step-plan). **Decisions:** [ADR 0011 (adopted 2026-11-30), items 11–20](../decisions/0011-phenomena-reactions-manipulate.md).
 
@@ -32,7 +32,7 @@ Whether these are *useful and distinct in play*, and whether Steam dominates, is
 
 ## Benchmarks
 - **Headless (Mac, relative):** the M4 workloads are identical (defeats and rebuilds). `concentrated_force` tick p99 137 µs. `overlap` p50 158 µs (was 119 in M5a; extra motion, flow and pull passes and mobile heat patches).
-- **Device (iPad, release, spec v5):** all 7 workloads × 3 modes hold 120 Hz with no frame over 16.7 ms and tick p99 ≤ 1.31 ms, including `overlap` and `concentrated_force` with the new strikes ([bench/m5b](../bench/m5b.md)).
+- **Device (iPad, release, spec v5)** (`concentrated_force` actually ran Fire/Water: [correction](../bench/m5b.md#correction-2026-11-30-m5-hardening)): all 7 workloads × 3 modes hold 120 Hz with no frame over 16.7 ms and tick p99 ≤ 1.31 ms, including `overlap` and `concentrated_force` with the new strikes ([bench/m5b](../bench/m5b.md)).
 
 ## Elemental bending refinement (R51-C01)
 The owner clarified that combat is **elemental bending, not ammunition** ([R51-C01](../design-decisions.md#r51-c01), 2026-11-30). This section assesses M5a/M5b against it and records the bounded refinement.
@@ -125,9 +125,9 @@ Lunges were removed; the casts are planted and reach out.
 - The progressive hitbox adds one interpolation per active hitbox per tick. The candidate query widens to the maximum reach over the phase (≤ 230 px for the new strikes), still through the spatial grid. No new state and no snapshot change.
 - **Headless (spec v5, Mac, relative):** the M4 workloads give identical defeats and rebuilds.
   - `overlap`: 2,266 defeats, ~199 fields, tick p99 409 µs.
-  - `concentrated_force`: 1,722 defeats (finisher waves now land); ~8 fields.
+  - `concentrated_force`: 1,722 defeats (finisher waves now land); ~8 fields. *Correction: this ran Fire/Water ([correction](../bench/m5b.md#correction-2026-11-30-m5-hardening)).*
   - This run's timings were noisier on unchanged workloads too, so compare them only within a run.
-- **Before the finishers:** zeroing Earth/Air Strike damage didn't change `concentrated_force` defeats (1,539). The new Earth/Air geometry is therefore **not load-tested** by any workload; the cause is not investigated (possibly long Fault/shock actions absorbing the 12-tick Strike presses). Its cost is estimated by analysis only. `overlap` still exercises the unchanged Fire/Water strikes.
+- **Before the finishers** (*explained later: the workload ran Fire/Water, [correction](../bench/m5b.md#correction-2026-11-30-m5-hardening)*): zeroing Earth/Air Strike damage didn't change `concentrated_force` defeats (1,539). The new Earth/Air geometry is therefore **not load-tested** by any workload; the cause is not investigated (possibly long Fault/shock actions absorbing the 12-tick Strike presses). Its cost is estimated by analysis only. `overlap` still exercises the unchanged Fire/Water strikes.
 - **Device:** measured; see Benchmarks.
 
 ### Validation questions (for the identity check)

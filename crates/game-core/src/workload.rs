@@ -1,4 +1,4 @@
-//! Horde benchmark workloads, spec v5 (docs/bench/horde-workload.md). Shared by the
+//! Horde benchmark workloads, spec v6 (docs/bench/horde-workload.md). Shared by the
 //! headless Rust runner (`examples/horde_bench.rs`) and the Godot `--bench horde` scene,
 //! so both replay the same deterministic player inputs against the same encounters.
 
@@ -8,6 +8,10 @@ use crate::pack::Pack;
 use crate::world::World;
 use std::sync::Arc;
 
+/// v6 (M5 hardening): adds `horde500_fw` / `horde500_ea` (progressive strikes in the 500
+/// crowd). Fix: `setup` now honours `Workload::player`; before, every magic workload
+/// used `bench_mage`, so `concentrated_force` (v4, v5) actually ran Fire/Water, not the
+/// intended Earth/Air. Other workload results are unchanged.
 /// v5 (R51-C01): same schedule; element strikes changed (Fire/Water streams, sweeps and
 /// finisher waves; Earth/Air fronts), so `overlap` and `concentrated_force` content differs
 /// from v4 and earlier device numbers for them predate it.
@@ -19,7 +23,7 @@ use std::sync::Arc;
 /// v1 (PR #7 review): same workloads and windows; AI behaviour corrected (reservations,
 /// clear-path attacks, encounter teardown) and device metrics corrected (per-tick samples,
 /// whole-window frame stats). v0 results are historical.
-pub const WORKLOAD_SPEC_VERSION: u32 = 5;
+pub const WORKLOAD_SPEC_VERSION: u32 = 6;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Workload {
@@ -38,7 +42,7 @@ pub struct Workload {
 /// Target live fields for magic workloads (below the default cap of 256).
 pub const OVERLAP_FIELDS: usize = 200;
 
-pub const WORKLOADS: [Workload; 7] = [
+pub const WORKLOADS: [Workload; 9] = [
     Workload {
         name: "horde300",
         encounter: "bench_300",
@@ -100,6 +104,25 @@ pub const WORKLOADS: [Workload; 7] = [
         player: "bench_earth",
         seed_fields: false,
     },
+    // Post-merge review (spec v6): progressive element strikes (streams, sweeps,
+    // fronts, finisher waves and the Earth ring) inside the 500-enemy crowd. The player
+    // switches its two elements every 40 ticks.
+    Workload {
+        name: "horde500_fw",
+        encounter: "bench_500",
+        moving: true,
+        magic: true,
+        player: "bench_mage",
+        seed_fields: false,
+    },
+    Workload {
+        name: "horde500_ea",
+        encounter: "bench_500",
+        moving: true,
+        magic: true,
+        player: "bench_earth",
+        seed_fields: false,
+    },
 ];
 
 pub fn workload(name: &str) -> Option<Workload> {
@@ -112,11 +135,7 @@ pub fn setup(pack: Arc<Pack>, w: Workload, seed: u32) -> Option<(World, EntityId
     let enc = pack.encounter(w.encounter)?;
     let map = &pack.maps()[pack.encounters()[enc].map];
     let (map_name, start) = (map.name.clone(), map.player_start);
-    let player = pack.archetype(if w.magic {
-        "bench_mage"
-    } else {
-        "bench_player"
-    })?;
+    let player = pack.archetype(w.player)?;
     let pressure = pack.pressure("default");
     let mut world = World::from_map(pack, &map_name, seed)?;
     let p = world.spawn_actor(player, start);
@@ -262,6 +281,12 @@ mod tests {
         for wl in WORKLOADS {
             let run = || {
                 let (mut w, p) = setup(pack.clone(), wl, 7).expect(wl.name);
+                assert_eq!(
+                    w.entity(p).unwrap().archetype,
+                    pack.archetype(wl.player).unwrap(),
+                    "{} uses its declared player",
+                    wl.name
+                );
                 let mut cmds = Vec::new();
                 for t in 0..240 {
                     maintain(&mut w, wl);
@@ -276,6 +301,56 @@ mod tests {
             let (h, live) = run();
             assert!(live > 0, "{} spawns enemies", wl.name);
             assert_eq!(run().0, h, "{} replays identically", wl.name);
+        }
+    }
+
+    /// The magic workloads must actually cast their caster's elements, not only spawn the
+    /// right archetype (PR #12 review): count the element-variant actions that start.
+    #[test]
+    fn magic_workloads_execute_their_elements_actions() {
+        let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
+        for (name, want, forbid) in [
+            (
+                "concentrated_force",
+                ["earth_", "air_"],
+                ["fire_", "water_"],
+            ),
+            ("horde500_ea", ["earth_", "air_"], ["fire_", "water_"]),
+            ("horde500_fw", ["fire_", "water_"], ["earth_", "air_"]),
+            ("overlap", ["fire_", "water_"], ["earth_", "air_"]),
+        ] {
+            let wl = workload(name).unwrap();
+            let (mut w, p) = setup(pack.clone(), wl, 7).unwrap();
+            let (mut cmds, mut ev) = (Vec::new(), Vec::new());
+            let mut started: Vec<String> = Vec::new();
+            for t in 0..900 {
+                maintain(&mut w, wl);
+                player_commands(&pack, wl, t, p, &mut cmds);
+                for c in &cmds {
+                    w.submit(*c);
+                }
+                w.step();
+                w.drain_events(&mut ev);
+                for e in ev.drain(..) {
+                    if let crate::world::Event::ActionStarted { actor, action, .. } = e {
+                        if actor == p {
+                            started.push(pack.action_def(action).unwrap().name.clone());
+                        }
+                    }
+                }
+            }
+            for prefix in want {
+                assert!(
+                    started.iter().any(|n| n.starts_with(prefix)),
+                    "{name}: no {prefix}* action started ({started:?})"
+                );
+            }
+            for prefix in forbid {
+                assert!(
+                    !started.iter().any(|n| n.starts_with(prefix)),
+                    "{name}: unexpected {prefix}*"
+                );
+            }
         }
     }
 }

@@ -198,3 +198,24 @@ Reaction ordering, bounds, attribution and lineage are in [plan §2.3](../milest
 Validation: per-tick travel must not skip space. Circle travel per tick ≤ 2 × the smallest radius; band ≥ range change per tick; sweep per tick ≤ `angle_deg`.
 
 **Ambiguity check:** for a matcher that pins a phenomenon (`def`), the phenomenon's actual tags are checked against the other rule's matcher, so signature rules on different pinned participants can share a priority when they cannot match the same pair.
+
+## Reaction semantics (post-merge hardening, 2026-11-30)
+See [ADR 0011 items 21–26](../decisions/0011-phenomena-reactions-manipulate.md#amendment-2026-11-30-post-merge-engineering-hardening).
+
+**Admission and roles:**
+- Candidate admission keeps the best `max_reaction_candidates` by (priority desc, rule id, serial a, serial b). `truncated` counts every candidate beyond the bound.
+- Deferred and fresh candidates are ordered by priority, FIFO within a priority.
+- On a symmetric match, the lower spawn serial is `a`.
+
+**Outputs:**
+- Consumes run first; spawn and effect positions come from the participants before the reaction.
+- A participant may be consumed or transformed **at most once**; anything else is rejected at load.
+- `spawn_field` products are required. A reaction without room for them (after its own consumes) is held back and deferred, never half-executed.
+
+**Transforms** keep id, position and orientation. They answer to `a`, and keep motion or pierce history only where the product supports it.
+
+**Permanent phenomena** can't be consumed or transformed by any rule; such a rule simply doesn't match them.
+
+**Projectiles:** carry, draw and launch speeds must satisfy speed × tick ≤ 2 × the narrowest half-extent (no tunnelling). Inherited (transform) and attraction motion are capped to the same limit at runtime.
+
+**Action `outputs`** are best-effort: they're skipped when the store is full, and the action's hitbox still applies.

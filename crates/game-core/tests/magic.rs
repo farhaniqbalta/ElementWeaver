@@ -1013,3 +1013,98 @@ fn crosswind_pushes_bodies_along_its_lane() {
         "carried along the lane"
     );
 }
+
+// --- M5b: environment source and Gravity data fixture ---
+
+#[test]
+fn pool_is_a_renewable_environment_source() {
+    let mut w = test_map_world();
+    assert_eq!(
+        w.spawn_sources(),
+        1,
+        "the map's water source becomes a pool"
+    );
+    assert_eq!(w.spawn_sources(), 0, "once per world");
+    let p = caster_with(&mut w, 700.0, 850.0, &[0, 1]); // fire, water
+    let o = origin(&w, p);
+    let patch = put(&mut w, "heat_patch", 780.0, 850.0, o); // at the pool's edge
+    let mut made = 0;
+    for _ in 0..200 {
+        w.step();
+        made += reactions(&mut w).len();
+    }
+    assert!(made >= 2, "the pool keeps making Steam ({made})");
+    assert_eq!(fields_named(&w, "pool").len(), 1, "the pool persists");
+    assert!(
+        w.fields().get(patch).is_some(),
+        "and so does the heat source"
+    );
+    // Water Draw pulls a fresh wake out of the pool instead of moving it.
+    w.end_field(patch, true);
+    for (id, f) in w
+        .fields()
+        .iter()
+        .map(|(i, f)| (i, f.def))
+        .collect::<Vec<_>>()
+    {
+        if f == w.pack().phenomenon("steam").unwrap() {
+            w.end_field(id, true);
+        }
+    }
+    cmd(&mut w, p, CommandKind::SelectElement { index: 1 });
+    // Drag past the pool: S1 picks the pool on the ray, the destination is beyond it.
+    let dest = Vec2::new(950.0, 850.0);
+    let d = dest - w.entity(p).unwrap().pos;
+    press(
+        &mut w,
+        p,
+        "manipulate",
+        (d * (1.0 / 260.0)).clamp_length(1.0),
+    );
+    steps(&mut w, 10);
+    assert_eq!(fields_named(&w, "pool").len(), 1, "pool stays");
+    assert!(
+        w.fields()
+            .iter()
+            .any(|(_, f)| f.def == w.pack().phenomenon("wake").unwrap() && f.draw.is_some()),
+        "a drawn wake left the pool"
+    );
+    let pool = w
+        .fields()
+        .iter()
+        .find(|(_, f)| f.def == w.pack().phenomenon("pool").unwrap())
+        .unwrap()
+        .1
+        .clone();
+    steps(&mut w, 1000);
+    assert!(
+        w.fields().iter().any(|(_, f)| f.def == pool.def),
+        "permanent: never expires"
+    );
+}
+
+#[test]
+fn gravity_fixture_interacts_through_existing_properties_with_no_new_rules() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[4]); // gravity (data-only element)
+    let o = origin(&w, p);
+    let steam = put(&mut w, "steam", 600.0, 760.0, o); // movable (on_carry)
+    let b = spawn(&mut w, "bulwark", 580.0, 860.0);
+    press(&mut w, p, "control", Vec2::new(1.0, 0.0)); // well at x 520 (aim point), r 140
+    steps(&mut w, 60);
+    let well = Vec2::new(520.0, 800.0);
+    let s = w.fields().get(steam).unwrap().pos;
+    assert!(
+        (s - well).length() < 20.0,
+        "steam drifted into the well ({s:?})"
+    );
+    let d0 = (Vec2::new(580.0, 860.0) - well).length();
+    let d1 = (w.entity(b).unwrap().pos - well).length();
+    assert!(d1 < d0, "the bulwark was pulled in ({d0} -> {d1})");
+    // No rule mentions gravity: the pack's rules are the same three/four as before.
+    assert!(w
+        .pack()
+        .reactions()
+        .iter()
+        .all(|r| !r.name.contains("gravity")));
+}

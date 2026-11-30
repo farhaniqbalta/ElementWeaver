@@ -185,6 +185,7 @@
       "slots": { "strike": "spit" },
       "ai": { "nav_class": "large", "role": "spitter", "attack_slot": "strike", "attack_range": 260 } }
   ],
+  "environment": [ { "kind": "water", "phenomenon": "pool" } ],
   "statuses": [
     { "id": "scalded", "damage": 2, "every": 30 },
     { "id": "soaked", "max_speed_mul": 0.6 },
@@ -209,6 +210,9 @@
     { "id": "spit_bolt", "shape": { "circle": { "radius": 9 } }, "lifetime": 150, "tags": ["mobile"],
       "projectile": { "damage": 8, "impulse": 140 }, "on_carry": { "speed": 520 } },
     { "id": "crosswind", "shape": { "line": { "length": 260, "width": 80 } }, "lifetime": 150, "flow": 240 },
+    { "id": "pool", "shape": { "circle": { "radius": 96 } }, "lifetime": 36000, "permanent": true, "tags": ["wet"],
+      "tick": { "every": 10, "status": "soaked", "status_ticks": 40 },
+      "on_draw": { "speed": 260, "push": 240, "spawn": "wake" } },
     { "id": "magma_seam", "shape": { "line": { "length": 280, "width": 44 } }, "lifetime": 420, "tags": ["hot", "ground"],
       "tick": { "every": 15, "damage": 6, "status": "burning", "status_ticks": 60 },
       "on_vent": { "damage": 18, "impulse": 420, "radius": 130 } },
@@ -222,6 +226,8 @@
     { "id": "steam", "a": { "tags_all": ["hot"], "tags_none": ["wet"] },
       "b": { "tags_all": ["wet"], "tags_none": ["hot"] },
       "outputs": [ { "transform": { "who": "b", "into": "steam" } } ] },
+    { "id": "pool_steam", "priority": 10, "a": { "tags_all": ["hot"], "tags_none": ["wet"] }, "b": { "def": "pool" },
+      "outputs": [ { "spawn_field": { "phenomenon": "steam", "at": "a" } } ], "cooldown": 90 },
     { "id": "magma_seam", "priority": 10, "a": { "def": "fault_line" }, "b": { "tags_all": ["hot"], "tags_none": ["wet"] },
       "outputs": [ { "transform": { "who": "a", "into": "magma_seam" } }, { "consume": { "who": "b" } } ] },
     { "id": "mud_trench", "priority": 10, "a": { "def": "fault_line" }, "b": { "tags_all": ["wet"], "tags_none": ["hot"] },
@@ -294,7 +300,7 @@
         { "archetype": "rusher", "count": 2, "pattern": "lanes", "points": ["ne", "sw"], "stagger": 120, "at": 300 },
         { "archetype": "swarm", "count": 70, "pattern": "front", "points": ["south"], "width": 600, "jitter": 40, "at": 420 }
       ] },
-    { "id": "magic_lab", "map": "graybox", "live_cap": 60, "max_spawns_per_tick": 8,
+    { "id": "magic_lab", "map": "graybox", "live_cap": 60, "max_spawns_per_tick": 8, "sources": true,
       "groups": [
         { "archetype": "bulwark", "count": 6, "pattern": "front", "points": ["north"], "width": 360, "jitter": 20, "at": 60 },
         { "archetype": "swarm", "count": 24, "pattern": "front", "points": ["east"], "width": 400, "jitter": 25, "at": 240 },

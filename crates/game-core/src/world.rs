@@ -191,6 +191,8 @@ pub struct World {
     /// Field spawns refused by `rules.max_phenomena` (hashed).
     pub(crate) refused_fields: u64,
     pub(crate) reactions: crate::reaction::ReactionState,
+    /// Environment sources already spawned in this world (hashed).
+    pub(crate) sources_spawned: bool,
 }
 
 impl World {
@@ -239,6 +241,7 @@ impl World {
             fields: crate::field::Fields::default(),
             refused_fields: 0,
             reactions: crate::reaction::ReactionState::default(),
+            sources_spawned: false,
         }
     }
 
@@ -1247,6 +1250,7 @@ impl World {
         mix(self.refused_fields);
         self.fields.hash_into(&mut mix);
         self.reactions.hash_into(&mut mix);
+        mix(self.sources_spawned as u64);
         mix(self.entities.len() as u64);
         for (id, e) in self.entities.iter() {
             mix(((id.index as u64) << 32) | id.generation as u64);

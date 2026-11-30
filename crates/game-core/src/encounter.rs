@@ -45,6 +45,8 @@ pub struct Encounter {
     pub live_cap: u32,
     pub max_spawns_per_tick: u32,
     pub groups: Vec<Group>,
+    /// Spawn the map's environment sources (pack `environment`) when the encounter starts.
+    pub sources: bool,
 }
 
 #[derive(Deserialize)]
@@ -56,6 +58,8 @@ pub(crate) struct RawEncounter {
     #[serde(default = "default_budget")]
     pub max_spawns_per_tick: u32,
     pub groups: Vec<RawGroup>,
+    #[serde(default)]
+    pub sources: bool,
 }
 
 fn default_budget() -> u32 {
@@ -163,6 +167,7 @@ pub(crate) fn build_encounters(
             live_cap: e.live_cap,
             max_spawns_per_tick: e.max_spawns_per_tick,
             groups,
+            sources: e.sources,
         });
     }
     out

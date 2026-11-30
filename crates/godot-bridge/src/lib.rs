@@ -141,6 +141,7 @@ impl Sim {
         };
         self.reset_world(w);
         self.spawn_player();
+        self.world.spawn_sources(); // the sandbox shows the map's environment sources
         true
     }
 

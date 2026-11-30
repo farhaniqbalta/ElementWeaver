@@ -157,6 +157,9 @@ pub struct OnVent {
 pub struct OnDraw {
     pub speed: f32,
     pub push: f32,
+    /// Sources (e.g. a pool): Draw spawns this phenomenon from the source and moves it,
+    /// leaving the source in place.
+    pub spawn: Option<PhenomenonId>,
 }
 
 /// Air Carry consequence: launched along the aim at `speed`; momentum decays by `drag`
@@ -193,6 +196,11 @@ pub struct PhenomenonDef {
     pub projectile: Option<Projectile>,
     /// Constant push along the field's angle for bodies inside (e.g. a crosswind lane).
     pub flow: f32,
+    /// Attraction toward the field centre: bodies inside move toward it at least at
+    /// `pull / mass`; movable fields (those with `on_carry`) drift toward it at `pull`.
+    pub pull: f32,
+    /// Never expires (environment sources); `lifetime` is ignored for expiry.
+    pub permanent: bool,
 }
 
 #[derive(Deserialize)]
@@ -244,6 +252,8 @@ pub(crate) struct RawOnDraw {
     speed: f32,
     #[serde(default)]
     push: f32,
+    #[serde(default)]
+    spawn: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -266,6 +276,10 @@ pub(crate) struct RawPhenomenon {
     projectile: Option<Projectile>,
     #[serde(default)]
     flow: f32,
+    #[serde(default)]
+    pull: f32,
+    #[serde(default)]
+    permanent: bool,
 }
 
 /// Resolve tag names to a mask, reporting unknown names.
@@ -392,9 +406,17 @@ pub(crate) fn build_phenomena(
                 if !(d.speed > 0.0 && d.speed <= 2000.0) || !(0.0..=5000.0).contains(&d.push) {
                     errors.push(format!("{at}: on_draw speed in (0, 2000], push in [0, 5000]"));
                 }
+                let spawn = d.spawn.as_deref().and_then(|n| {
+                    let r = pheno_id(n);
+                    if r.is_none() {
+                        errors.push(format!("{at}: on_draw.spawn {n:?} unknown"));
+                    }
+                    r
+                });
                 OnDraw {
                     speed: d.speed,
                     push: d.push,
+                    spawn,
                 }
             });
             if let Some(c) = p.on_carry {
@@ -407,13 +429,15 @@ pub(crate) fn build_phenomena(
                     errors.push(format!("{at}: projectile damage in [0, 1e6], impulse in [0, 5000]"));
                 }
             }
-            if !(0.0..=5000.0).contains(&p.flow) {
-                errors.push(format!("{at}: flow in [0, 5000]"));
+            if !(0.0..=5000.0).contains(&p.flow) || !(0.0..=5000.0).contains(&p.pull) {
+                errors.push(format!("{at}: flow and pull in [0, 5000]"));
             }
             PhenomenonDef {
                 on_carry: p.on_carry,
                 projectile: p.projectile,
                 flow: p.flow,
+                pull: p.pull,
+                permanent: p.permanent,
                 name: p.id.clone(),
                 shape: p.shape,
                 lifetime: p.lifetime,

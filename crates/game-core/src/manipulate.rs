@@ -266,6 +266,14 @@ impl World {
             Verb::Fault | Verb::Carry => unreachable!("handled before single-source verbs"),
             Verb::Draw => {
                 let d = def.on_draw.expect("eligibility checked");
+                // A source (e.g. a pool) stays put: Draw pulls a fresh phenomenon out of it.
+                let src = match d.spawn {
+                    Some(p) => match self.spawn_field(p, f.pos, origin) {
+                        Some(id) => id,
+                        None => return,
+                    },
+                    None => src,
+                };
                 if let Some(nf) = self.fields.get_mut(src) {
                     nf.draw = Some(DrawMotion {
                         dest: t.dest,

@@ -343,6 +343,15 @@ impl World {
         let mut expired = Vec::new();
         let ids: Vec<FieldId> = self.fields.iter().map(|(id, _)| id).collect();
         let (w, h) = (self.cfg.width, self.cfg.height);
+        // Attraction wells: (centre, angle, shape, pull, team, own id)
+        let mut wells: Vec<(
+            Vec2,
+            f32,
+            crate::phenomena::Shape,
+            f32,
+            Option<TeamId>,
+            FieldId,
+        )> = Vec::new();
         // (position, angle, shape, push direction, push, team)
         let mut flows: Vec<(
             Vec2,
@@ -400,9 +409,14 @@ impl World {
             f.pos.x = f.pos.x.clamp(0.0, w);
             f.pos.y = f.pos.y.clamp(0.0, h);
             f.age += 1;
-            f.remaining = f.remaining.saturating_sub(1);
-            if f.remaining == 0 {
-                expired.push(id);
+            if !def.permanent {
+                f.remaining = f.remaining.saturating_sub(1);
+                if f.remaining == 0 {
+                    expired.push(id);
+                }
+            }
+            if def.pull > 0.0 {
+                wells.push((f.pos, f.angle, def.shape, def.pull, f.owner_team, id));
             }
         }
         for id in expired {
@@ -466,6 +480,49 @@ impl World {
                 credited: o.credited,
             });
             self.end_field(fid, true);
+        }
+        // Attraction: bodies inside a well move toward its centre at least at pull / mass;
+        // movable fields (those with on_carry) drift toward it at `pull` (no new reaction
+        // rules: whatever they meet there reacts through the usual properties).
+        for &(c, angle, shape, pull, team, own) in &wells {
+            for e in self.entities.iter_mut() {
+                if e.motion == crate::entity::Motion::Static
+                    || Some(e.team) == team
+                    || !shape.touches(c, angle, e.pos, e.radius())
+                {
+                    continue;
+                }
+                let dir = (c - e.pos).normalize_or(Vec2::ZERO);
+                let target = pull / e.stats.get(StatId::Mass);
+                let along = e.vel.dot(dir);
+                if along < target {
+                    e.vel += dir * (target - along);
+                }
+            }
+            let movable: Vec<FieldId> = self
+                .fields
+                .iter()
+                .filter(|(id, f)| {
+                    *id != own
+                        && f.draw.is_none()
+                        && pack
+                            .phenomenon_def(f.def)
+                            .is_some_and(|d| d.on_carry.is_some())
+                        && shape.touches(c, angle, f.pos, 0.0)
+                })
+                .map(|(id, _)| id)
+                .collect();
+            for id in movable {
+                if let Some(f) = self.fields.get_mut(id) {
+                    let to = c - f.pos;
+                    let step = pull * crate::clock::DT;
+                    f.pos = if to.length() <= step {
+                        c
+                    } else {
+                        f.pos + to.normalize_or(Vec2::ZERO) * step
+                    };
+                }
+            }
         }
         // Flows: bodies inside a moving Draw/Carry field, or a crosswind, are carried along
         // at least at `push / mass` (heavier bodies resist).

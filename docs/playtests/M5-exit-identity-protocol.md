@@ -13,8 +13,8 @@
 | --- | --- | --- | --- |
 | Fire | walking flame fan | heat patch | something **hot** near the aim, bursts it |
 | Water | narrow shoving jet | wake lane | something **wet** near the aim, moves it to the aim spot |
-| Earth | weighty slam | ground shock around you | the **ground** along the aim: a rupture |
-| Air | fast long gust | crosswind lane | **moving things** in front of you: throws them along the aim, turning enemy bolts |
+| Earth | a rupture rolling out along your aim, then an eruption at a distance | ground shock around you | the **ground** along the aim: a rupture |
+| Air | a sweeping gust, then a travelling pressure wave | crosswind lane | **moving things** in front of you: throws them along the aim, turning enemy bolts |
 
 ## Session (about 25 minutes)
 1. **Each pair, about 3 minutes** (Fire/Water, Fire/Earth, Fire/Air, Water/Earth, Water/Air, Earth/Air). Observe unprompted:
@@ -26,7 +26,16 @@
    - Earth/Air: rupture scatter then crosswind herd.
    - Any pair near spitters: turning bolts with Air.
 2. **Pool (Sandbox):** fire at the pool's edge; Water Draw out of the pool.
-3. **Debrief:**
+3. **Bending check ([R51-C01](../design-decisions.md#r51-c01)):** about 2 minutes per element, Strike only (no Control or Manipulate). Ask:
+   - Does it feel like commanding the element, or firing ammunition?
+   - Is the reach meaningful?
+   - Do the two combo stages flow?
+   - Can you move while casting?
+   - Can you predict where it lands?
+   - Is Strike alone satisfying?
+
+   Fire/Water strikes are the unchanged M5a versions (refinements are proposed, not built). Compare them with the Earth/Air ones, and judge motion and geometry, not the placeholder look.
+4. **Debrief:**
    - How does each element feel different? Which pair was most fun, and which felt weak?
    - Did Steam feel like the only answer?
    - Was anything unreadable?

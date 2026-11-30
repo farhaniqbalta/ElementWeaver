@@ -704,17 +704,35 @@ impl Sim {
             d.set("damage", h.damage() as i64);
         }
         match hb {
-            Some(game_core::action::Hitbox::Circle { offset, radius, .. }) => {
+            // Progressive fields (R51-C01) default to the static value, so presentation can
+            // always lerp: feedback.gd geometry_at mirrors Hitbox::at.
+            Some(game_core::action::Hitbox::Circle {
+                offset,
+                radius,
+                offset_to,
+                radius_from,
+                ..
+            }) => {
                 d.set("shape", "circle");
                 d.set("offset", offset);
                 d.set("radius", radius);
+                d.set("offset_to", offset_to.unwrap_or(offset));
+                d.set("radius_from", radius_from.unwrap_or(radius));
             }
             Some(game_core::action::Hitbox::Arc {
-                range, angle_deg, ..
+                range,
+                angle_deg,
+                range_from,
+                band,
+                sweep_deg,
+                ..
             }) => {
                 d.set("shape", "arc");
                 d.set("range", range);
                 d.set("angle_deg", angle_deg);
+                d.set("range_from", range_from.unwrap_or(range));
+                d.set("band", band);
+                d.set("sweep_deg", sweep_deg);
             }
             None => {}
         }

@@ -184,4 +184,16 @@ Reaction ordering, bounds, attribution and lineage are in [plan §2.3](../milest
 | `environment [{kind, phenomenon}]` | Map source kind → environment phenomenon (owner none, team none). |
 | `encounters[].sources` | Spawn the map's environment sources at encounter start (default false; the sandbox always does). |
 
+**Progressive action hitboxes ([R51-C01](../design-decisions.md#r51-c01)):** optional fields; when absent, the hitbox is static as before. Progress runs from 0 on the first active tick to 1 on the last.
+
+| Field | Meaning |
+| --- | --- |
+| circle `offset_to` | The centre travels from `offset` to `offset_to` (≤ 1024). |
+| circle `radius_from` | The radius grows from `radius_from` to `radius`. |
+| arc `range_from` | The reach extends from `range_from` to `range`. |
+| arc `band` | Only the outer ring `range − band … range` hits (a travelling wave front). 0 = full sector. |
+| arc `sweep_deg` | The sector centre turns from −sweep/2 to +sweep/2 across the aim; negative reverses. |
+
+Validation: per-tick travel must not skip space. Circle travel per tick ≤ 2 × the smallest radius; band ≥ range change per tick; sweep per tick ≤ `angle_deg`.
+
 **Ambiguity check:** for a matcher that pins a phenomenon (`def`), the phenomenon's actual tags are checked against the other rule's matcher, so signature rules on different pinned participants can share a priority when they cannot match the same pair.

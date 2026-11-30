@@ -300,20 +300,49 @@ func _draw_action(hb: Dictionary, pos: Vector2, aim: Vector2, reach: float, phas
 	if alpha <= 0.0:
 		return
 	var origin := pos + aim * reach
+	# Authoritative progressive geometry (R51-C01): windup previews the start, the active
+	# phase draws exactly what the core tests this tick; a faint outline shows the path.
+	var p := 0.0
+	if phase == PHASE_ACTIVE:
+		p = progress(t - windup, int(hb.active))
+	var g := geometry_at(hb, p)
 	if hb.shape == "circle":
-		draw_circle(origin + aim * float(hb.offset), float(hb.radius), c)
+		if hb.get("offset_to", hb.offset) != hb.offset:
+			draw_line(origin + aim * float(hb.offset), origin + aim * float(hb.offset_to), Color(col, alpha * 0.6), float(hb.radius) * 0.5)
+		draw_circle(origin + aim * g.offset, g.radius, c)
 		if phase == PHASE_WINDUP:
-			draw_arc(origin + aim * float(hb.offset), float(hb.radius), 0, TAU, 32, Color(col, 0.6), 2.0)
+			draw_arc(origin + aim * g.offset, g.radius, 0, TAU, 32, Color(col, 0.6), 2.0)
 	else:
 		var half := deg_to_rad(float(hb.angle_deg)) / 2.0
-		var a := aim.angle()
-		var sweep := 1.0
-		if phase == PHASE_ACTIVE:
-			sweep = clampf(float(t - windup + 1) / maxi(1, hb.active), 0.2, 1.0) # attack trail sweep
-		var pts := PackedVector2Array([origin])
+		var a: float = aim.angle() + g.rot
+		var inner: float = maxf(0.0, g.range - float(hb.get("band", 0.0))) if float(hb.get("band", 0.0)) > 0.0 else 0.0
+		var pts := PackedVector2Array()
 		for k in 17:
-			pts.append(origin + Vector2.from_angle(a - half + 2.0 * half * sweep * k / 16.0) * float(hb.range))
+			pts.append(origin + Vector2.from_angle(a - half + 2.0 * half * k / 16.0) * g.range)
+		if inner > 0.0:
+			for k in 17:
+				pts.append(origin + Vector2.from_angle(a + half - 2.0 * half * k / 16.0) * inner)
+		else:
+			pts.append(origin)
 		draw_colored_polygon(pts, c)
+
+
+## Mirrors game-core Hitbox::progress: 0 on the first active tick, 1 on the last.
+static func progress(k: int, active: int) -> float:
+	return 1.0 if active <= 1 else minf(float(k) / float(active - 1), 1.0)
+
+
+## Mirrors game-core Hitbox::at: {offset, radius, range, rot} at progress p.
+static func geometry_at(hb: Dictionary, p: float) -> Dictionary:
+	if hb.get("shape", "") == "circle":
+		return {
+			"offset": lerpf(float(hb.offset), float(hb.get("offset_to", hb.offset)), p),
+			"radius": lerpf(float(hb.get("radius_from", hb.radius)), float(hb.radius), p),
+		}
+	return {
+		"range": lerpf(float(hb.get("range_from", hb.range)), float(hb.range), p),
+		"rot": deg_to_rad(float(hb.get("sweep_deg", 0.0)) * (p - 0.5)),
+	}
 
 
 static func rad_of(hb: Dictionary) -> float:

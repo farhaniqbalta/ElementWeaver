@@ -27,6 +27,7 @@ func _initialize() -> void:
 	ok = _expect(on.timing_ok, "rings appear on the death frame, one per cached defeated actor") and ok
 	ok = _expect(off.rings == 0, "rings disabled -> none spawned") and ok
 	ok = _check_unseen_defeat() and ok
+	ok = _check_progressive_geometry() and ok
 	print("FEEDBACK %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -104,3 +105,16 @@ func _expect(cond: bool, what: String) -> bool:
 	if not cond:
 		printerr("FEEDBACK FAIL: ", what)
 	return cond
+
+
+## The drawn geometry follows the core's progressive hitbox formula (R51-C01).
+func _check_progressive_geometry() -> bool:
+	var fb = load("res://feedback.gd")
+	var front := {"shape": "circle", "offset": 40.0, "offset_to": 220.0, "radius": 34.0, "radius_from": 34.0}
+	var wave := {"shape": "arc", "range": 230.0, "range_from": 50.0, "band": 50.0, "angle_deg": 70.0, "sweep_deg": 110.0}
+	var ok := true
+	ok = _expect(fb.progress(0, 6) == 0.0 and fb.progress(5, 6) == 1.0 and fb.progress(0, 1) == 1.0, "progress endpoints") and ok
+	ok = _expect(is_equal_approx(fb.geometry_at(front, 0.5).offset, 130.0), "circle travels") and ok
+	ok = _expect(is_equal_approx(fb.geometry_at(wave, 0.5).range, 140.0), "arc extends") and ok
+	ok = _expect(is_equal_approx(fb.geometry_at(wave, 1.0).rot, deg_to_rad(55.0)), "arc sweeps") and ok
+	return ok

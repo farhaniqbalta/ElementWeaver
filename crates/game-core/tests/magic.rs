@@ -1178,3 +1178,55 @@ fn pair_earth_air_scatters_then_herds_with_a_crosswind() {
         "the crosswind herded a body along the lane ({moved})"
     );
 }
+
+// --- R51-C01: progressive (bending) Strike geometry ---
+
+fn hp(w: &World, e: EntityId) -> f32 {
+    w.entity(e).map_or(0.0, |e| e.health as f32)
+}
+
+#[test]
+fn earth_strike_rolls_a_rupture_front_out_to_range_hitting_each_once() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[2]); // earth
+    let near = spawn(&mut w, "bulwark", 360.0, 800.0);
+    let far = spawn(&mut w, "bulwark", 500.0, 800.0); // 200 out: beyond any old strike
+    let (h_near, h_far) = (hp(&w, near), hp(&w, far));
+    press(&mut w, p, "strike", Vec2::new(1.0, 0.0));
+    steps(&mut w, 30);
+    assert_eq!(
+        h_near - hp(&w, near),
+        15.0,
+        "near target hit once as the front passed"
+    );
+    assert_eq!(
+        h_far - hp(&w, far),
+        15.0,
+        "far target hit once when the front arrived"
+    );
+}
+
+#[test]
+fn air_strike_sweeps_across_targets_on_both_sides() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[3]); // air
+    let right = spawn(
+        &mut w,
+        "bulwark",
+        300.0 + 100.0 * 0.5,
+        800.0 - 100.0 * 0.866,
+    ); // -60 deg
+    let left = spawn(
+        &mut w,
+        "bulwark",
+        300.0 + 100.0 * 0.5,
+        800.0 + 100.0 * 0.866,
+    ); // +60 deg
+    let (hr, hl) = (hp(&w, right), hp(&w, left));
+    press(&mut w, p, "strike", Vec2::new(1.0, 0.0));
+    steps(&mut w, 20);
+    assert!(
+        hr - hp(&w, right) > 0.0 && hl - hp(&w, left) > 0.0,
+        "the sweep covered 110 + 50 deg"
+    );
+}

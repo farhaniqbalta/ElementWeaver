@@ -791,6 +791,7 @@ impl World {
                     continue;
                 };
                 cands.clear();
+                let p = crate::action::Hitbox::progress(c.t - def.windup, def.active);
                 let origin = e.pos + c.aim * c.reach; // point-mode actions hit at their target
                 self.grid.query(origin, hb.reach() + max_r, |j| {
                     if j == aid.index {
@@ -802,7 +803,7 @@ impl World {
                     if (!ff && o.team == e.team) || c.hit.contains(&tid) {
                         return;
                     }
-                    if hb.hits(origin, c.aim, o.pos, o.radius()) {
+                    if hb.hits_at(p, origin, c.aim, o.pos, o.radius()) {
                         cands.push((j, tid));
                     }
                 });

@@ -35,6 +35,8 @@
 17. **Environment sources:** map sources map to permanent, environment-owned phenomena. They spawn only for encounters that opt in (and the sandbox), so M4 workloads stay identical. A source can feed Draw (`on_draw.spawn`) and pinned rules (pool → Steam).
 18. **Exact ambiguity check for pinned matchers:** the pinned phenomenon's real tags are checked. The conservative check falsely rejected Magma seam plus Mud trench at the same priority.
 
+19. **Progressive action hitbox** ([R51-C01](../design-decisions.md#r51-c01) bending): optional travel, growth, extension, band and sweep across the active phase. It uses the same per-action hit-once semantics and defaults to static. Presentation draws the same geometry.
+
 ## Measured
 - **Headless (Mac, relative):** the `overlap` workload (~200 fields, ~200 enemies) runs at tick p50 119 µs and p99 264 µs. The M4 workloads gained 3–8 µs at p50 from the status, field and reaction passes.
 - **Device:** see [bench/m5a](../bench/m5a.md) and [bench/m5b](../bench/m5b.md).

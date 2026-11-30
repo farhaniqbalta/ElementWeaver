@@ -162,7 +162,9 @@
   ],
   "statuses": [
     { "id": "scalded", "damage": 2, "every": 30 },
-    { "id": "soaked", "max_speed_mul": 0.6 }
+    { "id": "soaked", "max_speed_mul": 0.6 },
+    { "id": "burning", "damage": 2, "every": 20 },
+    { "id": "mired", "max_speed_mul": 0.35 }
   ],
   "phenomena": [
     { "id": "heat_patch", "shape": { "circle": { "radius": 56 } }, "lifetime": 420, "tags": ["hot"],
@@ -176,6 +178,11 @@
       "on_vent": { "damage": 12, "impulse": 640, "radius": 140, "residue": "wet_ground" },
       "on_draw": { "speed": 240, "push": 200 } },
     { "id": "fault_line", "shape": { "line": { "length": 280, "width": 40 } }, "lifetime": 45, "tags": ["ground"] },
+    { "id": "magma_seam", "shape": { "line": { "length": 280, "width": 44 } }, "lifetime": 420, "tags": ["hot", "ground"],
+      "tick": { "every": 15, "damage": 6, "status": "burning", "status_ticks": 60 },
+      "on_vent": { "damage": 18, "impulse": 420, "radius": 130 } },
+    { "id": "mud_trench", "shape": { "line": { "length": 280, "width": 44 } }, "lifetime": 360, "tags": ["ground"],
+      "tick": { "every": 10, "status": "mired", "status_ticks": 40 } },
     { "id": "wet_ground", "shape": { "circle": { "radius": 84 } }, "lifetime": 300, "tags": ["wet"],
       "tick": { "every": 10, "status": "soaked", "status_ticks": 40 },
       "on_draw": { "speed": 200, "push": 160 } }
@@ -183,7 +190,11 @@
   "reactions": [
     { "id": "steam", "a": { "tags_all": ["hot"], "tags_none": ["wet"] },
       "b": { "tags_all": ["wet"], "tags_none": ["hot"] },
-      "outputs": [ { "transform": { "who": "b", "into": "steam" } } ] }
+      "outputs": [ { "transform": { "who": "b", "into": "steam" } } ] },
+    { "id": "magma_seam", "priority": 10, "a": { "def": "fault_line" }, "b": { "tags_all": ["hot"], "tags_none": ["wet"] },
+      "outputs": [ { "transform": { "who": "a", "into": "magma_seam" } }, { "consume": { "who": "b" } } ] },
+    { "id": "mud_trench", "priority": 10, "a": { "def": "fault_line" }, "b": { "tags_all": ["wet"], "tags_none": ["hot"] },
+      "outputs": [ { "transform": { "who": "a", "into": "mud_trench" } }, { "consume": { "who": "b" } } ] }
   ],
   "nav_classes": [ { "id": "small", "clearance": 10 }, { "id": "large", "clearance": 16 } ],
   "pressure": [

@@ -17,7 +17,9 @@ pub const TEST_PACK_JSON: &str = r#"{
                 { "id": "earth", "tags": ["ground"] } ],
   "statuses": [
     { "id": "scalded", "damage": 2, "every": 30 },
-    { "id": "soaked", "max_speed_mul": 0.6 }
+    { "id": "soaked", "max_speed_mul": 0.6 },
+    { "id": "burning", "damage": 2, "every": 20 },
+    { "id": "mired", "max_speed_mul": 0.35 }
   ],
   "phenomena": [
     { "id": "heat_patch", "shape": { "circle": { "radius": 50 } }, "lifetime": 300, "tags": ["hot"],
@@ -31,6 +33,11 @@ pub const TEST_PACK_JSON: &str = r#"{
       "on_vent": { "damage": 10, "impulse": 520, "radius": 120, "residue": "wet_ground" },
       "on_draw": { "speed": 260, "push": 30 } },
     { "id": "fault_line", "shape": { "line": { "length": 200, "width": 30 } }, "lifetime": 30, "tags": ["ground"] },
+    { "id": "magma_seam", "shape": { "line": { "length": 200, "width": 34 } }, "lifetime": 300, "tags": ["hot", "ground"],
+      "tick": { "every": 15, "damage": 5, "status": "burning", "status_ticks": 60 },
+      "on_vent": { "damage": 15, "impulse": 360, "radius": 110 } },
+    { "id": "mud_trench", "shape": { "line": { "length": 200, "width": 34 } }, "lifetime": 300, "tags": ["ground"],
+      "tick": { "every": 10, "status": "mired", "status_ticks": 30 } },
     { "id": "wet_ground", "shape": { "circle": { "radius": 80 } }, "lifetime": 240, "tags": ["wet"],
       "tick": { "every": 10, "status": "soaked", "status_ticks": 30 },
       "on_draw": { "speed": 200, "push": 60 } }
@@ -38,7 +45,11 @@ pub const TEST_PACK_JSON: &str = r#"{
   "reactions": [
     { "id": "steam", "a": { "tags_all": ["hot"], "tags_none": ["wet"] },
       "b": { "tags_all": ["wet"], "tags_none": ["hot"] },
-      "outputs": [ { "transform": { "who": "b", "into": "steam" } } ] }
+      "outputs": [ { "transform": { "who": "b", "into": "steam" } } ] },
+    { "id": "magma_seam", "priority": 10, "a": { "def": "fault_line" }, "b": { "tags_all": ["hot"], "tags_none": ["wet"] },
+      "outputs": [ { "transform": { "who": "a", "into": "magma_seam" } }, { "consume": { "who": "b" } } ] },
+    { "id": "mud_trench", "priority": 10, "a": { "def": "fault_line" }, "b": { "tags_all": ["wet"], "tags_none": ["hot"] },
+      "outputs": [ { "transform": { "who": "a", "into": "mud_trench" } }, { "consume": { "who": "b" } } ] }
   ],
   "slots": ["strike", "control", "manipulate", "dodge", "ultimate"],
   "actions": [

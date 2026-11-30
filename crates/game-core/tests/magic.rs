@@ -867,3 +867,55 @@ fn fault_ruptures_along_aim_and_shoves_away_from_its_axis() {
         "short-lived rupture expired"
     );
 }
+
+#[test]
+fn fault_through_heat_becomes_a_damaging_magma_seam_signature() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[2]);
+    let o = origin(&w, p);
+    let patch = put(&mut w, "heat_patch", 450.0, 800.0, o); // on the rupture's path
+    let b = spawn(&mut w, "bulwark", 500.0, 760.0);
+    reactions(&mut w);
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
+    steps(&mut w, 12);
+    assert!(
+        w.fields().get(patch).is_none(),
+        "the heat source was consumed"
+    );
+    let seam = fields_named(&w, "magma_seam");
+    assert_eq!(seam.len(), 1, "signature: the rupture became a magma seam");
+    assert!(fields_named(&w, "fault_line").is_empty());
+    // Area denial, not obstruction: the bulwark walks onto it, burns, and is not blocked.
+    let hp0 = w.entity(b).unwrap().health;
+    steps(&mut w, 120);
+    let e = w.entity(b).unwrap();
+    assert!(e.health < hp0, "standing on the seam burns");
+    assert!(w.map().unwrap().colliders.len() == 2, "no obstacle added");
+}
+
+#[test]
+fn fault_through_wet_wake_becomes_a_slowing_mud_trench() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[2]);
+    let o = origin(&w, p);
+    put(&mut w, "wake", 450.0, 800.0, o);
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
+    steps(&mut w, 12);
+    assert_eq!(fields_named(&w, "mud_trench").len(), 1);
+    assert!(fields_named(&w, "wake").is_empty() && fields_named(&w, "steam").is_empty());
+}
+
+#[test]
+fn vent_erupts_a_magma_seam() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[2, 0]); // earth, fire
+    let o = origin(&w, p);
+    put(&mut w, "heat_patch", 450.0, 800.0, o);
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
+    steps(&mut w, 30); // the Fault (26 ticks) finishes before the next press
+    assert_eq!(fields_named(&w, "magma_seam").len(), 1);
+    cmd(&mut w, p, CommandKind::SelectElement { index: 1 }); // fire
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
+    steps(&mut w, 8);
+    assert!(fields_named(&w, "magma_seam").is_empty(), "vented");
+}

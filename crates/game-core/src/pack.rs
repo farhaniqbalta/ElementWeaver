@@ -227,6 +227,7 @@ impl Pack {
             &raw.reactions,
             &raw.tags,
             &pheno_names,
+            &phenomena.iter().map(|p| p.tags).collect::<Vec<_>>(),
             &status_names,
             &mut errors,
         );

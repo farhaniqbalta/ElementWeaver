@@ -34,4 +34,19 @@
 - **Cost:** the all-pairs discovery around 250 fully overlapping fields is **0.5–1.1 ms per tick on the Mac, before and after**. It's a recorded profiling target (ADR 0011 amendment), not changed without device evidence. Shipped play reaches about 200 fields in `overlap`, which runs at p99 1.26 ms on the iPad.
 
 ## Device
-**Not yet measured.** The quick run (`overlap`, `concentrated_force`, `horde500_fw`, `horde500_ea`) failed to launch because the iPad was locked, twice: build `933fe36` (run `20261130T135423Z-6D63D850`) and build `4474e28` (run `20261130T142154Z-7BD9C6CB`). The hardened build is installed. Rerun: `scripts/bench-ios.sh <udid> 240 quick`, about 2 minutes. That run is also the first device measurement of the real Earth/Air force-primitive crowd case.
+- **Run:** `20261130T142302Z-EADAD2C0`, reference iPad (iPad13,4), release build of `4474e28` (installed by `build-ios.sh`; later commits are docs only), contract v7, quick mode (health bars: damaged), 3 s warmup + 20 s window, seed 42. Raw results: [raw/m5-hardening-20261130T142302Z-EADAD2C0.txt](raw/m5-hardening-20261130T142302Z-EADAD2C0.txt).
+- Two earlier attempts failed to launch because the iPad was locked.
+
+| Workload (caster) | live | frame p50 / p99 / max (ms) | frames > 8.33 / > 16.7 ms | tick p50 / p99 / max (µs) | ticks > 4 ms | dropped |
+| --- | --- | --- | --- | --- | --- | --- |
+| overlap (Fire/Water, ~200 fields) | 200 | 8.33 / 8.33 / 8.33 | 0 / 0 | 676 / 1321 / 1343 | 0 | 0 |
+| **concentrated_force (Earth/Air, corrected)** | 297 | 8.33 / 8.33 / 12.73 | 6 / 0 | 397 / 578 / 786 | 0 | 0 |
+| **horde500_fw** (Fire/Water strikes in the 500 crowd) | 500 | 8.33 / 8.33 / 14.24 | 4 / 0 | 670 / 1337 / 1363 | 0 | 0 |
+| **horde500_ea** (Earth/Air strikes in the 500 crowd) | 500 | 8.33 / 8.33 / 15.02 | 3 / 0 | 673 / 1327 / 1408 | 0 | 0 |
+
+**Result:**
+- Every workload holds **120 Hz**: no frame over 16.7 ms, no tick over 4 ms, no dropped ticks. Tick p99 ≤ 1.34 ms.
+- This is the **first device measurement of the Earth/Air force-primitive concentrated crowd** (corrected workload, Earth/Air actions verified by `magic_workloads_execute_their_elements_actions`). With it, the M5 device-measurement requirement is met.
+- **Not covered here:** the M4 regression workloads. Their definitions are unchanged and were measured on the M5b build ([bench/m5b](m5b.md)); the M5b resolver changes only affect fields, and those workloads carry none.
+- The `magic_stress` cases were not run on the device; they are headless-only.
+- This is not M7 sustained-gate evidence.

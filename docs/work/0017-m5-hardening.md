@@ -40,7 +40,7 @@ The reviewer approved the architecture and left two targeted findings. Both were
 - In the stress cases, signatures survive saturation and the full store blocks instead of losing products.
 - All-pairs discovery around 250 fully overlapping fields costs 0.5–1.1 ms per tick on the Mac, identical before and after (profiling target).
 
-**Device:** not yet measured. The quick run failed to launch because the iPad was locked; see [bench/m5-hardening](../bench/m5-hardening.md#device). The Earth/Air force-primitive crowd case has **never** run on the device; the earlier report ran Fire/Water.
+**Device (iPad, release `4474e28`, quick mode):** `overlap`, `concentrated_force` (Earth/Air, corrected), `horde500_fw` and `horde500_ea` all hold 120 Hz. No frame over 16.7 ms, no tick over 4 ms, no dropped ticks, tick p99 ≤ 1.34 ms ([bench/m5-hardening](../bench/m5-hardening.md#device)). This is the first real device measurement of the Earth/Air force-primitive crowd case.
 
 ## How the workload bug happened
 In step 14a the edit to `setup` was applied by an **unchecked** text replace that matched nothing, so it silently didn't land. The other edits in that commit were audited and did land. Edits are now made with asserted replacements. The workload test now asserts the declared player.

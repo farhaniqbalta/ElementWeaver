@@ -2,7 +2,7 @@
 
 **Status:** implemented on branch `m5b-earth-air` (stacked on M5a, PR #10). **M5 exit gameplay evidence is pending** ([identity protocol](../playtests/M5-exit-identity-protocol.md)).
 - **Authorization:** the owner said "continue" after the M5a checkpoint ([record](../playtests/M5a-checkpoint-2026-11-30.md)).
-- **Plan:** [M5 plan steps 9–14](../milestones/M5-implementation-plan.md#5-step-plan). **Decisions:** [ADR 0011 (proposed), items 11–18](../decisions/0011-phenomena-reactions-manipulate.md).
+- **Plan:** [M5 plan steps 9–14](../milestones/M5-implementation-plan.md#5-step-plan). **Decisions:** [ADR 0011 (adopted 2026-11-30), items 11–20](../decisions/0011-phenomena-reactions-manipulate.md).
 
 ## Steps
 | Step | Delivered | Commit |
@@ -144,7 +144,7 @@ These questions were added to the [identity protocol](../playtests/M5-exit-ident
 
 ## Not done, deferred, open
 - **M5 exit identity playtest:** not run (owner).
-- **ADR 0011:** proposed.
+- **ADR 0011:** adopted 2026-11-30 (owner-delegated).
 - **Not built:** Air/Earth Ultimate variants (Ultimate stays shared); the thermal updraft (owner chose 3A); Wildfire, walls and terrain (deferred).
 - **Gravity:** a test-pack fixture only, not shipped content.
 - **Pair selector:** a testing aid until M6 loadout rules.

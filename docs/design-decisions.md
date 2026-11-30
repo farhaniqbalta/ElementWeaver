@@ -84,7 +84,7 @@ A subsequent owner clarification of R5.1 and the M5 combat foundation. It refine
 
 | # | Question | Answer | Recorded as |
 | --- | --- | --- | --- |
-| 1 | Progressive hitbox primitive | "accept" | **Owner-accepted primitive** (ADR 0011 item 19). ADR 0011 as a whole stays Proposed. |
+| 1 | Progressive hitbox primitive | "accept" | **Owner-accepted primitive** (ADR 0011 item 19). ADR 0011 as a whole was adopted later the same day (owner-delegated). |
 | 2 | Fire/Water Strike refinements | "apply" | **Approved for implementation:** stream / sweeping arc stages. Still unvalidated in play. |
 | 3 | Finishers leave a heat patch or wake | "it's cool detail, I would accept for now, we can adjust or balance again later, also it can be an idea for an upgrade" | **Provisional.** Balance later. **Progression candidate:** residue as a behaviour-changing upgrade (M8/R8.1; not built). |
 | 4 | Piercing travelling field (a wave that outlives the attack; Air can carry it) | "accept" | **Owner-accepted primitive** (ADR 0011 item 20). |

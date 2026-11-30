@@ -174,13 +174,18 @@ pub struct OnCarry {
     pub push: f32,
 }
 
-/// A projectile phenomenon hits the first non-team actor it touches, then is consumed.
+/// A projectile phenomenon hits the first non-team actor it touches, then is consumed
+/// (or, with `pierce`, hits each actor it passes once).
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Projectile {
     pub damage: i32,
     #[serde(default)]
     pub impulse: f32,
+    /// Travelling wave (R51-C01): passes through, hitting every non-team actor it
+    /// touches once (bounded by `field::MAX_PIERCE_HITS`), instead of being consumed.
+    #[serde(default)]
+    pub pierce: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]

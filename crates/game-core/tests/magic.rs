@@ -1328,3 +1328,169 @@ fn element_variant_combo_continues_inside_the_base_window_after_recovery() {
         Some("earth_strike_2")
     );
 }
+
+// --- R51-C01 owner answers 2, 4, 5: Fire/Water stages, piercing waves, finishers ---
+
+fn shipped_loadout_world(
+    elements: &[&str],
+    dummies: &[(f32, f32)],
+) -> (World, EntityId, Vec<EntityId>) {
+    let (mut w, p, _, d) = shipped_strike_world(elements[0], dummies);
+    let els: Vec<_> = elements
+        .iter()
+        .map(|n| w.pack().element(n).unwrap())
+        .collect();
+    w.set_loadout(p, &els);
+    (w, p, d)
+}
+
+/// Presses Strike every 2 ticks until the third stage starts, then lets it play out.
+/// Returns the action names seen, in order.
+fn chain_to_finisher(w: &mut World, p: EntityId) -> Vec<String> {
+    let mut seen: Vec<String> = Vec::new();
+    for i in 0..120 {
+        let at_finisher = seen.last().is_some_and(|n| n.ends_with("_3"));
+        if !at_finisher && i % 2 == 0 {
+            press(w, p, "strike", Vec2::new(1.0, 0.0));
+        }
+        w.step();
+        if let Some(n) = current_action_name(w, p) {
+            if seen.last() != Some(&n) {
+                seen.push(n);
+            }
+        }
+    }
+    seen
+}
+
+#[test]
+fn shipped_fire_and_water_stage_one_extend_as_narrow_streams() {
+    for (el, reach) in [("fire", 150.0), ("water", 170.0)] {
+        // On the axis at `reach` (hit); 60 px out at 40 deg (outside the narrow stream).
+        let side = Vec2::from_angle(40f32.to_radians()) * 60.0;
+        let (mut w, p, d) = shipped_loadout_world(&[el], &[(reach, 0.0), (side.x, side.y)]);
+        let full = hp(&w, d[0]);
+        press(&mut w, p, "strike", Vec2::new(1.0, 0.0));
+        steps(&mut w, 30);
+        assert_eq!(
+            full - hp(&w, d[0]),
+            12.0,
+            "{el}: the stream extended to {reach}"
+        );
+        assert_eq!(
+            hp(&w, d[1]),
+            full,
+            "{el}: narrow, misses 40 deg off the aim"
+        );
+    }
+}
+
+#[test]
+fn shipped_fire_and_water_stage_two_sweep_both_sides() {
+    for el in ["fire", "water"] {
+        // +-70 deg at 100 px: outside stage 1's narrow stream, inside stage 2's sweep.
+        let a = Vec2::from_angle(70f32.to_radians()) * 100.0;
+        let (mut w, p, d) = shipped_loadout_world(&[el], &[(a.x, a.y), (a.x, -a.y)]);
+        let full = hp(&w, d[0]);
+        let stage2 = two_stage(&mut w, p, 9);
+        assert_eq!(stage2, Some(format!("{el}_strike_2")));
+        assert_eq!(full - hp(&w, d[0]), 14.0, "{el}: swept one side");
+        assert_eq!(full - hp(&w, d[1]), 14.0, "{el}: and the other");
+    }
+}
+
+#[test]
+fn shipped_finishers_send_waves_out_and_earth_ring_spreads() {
+    // A target 330 px out on the axis is beyond every stage-1/2 shape and the finisher's
+    // close hitbox: only the travelling wave reaches it, once.
+    for (el, wave_dmg) in [("fire", 18.0), ("water", 14.0), ("air", 12.0)] {
+        let (mut w, p, d) = shipped_loadout_world(&[el], &[(330.0, 0.0)]);
+        let full = hp(&w, d[0]);
+        let seen = chain_to_finisher(&mut w, p);
+        assert!(
+            seen.contains(&format!("{el}_strike_3")),
+            "{el}: reached the finisher ({seen:?})"
+        );
+        assert_eq!(
+            full - hp(&w, d[0]),
+            wave_dmg,
+            "{el}: the wave travelled out and hit once"
+        );
+    }
+    // Earth: a ring spreading all round; 180 px to the side is beyond stages 1 and 2.
+    let (mut w, p, d) = shipped_loadout_world(&["earth"], &[(0.0, 180.0)]);
+    let full = hp(&w, d[0]);
+    let seen = chain_to_finisher(&mut w, p);
+    assert!(seen.contains(&"earth_strike_3".to_string()), "{seen:?}");
+    assert_eq!(
+        full - hp(&w, d[0]),
+        22.0,
+        "the seismic ring reached the side"
+    );
+}
+
+#[test]
+fn finisher_residue_leaves_heat_and_wake_to_manipulate() {
+    for (el, residue) in [("fire", "heat_patch"), ("water", "wake")] {
+        let (mut w, p, _) = shipped_loadout_world(&[el], &[]);
+        chain_to_finisher(&mut w, p);
+        assert_eq!(
+            fields_named(&w, residue).len(),
+            1,
+            "{el} finisher left a {residue}"
+        );
+    }
+}
+
+#[test]
+fn piercing_wave_hits_each_body_once_and_spends_itself_after_the_cap() {
+    // Three in a line: each takes exactly one wave hit.
+    let (mut w, p, d) =
+        shipped_loadout_world(&["fire"], &[(300.0, 0.0), (340.0, 0.0), (380.0, 0.0)]);
+    let full = hp(&w, d[0]);
+    chain_to_finisher(&mut w, p);
+    for (i, &t) in d.iter().enumerate() {
+        assert_eq!(full - hp(&w, t), 18.0, "body {i} hit exactly once");
+    }
+    // Seventeen packed in its path: sixteen are hit, then the wave ends.
+    let pack: Vec<(f32, f32)> = (0..17)
+        .map(|k| {
+            (
+                280.0 + 6.0 * k as f32,
+                if k % 2 == 0 { 12.0 } else { -12.0 },
+            )
+        })
+        .collect();
+    let (mut w, p, d) = shipped_loadout_world(&["fire"], &pack);
+    chain_to_finisher(&mut w, p);
+    let hit = d.iter().filter(|&&t| hp(&w, t) < full).count();
+    assert_eq!(
+        hit,
+        game_core::field::MAX_PIERCE_HITS,
+        "the wave spends itself after the cap"
+    );
+}
+
+#[test]
+fn finisher_still_lands_its_close_hit_when_the_field_store_is_full() {
+    let (mut w, p, d) = shipped_loadout_world(&["fire"], &[(40.0, 0.0), (330.0, 0.0)]);
+    let cap = w.pack().rules().max_phenomena as usize;
+    let full = hp(&w, d[0]);
+    let start = w.entity(p).unwrap().pos;
+    let far = start + Vec2::new(-600.0, -600.0);
+    while w.fields().iter().count() < cap {
+        put(&mut w, "crosswind", far.x, far.y, Origin::ENVIRONMENT);
+    }
+    chain_to_finisher(&mut w, p);
+    assert!(
+        fields_named(&w, "fire_wave").is_empty(),
+        "no room for the wave"
+    );
+    // Stream 12 + sweep 14 + finisher close hit 10.
+    assert_eq!(
+        full - hp(&w, d[0]),
+        36.0,
+        "the finisher's close hit still landed"
+    );
+    assert_eq!(hp(&w, d[1]), full, "and no wave reached far");
+}

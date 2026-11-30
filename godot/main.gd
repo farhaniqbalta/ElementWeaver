@@ -288,7 +288,12 @@ func _set_field_styles() -> void:
 		var tags: PackedStringArray = info.tags
 		var hot := tags.has("hot")
 		var wet := tags.has("wet")
-		if tags.has("ground"):
+		# Strike waves carry no element tags (no reactions); colour them by element name.
+		var wave: Dictionary = {"fire_wave": [Color(1.0, 0.45, 0.1), 0.0], "tide_wave": [Color(0.25, 0.55, 1.0), 1.0], "gale": [Color(0.85, 1.0, 0.95), 1.0]}
+		if wave.has(info.get("name", "")):
+			colors.append(wave[info.name][0])
+			kinds.append(wave[info.name][1])
+		elif tags.has("ground"):
 			# Ground lines (ruptures, seams): band pattern; hot ground glows orange.
 			colors.append(Color(1.0, 0.42, 0.1) if hot else Color(0.72, 0.6, 0.45))
 			kinds.append(3.0)

@@ -11,10 +11,10 @@
 ## Per element: tell the player only the slot meanings
 | | Strike | Control | Manipulate (acts on…) |
 | --- | --- | --- | --- |
-| Fire | walking flame fan | heat patch | something **hot** near the aim, bursts it |
-| Water | narrow shoving jet | wake lane | something **wet** near the aim, moves it to the aim spot |
-| Earth | a rupture rolling out along your aim, then an eruption at a distance | ground shock around you | the **ground** along the aim: a rupture |
-| Air | a sweeping gust, then a travelling pressure wave | crosswind lane | **moving things** in front of you: throws them along the aim, turning enemy bolts |
+| Fire | flame stream reaching out, then a sweeping flame arc, then a fire wave | heat patch | something **hot** near the aim, bursts it |
+| Water | water whip, then a broad sweep, then a tide wave | wake lane | something **wet** near the aim, moves it to the aim spot |
+| Earth | a rupture rolling out along your aim, then an eruption at a distance, then a seismic ring | ground shock around you | the **ground** along the aim: a rupture |
+| Air | a sweeping gust, then a travelling pressure wave, then a gale | crosswind lane | **moving things** in front of you: throws them along the aim, turning enemy bolts |
 
 ## Session (about 33 minutes)
 1. **Each pair, about 3 minutes** (Fire/Water, Fire/Earth, Fire/Air, Water/Earth, Water/Air, Earth/Air). Observe unprompted:
@@ -34,7 +34,10 @@
    - Can you predict where it lands?
    - Is Strike alone satisfying?
 
-   Fire/Water strikes are the unchanged M5a versions (refinements are proposed, not built). Compare them with the Earth/Air ones, and judge motion and geometry, not the placeholder look.
+   - Play the full three-stage combo; finishers send a wave out (Fire and Water also leave a patch or wake behind).
+   - Try Air Carry on a wave.
+   - Judge motion and geometry, not the placeholder look.
+   - Note whether the residue makes Steam appear too easily (balance deferred).
 4. **Debrief:**
    - How does each element feel different? Which pair was most fun, and which felt weak?
    - Did Steam feel like the only answer?

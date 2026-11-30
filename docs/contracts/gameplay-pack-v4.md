@@ -174,6 +174,7 @@ Reaction ordering, bounds, attribution and lineage are in [plan §2.3](../milest
 | `phenomena[].shape: line {length, width}` | An oriented segment (≤ 2048 × 512) centred on the field position, along its angle (spawned along the action's aim). Containment and overlap are exact for circle–line and line–line. |
 | `phenomena[].on_carry {speed, drag, push}` | Air Carry consequence: launched along the aim at `speed`; momentum decays by `drag` per second; bodies inside the moving field are carried at `push / mass`. |
 | `phenomena[].projectile {damage, impulse}` | Hits the first non-team actor touched (lowest slot), impulse divided by mass, then is consumed. |
+| `projectile.pierce` | Travelling wave: hits every non-team actor it touches once (generation-safe hit list, hashed, kept when carried) and ends after 16 hits, instead of being consumed. |
 | `phenomena[].flow` | Constant push along the field's angle for bodies inside (a crosswind lane). |
 | `phenomena[].pull` | Attraction: bodies inside move toward the centre at least at `pull / mass`; movable fields (those with `on_carry`) drift toward it at `pull`. |
 | `phenomena[].permanent` | Never expires (environment sources). |

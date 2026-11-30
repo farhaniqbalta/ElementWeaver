@@ -54,7 +54,12 @@ pub struct Field {
     pub drag: f32,
     /// Bodies inside are carried along the field's motion at `push / mass` (Draw, Carry).
     pub push: f32,
+    /// Actors a piercing projectile already hit (generation-safe ids; kept when carried).
+    pub hit: Vec<EntityId>,
 }
+
+/// A piercing wave spends itself (ends) after hitting this many actors.
+pub const MAX_PIERCE_HITS: usize = 16;
 
 /// What created a field and who answers for it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -198,6 +203,10 @@ impl Fields {
             mix(f.serial);
             mix(f.drag.to_bits() as u64);
             mix(f.push.to_bits() as u64);
+            mix(f.hit.len() as u64);
+            for &h in &f.hit {
+                mix(id(h));
+            }
             match f.draw {
                 None => mix(u64::MAX),
                 Some(d) => {
@@ -268,6 +277,7 @@ impl World {
             draw: None,
             drag: 0.0,
             push: 0.0,
+            hit: Vec::new(),
         });
         self.events.push(Event::FieldSpawned { field: id, def });
         Some(id)
@@ -423,6 +433,7 @@ impl World {
             self.end_field(id, false);
         }
         // Projectiles: hit the first non-team actor touched (lowest slot), then consumed.
+        // Piercing ones hit every touched actor not hit before (slot order) and travel on.
         self.ensure_grid();
         let mut proj_hits: Vec<(
             FieldId,
@@ -431,39 +442,41 @@ impl World {
             Vec2,
             Origin,
         )> = Vec::new();
+        let mut touched: Vec<u32> = Vec::new();
         for (fid, f) in self.fields.iter() {
             let def = pack.phenomenon_def(f.def).expect("pack phenomenon");
             let Some(pr) = def.projectile else {
                 continue;
             };
             let ents = &self.entities;
-            let mut best: Option<u32> = None;
+            touched.clear();
             self.grid
                 .query(f.pos, def.shape.reach() + self.max_radius, |i| {
-                    if let Some(e) = ents.by_index(i) {
+                    if let (Some(e), Some(id)) = (ents.by_index(i), ents.id_at(i)) {
                         if f.owner_team != Some(e.team)
+                            && !f.hit.contains(&id)
                             && def.shape.touches(f.pos, f.angle, e.pos, e.radius())
-                            && best.is_none_or(|b| i < b)
                         {
-                            best = Some(i);
+                            touched.push(i);
                         }
                     }
                 });
-            if let Some(i) = best {
+            touched.sort_unstable();
+            let room = if pr.pierce {
+                MAX_PIERCE_HITS.saturating_sub(f.hit.len())
+            } else {
+                1
+            };
+            let origin = Origin {
+                owner: f.owner,
+                owner_team: f.owner_team,
+                credited: f.credited,
+                lineage: f.lineage,
+            };
+            let dir = f.vel.normalize_or(Vec2::from_angle(f.angle));
+            for &i in touched.iter().take(room) {
                 let target = self.entities.id_at(i).expect("live");
-                let origin = Origin {
-                    owner: f.owner,
-                    owner_team: f.owner_team,
-                    credited: f.credited,
-                    lineage: f.lineage,
-                };
-                proj_hits.push((
-                    fid,
-                    target,
-                    pr,
-                    f.vel.normalize_or(Vec2::from_angle(f.angle)),
-                    origin,
-                ));
+                proj_hits.push((fid, target, pr, dir, origin));
             }
         }
         for (fid, target, pr, dir, o) in proj_hits {
@@ -479,7 +492,16 @@ impl World {
                 owner_team: o.owner_team,
                 credited: o.credited,
             });
-            self.end_field(fid, true);
+            let spent = match self.fields.get_mut(fid) {
+                Some(f) if pr.pierce => {
+                    f.hit.push(target);
+                    f.hit.len() >= MAX_PIERCE_HITS
+                }
+                _ => true,
+            };
+            if spent {
+                self.end_field(fid, true);
+            }
         }
         // Attraction: bodies inside a well move toward its centre at least at pull / mass;
         // movable fields (those with on_carry) drift toward it at `pull` (no new reaction

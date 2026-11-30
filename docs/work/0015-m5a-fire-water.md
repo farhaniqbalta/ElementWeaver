@@ -58,3 +58,6 @@ Mutation-checked: lineage limit, reaction budget, burst impulse, flow mass, dedu
 - **Placeholder visuals only;** R11.1 is not authorized.
 - **`overlap` tick p50 varied between device runs** (0.17 vs 0.51 ms). Probably CPU frequency scaling; not verified.
 - **Out of scope:** M5b (Earth, Air, Magma seam, projectiles, Gravity, `pool_east`) waits for the owner's decision. M4 balancing is deferred to M6.5. All values are provisional.
+
+## Later change (2026-11-30, R51-C01)
+After the checkpoint, the owner applied the elemental bending refinement. Fire/Water strikes are now streams, sweeps and finisher waves, and a combo-window defect was fixed ([work/0016](0016-m5b-earth-air.md#elemental-bending-refinement-r51-c01)). The [checkpoint record](../playtests/M5a-checkpoint-2026-11-30.md) stands as written; its evidence covers the earlier strikes.

@@ -1,6 +1,6 @@
 # 0011 — Phenomena, reactions and property-based Manipulate (M5)
 
-**Status:** **Proposed** 2026-11-30, pending owner adoption. It is implemented on `m5a-fire-water` (items 1–10) and `m5b-earth-air` (items 11–18). At the M5a checkpoint the owner found the interaction good; adoption has not been stated. Preserves ADRs 0006, 0007, 0008 and 0010. Content follows [R51-D01–D07](../design-decisions.md#r51-workshop-review-2026-11-30); the plan answers were all A ([M5 plan §7](../milestones/M5-implementation-plan.md#7-review-questions-answered-by-the-owner-2026-11-30-all-a)).
+**Status:** **Proposed** 2026-11-30, pending owner adoption. It is implemented on `m5a-fire-water` (items 1–10) and `m5b-earth-air` (items 11–18). At the M5a checkpoint the owner found the interaction good; adoption of the ADR as a whole has not been stated. Items 19–20 were individually accepted. Preserves ADRs 0006, 0007, 0008 and 0010. Content follows [R51-D01–D07](../design-decisions.md#r51-workshop-review-2026-11-30); the plan answers were all A ([M5 plan §7](../milestones/M5-implementation-plan.md#7-review-questions-answered-by-the-owner-2026-11-30-all-a)).
 
 ## Decisions
 1. **Phenomena are a separate generational store** (`field.rs`), not actors. Actor buffers, AI, admission, collision and the M4 benchmark are untouched by field counts; the M4 workloads reproduce exactly (identical defeats and nav rebuilds).
@@ -35,7 +35,8 @@
 17. **Environment sources:** map sources map to permanent, environment-owned phenomena. They spawn only for encounters that opt in (and the sandbox), so M4 workloads stay identical. A source can feed Draw (`on_draw.spawn`) and pinned rules (pool → Steam).
 18. **Exact ambiguity check for pinned matchers:** the pinned phenomenon's real tags are checked. The conservative check falsely rejected Magma seam plus Mud trench at the same priority.
 
-19. **Progressive action hitbox** ([R51-C01](../design-decisions.md#r51-c01) bending): optional travel, growth, extension, band and sweep across the active phase. It uses the same per-action hit-once semantics and defaults to static. Presentation draws the same geometry.
+19. **(Owner-accepted 2026-11-30.) Progressive action hitbox** ([R51-C01](../design-decisions.md#r51-c01) bending): optional travel, growth, extension, band and sweep across the active phase. It uses the same per-action hit-once semantics and defaults to static. Presentation draws the same geometry.
+20. **(Owner-accepted 2026-11-30.) Piercing travelling field:** `projectile.pierce` hits each actor touched once, through a bounded hashed hit list, and ends after 16 hits. Strike finishers spawn these waves beyond a close fallback hit, so a full field store never leaves Strike doing nothing.
 
 ## Measured
 - **Headless (Mac, relative):** the `overlap` workload (~200 fields, ~200 enemies) runs at tick p50 119 µs and p99 264 µs. The M4 workloads gained 3–8 µs at p50 from the status, field and reaction passes.

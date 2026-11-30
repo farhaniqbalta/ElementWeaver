@@ -70,28 +70,62 @@ The owner clarified that combat is **elemental bending, not ammunition** ([R51-C
   - A test that the combo continues after recovery (mutation-checked).
 - **Validation:** progressive fields require at least 2 active ticks. Windup shows the full swept or final footprint, and the aim line extends to the action's real reach.
 
-### Proposed for review (not implemented)
-**Fire/Water Strike** (M5a content passed its checkpoint, so it is unchanged). With the primitive these are data-only:
+### Owner answers, then built (2026-11-30)
+The answers are recorded in [design-decisions](../design-decisions.md#elemental-bending-clarification-owner-2026-11-30):
+1. progressive hitbox accepted;
+2. Fire/Water apply;
+3. residue provisional, also an upgrade idea;
+4. piercing field accepted;
+5. finishers yes;
+6. channel stream recorded as a candidate, **not built**.
+
+**Fire/Water strikes** (stages 1–2 changed *after* the M5a checkpoint, so that checkpoint's evidence doesn't cover them):
 
 | Stage | Fire | Water |
 | --- | --- | --- |
-| 1 | **Flame stream:** arc range 50→160, 30° (extending) | **Water whip:** arc range 60→180, 20° (extending, strong shove) |
-| 2 | **Sweeping flame arc:** 50° window sweeping −140°, reach 120 | **Broad sweep:** 60° window sweeping 120°, reach 130, mass shove |
-| 3 (finisher) | **Travelling fire front:** 50 px band out to 260 px | **Travelling wave:** band out to 240 px |
+| 1 | **Flame stream:** reach extends 50→160, 30° | **Water whip:** reach extends 60→180, 20°, strong shove |
+| 2 | **Sweeping flame arc:** 50° window sweeping −140°, reach 120 | **Broad sweep:** 60° window sweeping 120°, reach 130 |
 
-- Leaving a heat patch or wake behind a finisher (existing `outputs`) would give strikes manipulable aftermath. It also feeds automatic Steam and the "Steam dominates" risk, so it's a review decision, not a default.
+Lunges were removed; the casts are planted and reach out.
 
-**New primitive (for review):** a **piercing travelling field** (`projectile.pierce` plus a bounded, hashed per-field hit list).
-- **Benefit:** a wave becomes a phenomenon that outlives the action, so Air can carry it and reactions can touch it ("manipulate after casting").
-- **Cost:** one field per Strike and a ≤16-entry hit list per field. Strike would also fail silently at `max_phenomena` unless a fallback is designed.
+**Finishers** (`strike_3` element variants, all four elements):
 
-**Hold-to-channel stream:** ties into the open hold-to-repeat vs hold-to-heavy comparison; not started.
+| Element | Finisher |
+| --- | --- |
+| Fire | A close flare (fallback hit) and a **piercing fire wave** (480 px/s, about 290 px of travel) that leaves a **heat patch** 220 px out |
+| Water | A close splash and a **piercing tide wave** (big shove) that leaves a **wake** 200 px out |
+| Air | A close gust and a **piercing gale** (fast, strongest shove) |
+| Earth | A **seismic ring:** a 45 px band spreading all round from 50 to 210 px (hitbox only; Earth acts on the ground) |
 
-**Earth/Air finisher (stage 3)** is still the shared melee circle. It's a candidate for an Earth eruption ring or Air vortex once the stage 1–2 feel is reviewed.
+**Primitive: piercing travelling field.** `projectile.pierce`:
+- The field passes through, hitting every non-team actor it touches once, in slot order.
+- Hits are stored as generation-safe ids in a per-field list (hashed, and kept when Air carries the wave).
+- The wave **ends after 16 hits**.
+- Waves are tagged only `mobile` with `on_carry`, so Air can carry or turn them. They have **no hot/wet tags**: the Steam rule would otherwise consume them mid-flight, and they'd become Vent/Draw targets nobody approved. Reaction hooks come from the residue.
+- **Fallback:** each finisher keeps a close hit that lands even when the field store is full (tested). The wave spawns beyond that hit's reach.
+- Placeholder colours for the waves come from the phenomenon name.
+
+**Tests (shipped pack):**
+- Fire/Water stage 1 reaches out yet stays narrow; stage 2 sweeps both sides and chains.
+- All four finishers reach a target only they can reach, exactly once.
+- Residue appears.
+- Three bodies are hit once each; 17 packed bodies → 16 hit, then the wave ends.
+- A full field store still gives the close hit.
+- Mutation-checked: pierce turned into consume, and the hit list disabled.
+
+**Known limits:**
+- Waves pass through map colliders (fields don't collide).
+- A carried wave keeps its hit list, so it can't re-hit a body. This follows from the code (carry doesn't touch the list) but isn't separately tested.
+- All values are first guesses; residue balance is deferred ("adjust or balance again later").
 
 ### Architecture and performance
+- The piercing field adds one bounded hit list (≤ 16 ids) per wave and one grid query per wave per tick. A finisher adds at most 2 fields (wave and residue).
 - The progressive hitbox adds one interpolation per active hitbox per tick. The candidate query widens to the maximum reach over the phase (≤ 230 px for the new strikes), still through the spatial grid. No new state and no snapshot change.
-- **Headless:** M4 workloads give identical defeats and rebuilds. Zeroing Earth/Air Strike damage didn't change `concentrated_force` defeats (1,539). The new Earth/Air geometry is therefore **not load-tested** by any workload; the cause is not investigated (possibly long Fault/shock actions absorbing the 12-tick Strike presses). Its cost is estimated by analysis only. `overlap` still exercises the unchanged Fire/Water strikes.
+- **Headless (spec v5, Mac, relative):** the M4 workloads give identical defeats and rebuilds.
+  - `overlap`: 2,266 defeats, ~199 fields, tick p99 409 µs.
+  - `concentrated_force`: 1,722 defeats (finisher waves now land); ~8 fields.
+  - This run's timings were noisier on unchanged workloads too, so compare them only within a run.
+- **Before the finishers:** zeroing Earth/Air Strike damage didn't change `concentrated_force` defeats (1,539). The new Earth/Air geometry is therefore **not load-tested** by any workload; the cause is not investigated (possibly long Fault/shock actions absorbing the 12-tick Strike presses). Its cost is estimated by analysis only. `overlap` still exercises the unchanged Fire/Water strikes.
 - **Device:** pending (see above).
 
 ### Validation questions (for the identity check)

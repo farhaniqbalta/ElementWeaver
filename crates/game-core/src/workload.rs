@@ -1,4 +1,4 @@
-//! Horde benchmark workloads, spec v4 (docs/bench/horde-workload.md). Shared by the
+//! Horde benchmark workloads, spec v5 (docs/bench/horde-workload.md). Shared by the
 //! headless Rust runner (`examples/horde_bench.rs`) and the Godot `--bench horde` scene,
 //! so both replay the same deterministic player inputs against the same encounters.
 
@@ -8,6 +8,9 @@ use crate::pack::Pack;
 use crate::world::World;
 use std::sync::Arc;
 
+/// v5 (R51-C01): same schedule; element strikes changed (Fire/Water streams, sweeps and
+/// finisher waves; Earth/Air fronts), so `overlap` and `concentrated_force` content differs
+/// from v4 and earlier device numbers for them predate it.
 /// v4 (M5b): adds `concentrated_force` (Earth/Air force primitives in the packed
 /// crowd); earlier workloads unchanged.
 /// v3 (M5a): adds `overlap` (bench_mage, seeded overlapping fields); earlier workloads
@@ -16,7 +19,7 @@ use std::sync::Arc;
 /// v1 (PR #7 review): same workloads and windows; AI behaviour corrected (reservations,
 /// clear-path attacks, encounter teardown) and device metrics corrected (per-tick samples,
 /// whole-window frame stats). v0 results are historical.
-pub const WORKLOAD_SPEC_VERSION: u32 = 4;
+pub const WORKLOAD_SPEC_VERSION: u32 = 5;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Workload {

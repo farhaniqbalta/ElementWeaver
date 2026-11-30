@@ -39,6 +39,7 @@
 20. **(Owner-accepted 2026-11-30.) Piercing travelling field:** `projectile.pierce` hits each actor touched once, through a bounded hashed hit list, and ends after 16 hits. Strike finishers spawn these waves beyond a close fallback hit, so a full field store never leaves Strike doing nothing.
 
 ## Amendment 2026-11-30: post-merge engineering hardening
+**Owner-confirmed 2026-11-30** ("confirm all four"): transform credit to the initiator `a`; priority-ordered deferral replacing item 3's "deferred FIFO first"; no reaction between a fault and the permanent pool; `truncated` counting candidates. The external reviewer recommended all four.
 Corrects the implementation of items 3 and 17 to their stated intent, after a post-merge review ([work/0017](../work/0017-m5-hardening.md)). The architecture is unchanged. Item 3's "deferred FIFO first" is replaced as follows; this is a change to adopted text.
 
 21. **Priority-aware admission:**

@@ -51,5 +51,5 @@ In step 14a the edit to `setup` was applied by an **unchecked** text replace tha
 - **Transform ownership:** products now answer to the initiator. This is owner-visible once companions own fields (M8/M9). Confirm it then.
 - **No mud trench from the pool:** a fault through the pool now does nothing. A pool-specific signature would be a design decision.
 - **Fields pass through map colliders;** waves and bolts ignore walls (unchanged).
-- **Owner-visible policies** (transform credit to `a`, priority deferral replacing adopted item 3 text, no mud from the pool, the meaning of `truncated`): the reviewer recommends adopting all four. They await the owner's confirmation.
+- **Owner-visible policies** (transform credit to `a`, priority deferral replacing adopted item 3 text, no mud from the pool, the meaning of `truncated`): **owner-confirmed 2026-11-30** ("confirm all four"), as the reviewer recommended. Mud from the pool remains a possible future signature (a design decision).
 - **M5 gameplay identity check** is still pending. The M7 sustained gate is not claimed.

@@ -1108,3 +1108,73 @@ fn gravity_fixture_interacts_through_existing_properties_with_no_new_rules() {
         .iter()
         .all(|r| !r.name.contains("gravity")));
 }
+
+// --- M5b: six-pair opportunities (source-free, two equipped) ---
+// Fire/Water: full_l1_l2_l3_route_steam_draw_vent_pressure_burst
+// Fire/Earth: fault_through_heat_becomes_a_damaging_magma_seam_signature
+// Water/Earth: fault_through_wet_wake_becomes_a_slowing_mud_trench
+// Fire/Air, Water/Air, Earth/Air: below.
+
+#[test]
+fn pair_fire_air_carries_a_heat_patch_as_a_moving_fire_front() {
+    let json = game_core::testing::TEST_PACK_JSON.replace(
+        r#""lifetime": 300, "tags": ["hot"],"#,
+        r#""lifetime": 300, "tags": ["hot", "mobile"], "on_carry": { "speed": 300, "drag": 1.6 },"#,
+    );
+    assert_ne!(json, game_core::testing::TEST_PACK_JSON);
+    let pack = std::sync::Arc::new(game_core::Pack::from_json(&json).unwrap());
+    let mut w = World::from_map(pack, "test_arena", 3).unwrap();
+    let p = caster_with(&mut w, 300.0, 800.0, &[0, 3]); // fire, air
+    press(&mut w, p, "control", Vec2::new(0.4, 0.0)); // patch ahead (x ~380)
+    steps(&mut w, 12);
+    let before = fields_named(&w, "heat_patch")[0];
+    cmd(&mut w, p, CommandKind::SelectElement { index: 1 });
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
+    steps(&mut w, 60);
+    let after = fields_named(&w, "heat_patch")[0];
+    assert!(
+        after.x > before.x + 100.0,
+        "the fire front travelled ({} -> {})",
+        before.x,
+        after.x
+    );
+}
+
+#[test]
+fn pair_water_air_carries_a_wake_as_a_shoving_wave() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[1, 3]); // water, air
+    let o = origin(&w, p);
+    put(&mut w, "wake", 380.0, 800.0, o);
+    let b = spawn(&mut w, "bulwark", 400.0, 800.0);
+    cmd(&mut w, p, CommandKind::SelectElement { index: 1 });
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
+    let x0 = w.entity(b).unwrap().pos.x;
+    steps(&mut w, 30);
+    assert!(
+        w.entity(b).unwrap().pos.x > x0 + 30.0,
+        "the travelling wave shoved the bulwark"
+    );
+}
+
+#[test]
+fn pair_earth_air_scatters_then_herds_with_a_crosswind() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[2, 3]); // earth, air
+    let a = spawn(&mut w, "bulwark", 420.0, 785.0);
+    let b = spawn(&mut w, "bulwark", 440.0, 815.0);
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0)); // fault splits them apart
+    steps(&mut w, 30);
+    let gap_split = (w.entity(a).unwrap().pos - w.entity(b).unwrap().pos).length();
+    assert!(gap_split > 50.0, "the fault split the pair ({gap_split})");
+    // Then a crosswind lane herds whichever bodies it touches along one direction.
+    cmd(&mut w, p, CommandKind::SelectElement { index: 1 });
+    let xs0 = (w.entity(a).unwrap().pos.x, w.entity(b).unwrap().pos.x);
+    press(&mut w, p, "control", Vec2::new(1.0, 0.0));
+    steps(&mut w, 40);
+    let moved = (w.entity(a).unwrap().pos.x - xs0.0).max(w.entity(b).unwrap().pos.x - xs0.1);
+    assert!(
+        moved > 10.0,
+        "the crosswind herded a body along the lane ({moved})"
+    );
+}

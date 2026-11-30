@@ -78,6 +78,10 @@ var end_label := Label.new()
 var pressure_button: Button
 var select_button: Button
 var shake_button: Button
+var pair_button: Button
+# Sandbox/testing pair choice (M5b six-pair check); applies on restart.
+const PAIRS := [["fire", "water"], ["fire", "earth"], ["fire", "air"], ["water", "earth"], ["water", "air"], ["earth", "air"]]
+var pair_index := 0
 # Accessibility: camera shake intensity (motion sensitivity). Saved in user settings.
 const SHAKE_STEPS := [1.0, 0.5, 0.25, 0.0]
 const SETTINGS_PATH := "user://settings.cfg"
@@ -235,6 +239,7 @@ func _build_ui() -> void:
 	_button(box, "Spawns", func() -> void: show_spawns = not show_spawns)
 	select_button = _button(box, "Select: S1", _cycle_select)
 	shake_button = _button(box, "Shake", _cycle_shake)
+	pair_button = _button(box, "Pair: Fire/Water", _cycle_pair)
 	_button(box, "Bench", _start_bench)
 	for spec in [["Dummy", _spawn_dummy], ["Pulse", _pulse]]:
 		var b := _button(box, spec[0], spec[1])
@@ -302,6 +307,15 @@ func _set_field_styles() -> void:
 
 
 ## Manipulate source selection comparison (applies by restarting the current setup).
+## Element pair for testing all six pairs (sandbox/testing; loadout rules arrive in M6).
+func _cycle_pair() -> void:
+	pair_index = (pair_index + 1) % PAIRS.size()
+	var pair: Array = PAIRS[pair_index]
+	sim.set_player_elements(PackedStringArray(pair))
+	pair_button.text = "Pair: %s/%s" % [String(pair[0]).capitalize(), String(pair[1]).capitalize()]
+	_restart()
+
+
 ## Camera shake: 100% -> 50% -> 25% -> off -> 100%. Presentation only; saved.
 func _cycle_shake() -> void:
 	var i := SHAKE_STEPS.find(feedback.shake_scale)
@@ -405,8 +419,8 @@ func _end_run(outcome: String) -> void:
 	if player_action_hits >= 0:
 		_close_player_action()
 	var rs: Dictionary = sim.run_stats() # tick-sampled maxima (core state after every tick)
-	var line := "run select=S%d fixture=%s pressure=%s seed=%d outcome=%s secs=%.1f kills=%d damage_taken=%d player_actions=%d hits=%d max_hits=%d multi_hit_actions=%d multi_kill_actions=%d rusher_lunges=%d rusher_hits=%d dodges=%d max_near60=%d max_enclosure=%d/8 max_committed=%d reactions=%d" % [
-		sim.manipulate_select() + 1, fixture, pressure, seed, outcome, secs, tele.kills, tele.damage_taken, tele.player_actions, tele.hits,
+	var line := "run pair=%s select=S%d fixture=%s pressure=%s seed=%d outcome=%s secs=%.1f kills=%d damage_taken=%d player_actions=%d hits=%d max_hits=%d multi_hit_actions=%d multi_kill_actions=%d rusher_lunges=%d rusher_hits=%d dodges=%d max_near60=%d max_enclosure=%d/8 max_committed=%d reactions=%d" % [
+		"/".join(sim.player_elements()), sim.manipulate_select() + 1, fixture, pressure, seed, outcome, secs, tele.kills, tele.damage_taken, tele.player_actions, tele.hits,
 		tele.max_hits, tele.multi_hit_actions, tele.multi_kill_actions, tele.rusher_lunges, tele.rusher_hits, tele.dodges,
 		rs.max_near60, rs.max_enclosure, rs.max_committed, sim.reaction_stats().executed]
 	print(line)

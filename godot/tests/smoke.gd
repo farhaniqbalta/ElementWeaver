@@ -114,6 +114,11 @@ func _check_horde(sim) -> bool:
 	ok = _expect(sim.phenomena_buffer().size() % 14 == 0, "phenomena buffer stride 14") and ok
 	ok = _expect(sim.player_preview_manipulate(2, Vector2.ZERO).get("verb", "") == "vent", "fire Manipulate previews Vent") and ok
 	ok = _expect(sim.phenomenon_info(0).get("name", "") == "heat_patch", "phenomenon info") and ok
+	sim.set_player_elements(PackedStringArray(["earth", "air"]))
+	sim.start_sandbox("graybox", 1)
+	ok = _expect(sim.player_elements() == PackedStringArray(["earth", "air"]), "pair selector applies at world start") and ok
+	ok = _expect(sim.reaction_stats().fields >= 1, "sandbox spawns the pool source") and ok
+	sim.set_player_elements(PackedStringArray())
 	ok = _expect(sim.encounter_names().size() == 5, "five fixtures listed (incl. magic_lab), bench encounters hidden") and ok
 	ok = _expect(sim.start_workload("horde300", 1), "horde workload starts") and ok
 	for i in 24:

@@ -57,6 +57,8 @@ struct Sim {
     field_floats: Vec<f32>,
     field_styles: Vec<multimesh::FieldStyle>,
     field_transforms: PackedFloat32Array,
+    /// Player element pair applied at the next world start (empty = archetype default).
+    player_elements: Vec<game_core::ElementId>,
 }
 
 /// Bound on stored tick samples (~68 s at 60 Hz); later samples are not recorded.
@@ -88,6 +90,7 @@ impl IRefCounted for Sim {
             field_floats: Vec::new(),
             field_styles: Vec::new(),
             field_transforms: PackedFloat32Array::new(),
+            player_elements: Vec::new(),
         };
         sim.spawn_player();
         sim
@@ -104,6 +107,10 @@ impl Sim {
             .map_or(Vec2::new(c.width / 2.0, c.height / 2.0), |m| m.player_start);
         let player = self.pack.archetype("player").expect("pack defines player");
         self.player = self.world.spawn_actor(player, start);
+        if !self.player_elements.is_empty() {
+            let els = self.player_elements.clone();
+            self.world.set_loadout(self.player, &els);
+        }
     }
 
     /// Replace the world (fresh clock, no workload).
@@ -450,6 +457,17 @@ impl Sim {
     #[func]
     fn set_manipulate_select(&mut self, mode: i64) {
         self.manipulate_select = mode.clamp(0, 1) as u8;
+    }
+
+    /// Player element pair for the next world start (pack element ids, e.g. ["earth",
+    /// "air"]); unknown names are skipped; empty restores the archetype default.
+    #[func]
+    fn set_player_elements(&mut self, names: PackedStringArray) {
+        self.player_elements = names
+            .as_slice()
+            .iter()
+            .filter_map(|n| self.pack.element(&n.to_string()))
+            .collect();
     }
 
     /// Selection model of the running world.

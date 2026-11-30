@@ -253,6 +253,26 @@ impl World {
         self
     }
 
+    /// Replace an actor's carried elements on a fresh world (setup only, before the
+    /// first tick; e.g. a sandbox pair choice). Capacity still applies; the first is
+    /// active. Runtime acquisition and swap rules arrive in M6.
+    pub fn set_loadout(&mut self, actor: EntityId, elements: &[ElementId]) {
+        debug_assert_eq!(self.tick, 0, "loadout setup happens before the world runs");
+        if let Some(l) = self
+            .entities
+            .get_mut(actor)
+            .and_then(|e| e.loadout.as_mut())
+        {
+            let mut fresh = crate::loadout::Loadout::new(l.capacity());
+            for &el in elements {
+                if (el.0 as usize) < self.pack.elements().len() {
+                    fresh.grant(el);
+                }
+            }
+            *l = fresh;
+        }
+    }
+
     /// The map this world was built from.
     pub fn map(&self) -> Option<&crate::map::Map> {
         self.map.map(|i| &self.pack.maps()[i])

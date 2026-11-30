@@ -203,6 +203,55 @@ pub struct Projectile {
     pub pierce: bool,
 }
 
+/// A one-shot burst an emitter produces at each of its positions.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EmitBurst {
+    pub radius: f32,
+    #[serde(default)]
+    pub damage: i32,
+    #[serde(default)]
+    pub impulse: f32,
+}
+
+/// Repeating emitter rule (R51-C02): at field age `a >= start` with
+/// `(a - start) % every == 0`, emission `k` takes `count` entries of `at` starting at
+/// `k * count` (cyclically) and creates a child and/or a burst at each.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Emit {
+    pub every: u32,
+    pub start: u32,
+    pub count: u32,
+    /// Positions in the field's own frame (x along its angle).
+    pub at: Vec<Vec2>,
+    pub spawn: Option<PhenomenonId>,
+    /// Child orientation relative to the field, radians.
+    pub turn: f32,
+    pub burst: Option<EmitBurst>,
+}
+
+pub const MAX_EMIT_RULES: usize = 4;
+pub const MAX_EMIT_POSITIONS: usize = 32;
+/// Live children one rule can sustain: `ceil(child lifetime / every) * count`.
+pub const MAX_EMIT_LIVE: u64 = 64;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawEmit {
+    every: u32,
+    #[serde(default = "one_u")]
+    start: u32,
+    #[serde(default = "one_u")]
+    count: u32,
+    at: Vec<[f32; 2]>,
+    #[serde(default)]
+    spawn: Option<String>,
+    #[serde(default)]
+    turn_deg: f32,
+    #[serde(default)]
+    burst: Option<EmitBurst>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PhenomenonDef {
     pub name: String,
@@ -227,6 +276,7 @@ pub struct PhenomenonDef {
     /// An Ultimate source: created only by action outputs, one live per (owner,
     /// definition), may use reserved slots, never consumed or transformed (R51-C02).
     pub source: bool,
+    pub emit: Vec<Emit>,
 }
 
 #[derive(Deserialize)]
@@ -313,6 +363,8 @@ pub(crate) struct RawPhenomenon {
     meter: bool,
     #[serde(default)]
     source: bool,
+    #[serde(default)]
+    emit: Vec<RawEmit>,
 }
 
 /// Resolve tag names to a mask, reporting unknown names.
@@ -468,6 +520,9 @@ pub(crate) fn build_phenomena(
                     "{at}: source: may not have tags, on_vent, on_draw, on_carry or permanent"
                 ));
             }
+            if p.emit.len() > MAX_EMIT_RULES {
+                errors.push(format!("{at}: emit: at most {MAX_EMIT_RULES} rules"));
+            }
             // A no-meter source must not recharge through a status either.
             let damaging = p.tick.as_ref().and_then(|t| t.status.as_deref()).is_some_and(|n| {
                 statuses.iter().any(|d| d.name == n && d.damage > 0)
@@ -495,6 +550,49 @@ pub(crate) fn build_phenomena(
                 permanent: p.permanent,
                 meter: p.meter,
                 source: p.source,
+                emit: p
+                    .emit
+                    .iter()
+                    .map(|e| {
+                        let spawn = e.spawn.as_deref().and_then(|n| {
+                            let r = pheno_id(n);
+                            if r.is_none() {
+                                errors.push(format!("{at}: emit: unknown phenomenon {n:?}"));
+                            }
+                            r
+                        });
+                        let burst_ok = e.burst.is_none_or(|b| {
+                            b.radius > 0.0
+                                && b.radius <= 1024.0
+                                && (0..=1_000_000).contains(&b.damage)
+                                && (0.0..=5000.0).contains(&b.impulse)
+                        });
+                        if (e.spawn.is_none() && e.burst.is_none())
+                            || e.every == 0
+                            || e.start == 0
+                            || e.count == 0
+                            || e.at.is_empty()
+                            || e.at.len() > MAX_EMIT_POSITIONS
+                            || e.count as usize > MAX_EMIT_POSITIONS
+                            || !e.at.iter().flatten().all(|v| v.is_finite() && v.abs() <= 4096.0)
+                            || !(-360.0..=360.0).contains(&e.turn_deg)
+                            || !burst_ok
+                        {
+                            errors.push(format!(
+                                "{at}: emit: needs spawn or burst, every/start/count >= 1, 1..={MAX_EMIT_POSITIONS} positions, |turn_deg| <= 360, burst radius (0, 1024], damage [0, 1e6], impulse [0, 5000]"
+                            ));
+                        }
+                        Emit {
+                            every: e.every,
+                            start: e.start,
+                            count: e.count,
+                            at: e.at.iter().map(|&[x, y]| Vec2::new(x, y)).collect(),
+                            spawn,
+                            turn: e.turn_deg.to_radians(),
+                            burst: e.burst,
+                        }
+                    })
+                    .collect(),
                 name: p.id.clone(),
                 shape: p.shape,
                 lifetime: p.lifetime,

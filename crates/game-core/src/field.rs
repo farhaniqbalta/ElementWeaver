@@ -19,6 +19,16 @@ use std::sync::Arc;
 
 /// Modifier sources at or above this value are reserved for statuses (status id added).
 pub const STATUS_MODIFIER_SOURCE: u32 = 0xFFFF_0000;
+/// One position an emitter produces this tick, applied after motion and expiry.
+struct Emission {
+    spawn: Option<PhenomenonId>,
+    burst: Option<crate::phenomena::EmitBurst>,
+    pos: Vec2,
+    angle: f32,
+    origin: Origin,
+    meter: bool,
+}
+
 /// Contributors kept per field (oldest first; later ones are dropped).
 pub const MAX_CONTRIBUTORS: usize = 4;
 
@@ -296,6 +306,11 @@ impl World {
         Some(id)
     }
 
+    /// Spawns refused because the store was full (hashed).
+    pub fn refused_fields(&self) -> u64 {
+        self.refused_fields
+    }
+
     /// Live-field limit: `max_phenomena`, minus the reserved slots for non-sources.
     pub fn field_cap(&self, source: bool) -> usize {
         let r = self.pack.rules();
@@ -371,6 +386,7 @@ impl World {
         let pack = Arc::clone(&self.pack);
         // Motion and lifetime.
         let mut expired = Vec::new();
+        let mut emissions: Vec<Emission> = Vec::new();
         let ids: Vec<FieldId> = self.fields.iter().map(|(id, _)| id).collect();
         let (w, h) = (self.cfg.width, self.cfg.height);
         // Attraction wells: (centre, angle, shape, pull, team, own id)
@@ -439,6 +455,34 @@ impl World {
             f.pos.x = f.pos.x.clamp(0.0, w);
             f.pos.y = f.pos.y.clamp(0.0, h);
             f.age += 1;
+            for rule in &def.emit {
+                if f.age < rule.start || !(f.age - rule.start).is_multiple_of(rule.every) {
+                    continue;
+                }
+                let k = ((f.age - rule.start) / rule.every) as usize;
+                let (sin, cos) = f.angle.sin_cos();
+                for i in 0..rule.count as usize {
+                    let p = rule.at[(k * rule.count as usize + i) % rule.at.len()];
+                    let pos = f.pos + Vec2::new(p.x * cos - p.y * sin, p.x * sin + p.y * cos);
+                    if !(0.0..=w).contains(&pos.x) || !(0.0..=h).contains(&pos.y) {
+                        continue; // never pile children onto the arena edge
+                    }
+                    let origin = Origin {
+                        owner: f.owner,
+                        owner_team: f.owner_team,
+                        credited: f.credited,
+                        lineage: f.lineage,
+                    };
+                    emissions.push(Emission {
+                        spawn: rule.spawn,
+                        burst: rule.burst,
+                        pos,
+                        angle: f.angle + rule.turn,
+                        origin,
+                        meter: def.meter,
+                    });
+                }
+            }
             if !def.permanent {
                 f.remaining = f.remaining.saturating_sub(1);
                 if f.remaining == 0 {
@@ -451,6 +495,17 @@ impl World {
         }
         for id in expired {
             self.end_field(id, false);
+        }
+        // Emitter output, after expiry (freed slots are usable): child, then burst.
+        for e in emissions {
+            if let Some(child) = e.spawn {
+                self.spawn_field_oriented(child, e.pos, e.angle, e.origin);
+            }
+            if let Some(b) = e.burst {
+                self.radial_effect(
+                    e.pos, b.radius, b.damage, b.impulse, None, e.origin, e.meter,
+                );
+            }
         }
         // Projectiles: hit the first non-team actor touched (lowest slot), then consumed.
         // Piercing ones hit every touched actor not hit before (slot order) and travel on.

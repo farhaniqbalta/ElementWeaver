@@ -10,7 +10,7 @@ use crate::entity::Motion;
 use crate::map::{build_map, Map, RawMap};
 use crate::phenomena::{
     build_phenomena, build_statuses, tag_mask, PhenomenonDef, PhenomenonId, RawPhenomenon,
-    RawStatus, StatusDef, StatusId, Tags, MAX_TAGS,
+    RawStatus, StatusDef, StatusId, Tags, MAX_EMIT_LIVE, MAX_TAGS,
 };
 use crate::stats::StatId;
 use serde::Deserialize;
@@ -178,10 +178,34 @@ fn validate_sources(
     actions: &[Action],
     errors: &mut Vec<String>,
 ) {
+    // Emitters follow the same rule as sources: no second route to create one.
+    for p in phenomena {
+        for e in &p.emit {
+            let Some(child) = e.spawn.and_then(|id| phenomena.get(id.0 as usize)) else {
+                continue;
+            };
+            if child.source || !child.emit.is_empty() {
+                errors.push(format!(
+                    "phenomena ({:?}): emit: child {:?} may not be a source or an emitter",
+                    p.name, child.name
+                ));
+            }
+            let live = (child.lifetime as u64).div_ceil(e.every.max(1) as u64) * e.count as u64;
+            if child.permanent || live > MAX_EMIT_LIVE {
+                errors.push(format!(
+                    "phenomena ({:?}): emit: child {:?} could keep more than {MAX_EMIT_LIVE} alive",
+                    p.name, child.name
+                ));
+            }
+        }
+    }
     let mut forbid = |id: PhenomenonId, at: String| {
-        if let Some(d) = phenomena.get(id.0 as usize).filter(|d| d.source) {
+        if let Some(d) = phenomena
+            .get(id.0 as usize)
+            .filter(|d| d.source || !d.emit.is_empty())
+        {
             errors.push(format!(
-                "{at}: source: {:?} can only be spawned by an action output",
+                "{at}: source: {:?} (a source or emitter) can only be spawned by an action output",
                 d.name
             ));
         }

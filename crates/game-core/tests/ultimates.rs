@@ -2,7 +2,7 @@
 
 use game_core::field::{FieldId, Origin};
 use game_core::testing::{archetype, TEST_PACK_JSON};
-use game_core::world::World;
+use game_core::world::{Event, World};
 use game_core::{Command, CommandKind, ElementId, EntityId, Pack, Vec2};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -325,4 +325,203 @@ fn source_validation() {
         v["phenomena"][i]["on_draw"]["spawn"] = json!("well_source");
     });
     expect(&|v| action(v, "earth_fault")["manipulate"]["rupture"]["spawn"] = json!("well_source"));
+}
+
+// --- Task 5: repeating emitter ---
+
+fn dripper(rule: Value, meter: bool) -> Value {
+    json!({ "id": "dripper", "shape": { "circle": { "radius": 20 } }, "lifetime": 100,
+            "source": true, "meter": meter, "emit": [rule] })
+}
+
+fn drip_rule() -> Value {
+    json!({ "every": 20, "count": 2, "at": [[40, 0], [0, 40], [-40, 0]], "spawn": "quiet_patch" })
+}
+
+fn emit_pack(
+    rule: Value,
+    meter: bool,
+    edit: impl FnOnce(&mut Value),
+) -> Result<Arc<Pack>, game_core::PackError> {
+    pack_with(|v| {
+        push(v, "phenomena", quiet_patch());
+        push(v, "phenomena", dripper(rule, meter));
+        edit(v);
+    })
+}
+
+fn drip_at(w: &mut World, x: f32, y: f32, angle: f32, o: Origin) -> FieldId {
+    let def = w.pack().phenomenon("dripper").unwrap();
+    w.spawn_field_oriented(def, Vec2::new(x, y), angle, o)
+        .unwrap()
+}
+
+/// Positions of `name` fields spawned by the events drained now.
+fn born(w: &mut World, name: &str) -> Vec<Vec2> {
+    let id = w.pack().phenomenon(name).unwrap();
+    let mut ev = Vec::new();
+    w.drain_events(&mut ev);
+    ev.iter()
+        .filter_map(|e| match *e {
+            Event::FieldSpawned { field, def } if def == id => w.fields().get(field).map(|f| f.pos),
+            _ => None,
+        })
+        .collect()
+}
+
+fn near(a: &[Vec2], b: &[(f32, f32)]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(p, &(x, y))| (*p - Vec2::new(x, y)).length() < 0.01)
+}
+
+#[test]
+fn emitter_schedule_and_positions() {
+    let mut w = world(emit_pack(drip_rule(), true, |_| {}).unwrap());
+    let p = spawn(&mut w, "player", 100.0, 100.0);
+    let o = origin(&w, p);
+    drip_at(&mut w, 500.0, 500.0, std::f32::consts::FRAC_PI_2, o);
+    born(&mut w, "quiet_patch");
+    // Entries (rotated a quarter turn): 0 = (500,540), 1 = (460,500), 2 = (500,460).
+    let expected = [
+        [(500.0, 540.0), (460.0, 500.0)],
+        [(500.0, 460.0), (500.0, 540.0)],
+        [(460.0, 500.0), (500.0, 460.0)],
+    ];
+    let mut total = 0;
+    for tick in 1..=100u32 {
+        w.step();
+        let new = born(&mut w, "quiet_patch");
+        total += new.len();
+        if let Some(k) = [1u32, 21, 41].iter().position(|&t| t == tick) {
+            assert!(near(&new, &expected[k]), "tick {tick}: {new:?}");
+        }
+    }
+    assert_eq!(total, 10, "ages 1, 21, 41, 61, 81");
+}
+
+#[test]
+fn final_tick_can_emit() {
+    let rule = json!({ "every": 20, "start": 100, "at": [[40, 0]], "spawn": "quiet_patch" });
+    let mut w = world(emit_pack(rule, true, |_| {}).unwrap());
+    let p = spawn(&mut w, "player", 100.0, 100.0);
+    let o = origin(&w, p);
+    let src = drip_at(&mut w, 500.0, 500.0, 0.0, o);
+    steps(&mut w, 101);
+    assert!(w.fields().get(src).is_none(), "expired");
+    assert_eq!(w.fields().iter().count(), 1, "its final tick emitted");
+}
+
+#[test]
+fn burst_hits_non_team_with_mass_and_no_meter() {
+    let rule = json!({ "every": 100, "at": [[0, 0]], "burst": { "radius": 80, "damage": 7, "impulse": 300 } });
+    let mut w = world(emit_pack(rule, false, |_| {}).unwrap());
+    let p = spawn(&mut w, "player", 100.0, 100.0);
+    let o = origin(&w, p);
+    let d = spawn(&mut w, "dummy", 600.0, 300.0);
+    let b = spawn(&mut w, "bulwark", 660.0, 300.0);
+    let ally = spawn(&mut w, "ally", 540.0, 300.0);
+    let (hd, ha) = (health(&w, d), health(&w, ally));
+    drip_at(&mut w, 600.0, 300.0, 0.0, o);
+    w.step();
+    assert_eq!(hd - health(&w, d), 7);
+    assert_eq!(health(&w, ally), ha, "own team untouched");
+    let v = w.entity(b).unwrap().vel.length();
+    assert!((80.0..=105.0).contains(&v), "300 / mass 3: {v}");
+    assert_eq!(meter(&w, p), 0.0);
+}
+
+#[test]
+fn emissions_outside_the_arena_are_skipped() {
+    let mut w = world(emit_pack(drip_rule(), true, |_| {}).unwrap());
+    let p = spawn(&mut w, "player", 100.0, 100.0);
+    let o = origin(&w, p);
+    drip_at(&mut w, 990.0, 500.0, 0.0, o); // entry 0 would land at x 1030
+    steps(&mut w, 100);
+    let id = w.pack().phenomenon("quiet_patch").unwrap();
+    let xs: Vec<f32> = w
+        .fields()
+        .iter()
+        .filter(|(_, f)| f.def == id)
+        .map(|(_, f)| f.pos.x)
+        .collect();
+    assert!(!xs.is_empty());
+    assert!(
+        xs.iter().all(|&x| x < 999.0),
+        "nothing piles on the wall: {xs:?}"
+    );
+}
+
+#[test]
+fn full_store_skips_children_and_counts_them() {
+    let mut w = world(
+        emit_pack(drip_rule(), true, |v| {
+            v["rules"]["max_phenomena"] = json!(3)
+        })
+        .unwrap(),
+    );
+    let p = spawn(&mut w, "player", 100.0, 100.0);
+    let o = origin(&w, p);
+    drip_at(&mut w, 500.0, 500.0, 0.0, o);
+    put(&mut w, "crosswind", 100.0, 900.0, o);
+    put(&mut w, "crosswind", 100.0, 800.0, o);
+    w.step();
+    assert_eq!(w.fields().iter().count(), 3);
+    assert_eq!(w.refused_fields(), 2);
+}
+
+#[test]
+fn emit_validation() {
+    let reject = |rule: Value, edit: &dyn Fn(&mut Value)| {
+        let err = emit_pack(rule, true, |v| edit(v)).expect_err("must be rejected");
+        assert!(format!("{err:?}").contains("emit:"), "{err:?}");
+    };
+    let none = |_: &mut Value| {};
+    reject(json!({ "every": 20, "at": [[0, 0]] }), &none);
+    reject(
+        json!({ "every": 20, "at": [], "spawn": "quiet_patch" }),
+        &none,
+    );
+    let many: Vec<[i32; 2]> = (0..33).map(|i| [i, 0]).collect();
+    reject(
+        json!({ "every": 20, "at": many, "spawn": "quiet_patch" }),
+        &none,
+    );
+    reject(
+        json!({ "every": 0, "at": [[0, 0]], "spawn": "quiet_patch" }),
+        &none,
+    );
+    // quiet_patch lives 300 ticks: every 4 would keep 75 alive.
+    reject(
+        json!({ "every": 4, "at": [[0, 0]], "spawn": "quiet_patch" }),
+        &none,
+    );
+    // A child may not be a source or an emitter.
+    reject(
+        json!({ "every": 20, "at": [[0, 0]], "spawn": "well_source" }),
+        &|v| push(v, "phenomena", well_source()),
+    );
+    reject(drip_rule(), &|v| {
+        let i = v["phenomena"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|p| p["id"] == "quiet_patch")
+            .unwrap();
+        v["phenomena"][i]["emit"] = json!([ { "every": 50, "at": [[0, 0]], "spawn": "wake" } ]);
+    });
+}
+
+#[test]
+fn emitter_replays_identically() {
+    let run = || {
+        let mut w = world(emit_pack(drip_rule(), true, |_| {}).unwrap());
+        let p = spawn(&mut w, "player", 100.0, 100.0);
+        let o = origin(&w, p);
+        drip_at(&mut w, 500.0, 500.0, 0.3, o);
+        steps(&mut w, 200);
+        w.state_hash()
+    };
+    assert_eq!(run(), run());
 }

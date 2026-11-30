@@ -36,3 +36,9 @@ concentrated_force live avg=300 min=190 fields avg=0 reactions=0 | tick_us p50=1
 - The M4 workloads reproduce identical defeats, live counts and nav rebuilds.
 - **`concentrated_force`:** 300 packed enemies under Earth Fault, ground shock and Air Carry. Tick p99 137 µs (same as without force primitives); 1,539 defeats vs 1,141.
 - **`overlap`:** p50 158 µs (M5a: 119), from the added motion, flow and pull passes and the mobile heat patches. Well inside the 4 ms budget.
+
+## Correction (2026-11-30, M5 hardening)
+`workload::setup` ignored `Workload::player` and used `bench_mage` (Fire/Water) for every magic workload. So **`concentrated_force` in this report ran Fire/Water, not the intended Earth/Air force primitives.**
+- The device row above is a valid Fire/Water concentrated-crowd measurement, but **not** the Earth/Air force-primitive case.
+- The step 14a statement that zeroing Earth/Air strike damage didn't change `concentrated_force` is explained by this bug.
+- Fixed in [bench/m5-hardening](m5-hardening.md) (spec v6), which also gives the corrected numbers.

@@ -1,6 +1,6 @@
 # 0011 — Phenomena, reactions and property-based Manipulate (M5)
 
-**Status:** **Adopted** 2026-11-30 by the owner, who delegated the call: "if you think adopting the adr 0011 is good, adopt it". It was recommended for adoption because the design was exercised through M5a, M5b, the M5a checkpoint and the owner's impression of the bending refinement. Items 19–20 had been individually accepted earlier. It is implemented on `main` (M5a, PR #10) and `m5b-earth-air` (PR #11). Adoption fixes the architecture; content, tuning and gameplay validation stay open (the M5 identity check). Preserves ADRs 0006, 0007, 0008 and 0010. Content follows [R51-D01–D07](../design-decisions.md#r51-workshop-review-2026-11-30); the plan answers were all A ([M5 plan §7](../milestones/M5-implementation-plan.md#7-review-questions-answered-by-the-owner-2026-11-30-all-a)).
+**Status:** **Adopted** 2026-11-30 by the owner, who delegated the call: "if you think adopting the adr 0011 is good, adopt it". It was recommended for adoption because the design was exercised through M5a, M5b, the M5a checkpoint and the owner's impression of the bending refinement. Items 19–20 had been individually accepted earlier. It is implemented on `main` (M5a, PR #10; M5b, PR #11). Amended 2026-11-30 by the post-merge hardening (items 21–26, below). Adoption fixes the architecture; content, tuning and gameplay validation stay open (the M5 identity check). Preserves ADRs 0006, 0007, 0008 and 0010. Content follows [R51-D01–D07](../design-decisions.md#r51-workshop-review-2026-11-30); the plan answers were all A ([M5 plan §7](../milestones/M5-implementation-plan.md#7-review-questions-answered-by-the-owner-2026-11-30-all-a)).
 
 ## Decisions
 1. **Phenomena are a separate generational store** (`field.rs`), not actors. Actor buffers, AI, admission, collision and the M4 benchmark are untouched by field counts; the M4 workloads reproduce exactly (identical defeats and nav rebuilds).
@@ -37,6 +37,53 @@
 
 19. **(Owner-accepted 2026-11-30.) Progressive action hitbox** ([R51-C01](../design-decisions.md#r51-c01) bending): optional travel, growth, extension, band and sweep across the active phase. It uses the same per-action hit-once semantics and defaults to static. Presentation draws the same geometry.
 20. **(Owner-accepted 2026-11-30.) Piercing travelling field:** `projectile.pierce` hits each actor touched once, through a bounded hashed hit list, and ends after 16 hits. Strike finishers spawn these waves beyond a close fallback hit, so a full field store never leaves Strike doing nothing.
+
+## Amendment 2026-11-30: post-merge engineering hardening
+Corrects the implementation of items 3 and 17 to their stated intent, after a post-merge review ([work/0017](../work/0017-m5-hardening.md)). The architecture is unchanged. Item 3's "deferred FIFO first" is replaced as follows; this is a change to adopted text.
+
+21. **Priority-aware admission:**
+    - Discovery keeps the best `max_reaction_candidates` by the total order (priority desc, rule id, serial a, serial b). Discovery (slot) order never decides survival.
+    - `truncated` now counts every candidate beyond the bound (it used to count truncation events).
+    - Deferred and fresh candidates are merged and **stably sorted by priority**: a fresh signature runs before an older lower-priority deferral, and deferrals keep FIFO order within a priority. Deferral overflow drops the lowest priority.
+    - Deduplication against deferred candidates is by the unordered serial pair.
+22. **Participant roles:** on a symmetric match, the **lower spawn serial** plays `a`, independent of slot order.
+23. **Transform policy** (`World::transform_field`):
+    - **Kept:** field id, serial, position and orientation.
+    - **Reset:** fresh lifetime and age.
+    - **Reaction-derived:** lineage and contributors come from the reaction. The product **answers to the initiator `a`** (owner, team, credited), like a spawned product.
+    - **Motion:** Draw motion survives only if the product has `on_draw`; momentum only with `on_carry` or a projectile; push only if a motion survives.
+    - **Pierce history** survives only if the product pierces.
+    - **Owner-visible:** a wake owned by someone else (e.g. a future companion) that the player's heat turns into Steam is now credited to the player. In solo play nothing changes.
+24. **Capacity:** reaction products are **required**.
+    - At execution the resolver preflights store room; slots freed by the reaction's own consumes count.
+    - A blocked candidate fires nothing (no event, cooldown, budget or consumption), is counted as `capacity_blocked` (hashed), and is deferred.
+    - Consumes run before other outputs.
+    - Load rejects a participant consumed or transformed more than once.
+    - **Action outputs** (finisher waves, residue) stay **best-effort**: Strike keeps its close hit when the store is full.
+25. **Permanent sources** (item 17) are never consumed or transformed: a rule that ends a participant can't take a permanent phenomenon in that role. Before, Earth Fault through the pool matched mud trench and destroyed the renewable pool for the rest of the run.
+26. **Projectile tunnelling:** load rejects a projectile whose carry, draw or launch speed exceeds 2 × its narrowest half-extent per tick. Shipped worst case: the spit bolt carried at 520 px/s against a 1,080 limit.
+
+**Team and attribution semantics** (documented, unchanged):
+
+| Effect | Who is affected |
+| --- | --- |
+| Field ticks, projectiles, flows (Draw/Carry push, crosswind), pull, rupture, Vent/reaction bursts, statuses | Actors **not on the field's current team** (`owner_team`). Environment fields (no team) affect everyone. Static bodies ignore pushes. Damage also honours `friendly_fire`. |
+| Pull on fields | Every movable field (`on_carry`), regardless of team. |
+
+- **`owner`** is who created the field, or the reaction initiator for products and transforms.
+- **`owner_team`** is the team currently in control: it changes on Draw, Carry and transform.
+- **`credited`** is the actor currently answering for the field's effects.
+- **`contributors`** are the bounded history of everyone involved.
+
+No new state was needed: "original owner" vs "current controller" is `owner` vs (`owner_team`, `credited`).
+
+**Profiling targets** (recorded, not changed without device evidence):
+- Candidate discovery is all-pairs. With about 250 fully overlapping fields it costs about 0.5–1.0 ms per tick on the Mac (`magic_stress`), identical before and after this amendment.
+- The contact list is re-sorted after every execution, and `on_cooldown` is a linear scan per pair.
+- Deferred deduplication scans per candidate.
+- Each transform clones the product's definition.
+
+The first cheap step, if device tails need it, is to skip pairs where neither phenomenon can take part in any rule. A spatial index comes after that.
 
 ## Measured
 - **Headless (Mac, relative):** the `overlap` workload (~200 fields, ~200 enemies) runs at tick p50 119 µs and p99 264 µs. The M4 workloads gained 3–8 µs at p50 from the status, field and reaction passes.

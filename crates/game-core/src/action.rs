@@ -718,6 +718,16 @@ pub(crate) fn build_actions(
                     "{at}: outputs[{oi}]: count in [1, 8], |offset| <= 1024, spacing in [0, 512]"
                 ));
             }
+            if let Some(d) = p.map(|i| &phenomena[i]) {
+                if d.projectile.is_some() && o.speed > d.shape.max_untunnelled_speed() {
+                    errors.push(format!(
+                        "{at}: outputs[{oi}]: projectile {:?} launched at {} could tunnel (max {})",
+                        o.spawn,
+                        o.speed,
+                        d.shape.max_untunnelled_speed()
+                    ));
+                }
+            }
             outputs.push(Output {
                 phenomenon: PhenomenonId(p.unwrap_or(0) as u16),
                 at: o.at,

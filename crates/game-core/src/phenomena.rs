@@ -62,6 +62,21 @@ impl Shape {
         }
     }
 
+    /// Narrowest half-extent (circle radius, line half-width).
+    pub fn min_half_extent(&self) -> f32 {
+        match *self {
+            Shape::Circle { radius } => radius,
+            Shape::Line { width, .. } => width * 0.5,
+        }
+    }
+
+    /// Projectiles are tested once per tick at their position: a speed that moves one
+    /// further than its own width per tick could pass a body without touching it
+    /// (P2.5). Target radius only adds margin, so the check is conservative.
+    pub fn max_untunnelled_speed(&self) -> f32 {
+        2.0 * self.min_half_extent() / crate::clock::DT
+    }
+
     /// Core segment (circle: a point) and half-thickness, in world space.
     fn core(&self, center: Vec2, angle: f32) -> (Vec2, Vec2, f32) {
         match *self {
@@ -432,6 +447,10 @@ pub(crate) fn build_phenomena(
             if let Some(pr) = p.projectile {
                 if !(0..=1_000_000).contains(&pr.damage) || !(0.0..=5000.0).contains(&pr.impulse) {
                     errors.push(format!("{at}: projectile damage in [0, 1e6], impulse in [0, 5000]"));
+                }
+                let fastest = p.on_carry.map_or(0.0, |c| c.speed).max(p.on_draw.as_ref().map_or(0.0, |d| d.speed));
+                if fastest > p.shape.max_untunnelled_speed() {
+                    errors.push(format!("{at}: projectile could tunnel: carry/draw speed {fastest} exceeds {} (2 x half-extent per tick)", p.shape.max_untunnelled_speed()));
                 }
             }
             if !(0.0..=5000.0).contains(&p.flow) || !(0.0..=5000.0).contains(&p.pull) {

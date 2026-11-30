@@ -6,14 +6,25 @@
 //! radial impulse and radial status.
 //!
 //! Pass (after actions, each tick):
-//! 1. Candidates from the current field state: overlapping pairs (stable slot order),
-//!    skipping pairs whose rule fired within its cooldown (contact deduplication). The
-//!    highest-priority matching rule wins; equal-priority ambiguity is rejected at load.
-//! 2. Order: (priority desc, rule id, participant spawn serials). Deferred candidates
-//!    from earlier ticks (FIFO) go first.
-//! 3. Execute up to `max_reactions_per_tick`, revalidating each (alive, same generation,
-//!    still overlapping, rule still matches, lineage under `max_lineage_depth`). The rest
-//!    are deferred (bounded FIFO); overflow and truncation are counted.
+//! 1. Candidates from the current field state: overlapping pairs, skipping pairs whose
+//!    rule fired within its cooldown (contact deduplication) or that are already deferred.
+//!    The highest-priority matching rule wins; on a symmetric match the lower spawn serial
+//!    plays `a`. Equal-priority ambiguity is rejected at load.
+//! 2. Admission keeps the best `max_reaction_candidates` by the total order (priority desc,
+//!    rule id, serial a, serial b); everything beyond is counted as truncated. Discovery
+//!    order never decides which candidates survive (post-merge review P1.1).
+//! 3. Deferred and fresh candidates are merged and stably ordered by priority (desc): a
+//!    fresh signature runs before an older lower-priority deferral, and deferrals keep
+//!    FIFO order within a priority.
+//! 4. Execute up to `max_reactions_per_tick`, revalidating each (alive, same generation,
+//!    still overlapping, rule still matches, lineage under `max_lineage_depth`) and
+//!    preflighting store capacity for its products (consumed participants free slots).
+//!    A capacity-blocked candidate fires nothing (no event, cooldown or budget) and is
+//!    deferred. The rest are deferred (bounded); overflow drops the lowest priority.
+//!
+//! Output execution: consumes first, then the remaining outputs in listed order (spawn
+//! and effect positions come from the participants' state before the reaction). A
+//! transform follows [`World::transform_field`]'s policy.
 
 use crate::entity::Motion;
 use crate::field::{FieldId, Origin, MAX_CONTRIBUTORS};
@@ -110,6 +121,15 @@ pub struct Rule {
     pub cooldown: u32,
 }
 
+impl Rule {
+    /// Whether the rule consumes or transforms participant `w`.
+    pub fn ends(&self, w: Who) -> bool {
+        self.outputs.iter().any(|o| {
+            matches!(o, RuleOutput::Consume { who } | RuleOutput::Transform { who, .. } if *who == w)
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Candidate {
     pub rule: u16,
@@ -130,6 +150,8 @@ pub struct ReactionState {
     pub truncated: u64,
     pub dropped: u64,
     pub cascade_limited: u64,
+    /// Candidates held back because the store had no room for their products.
+    pub capacity_blocked: u64,
 }
 
 impl ReactionState {
@@ -152,6 +174,7 @@ impl ReactionState {
             self.truncated,
             self.dropped,
             self.cascade_limited,
+            self.capacity_blocked,
         ] {
             mix(v);
         }
@@ -328,6 +351,21 @@ pub(crate) fn build_rules(
                 }
             });
         }
+        // Each participant is consumed or transformed at most once, never both (P1.4).
+        for (w, n) in [(Who::A, "a"), (Who::B, "b")] {
+            let ends = outputs
+                .iter()
+                .filter(|o| {
+                    matches!(o, RuleOutput::Consume { who } | RuleOutput::Transform { who, .. } if *who == w)
+                })
+                .count();
+            // (Rule::ends is the same predicate, used at runtime for permanent sources.)
+            if ends > 1 {
+                errors.push(format!(
+                    "{at}: participant {n} is consumed or transformed more than once"
+                ));
+            }
+        }
         let rule = Rule {
             name: r.id.clone(),
             priority: r.priority,
@@ -356,6 +394,66 @@ impl World {
     pub fn reaction_counters(&self) -> (u64, u64, u64, u64) {
         let r = &self.reactions;
         (r.executed, r.truncated, r.dropped, r.cascade_limited)
+    }
+
+    /// Reactions held back because their products had no room in the field store.
+    pub fn reaction_capacity_blocked(&self) -> u64 {
+        self.reactions.capacity_blocked
+    }
+
+    /// Transform policy (post-merge review P1.3): the field keeps its id, serial, position,
+    /// previous position and orientation (oriented products such as a seam keep the
+    /// fault's line). It becomes `into` with a fresh lifetime and age, the reaction's
+    /// lineage and contributors, and answers to the reaction's initiator (`origin`: owner,
+    /// team, credited), like a spawned product. Motion is kept only where the product
+    /// supports it: Draw motion if it has `on_draw`; momentum (velocity, drag) if it has
+    /// `on_carry` or is a projectile; push if either motion survives. Piercing hit history
+    /// is kept only if the product also pierces.
+    pub(crate) fn transform_field(
+        &mut self,
+        id: FieldId,
+        into: PhenomenonId,
+        origin: Origin,
+        contributors: &[crate::entity::EntityId],
+    ) {
+        let Some(d) = self.pack.phenomenon_def(into).cloned() else {
+            return;
+        };
+        let Some(f) = self.fields.get_mut(id) else {
+            return;
+        };
+        let old = f.def;
+        f.def = into;
+        f.remaining = d.lifetime;
+        f.age = 0;
+        f.lineage = origin.lineage;
+        f.contributors = contributors.to_vec();
+        f.owner = origin.owner;
+        f.owner_team = origin.owner_team;
+        f.credited = origin.credited;
+        if d.on_draw.is_none() {
+            f.draw = None;
+        }
+        let momentum = d.on_carry.is_some() || d.projectile.is_some();
+        if !momentum {
+            f.vel = Vec2::ZERO;
+            f.drag = 0.0;
+        }
+        if !momentum && f.draw.is_none() {
+            f.push = 0.0;
+        }
+        if !d.projectile.is_some_and(|p| p.pierce) {
+            f.hit.clear();
+        }
+        self.events.push(Event::FieldEnded {
+            field: id,
+            def: old,
+            consumed: true,
+        });
+        self.events.push(Event::FieldSpawned {
+            field: id,
+            def: into,
+        });
     }
 
     /// Radial damage, impulse and/or status around `pos` against actors not on
@@ -416,8 +514,16 @@ impl World {
             self.pack.phenomenon_def(fa.def)?.tags,
             self.pack.phenomenon_def(fb.def)?.tags,
         );
+        let (pa, pb) = (
+            self.pack.phenomenon_def(fa.def)?.permanent,
+            self.pack.phenomenon_def(fb.def)?.permanent,
+        );
         let mut best: Option<(u16, i32)> = None;
         for (i, r) in self.pack.reactions().iter().enumerate() {
+            // Permanent environment sources are never consumed or transformed (P2.3).
+            if (pa && r.ends(Who::A)) || (pb && r.ends(Who::B)) {
+                continue;
+            }
             if r.a.matches(ta, fa.def)
                 && r.b.matches(tb, fb.def)
                 && best.is_none_or(|(_, p)| r.priority > p)
@@ -478,70 +584,88 @@ impl World {
                 )
             })
             .collect();
-        let mut fresh: Vec<Candidate> = Vec::new();
-        'outer: for i in 0..ids.len() {
+        let cap = rules.max_reaction_candidates as usize;
+        let order = |c: &Candidate| {
+            (
+                std::cmp::Reverse(c.priority),
+                c.rule,
+                c.serial_a,
+                c.serial_b,
+            )
+        };
+        let mut fresh: Vec<Candidate> = Vec::with_capacity(cap.min(64));
+        for i in 0..ids.len() {
             for j in i + 1..ids.len() {
                 let (ia, sa, pa, ra) = ids[i];
                 let (ib, sb, pb, rb) = ids[j];
                 if (pa - pb).length_squared() > (ra + rb) * (ra + rb) || !self.overlapping(ia, ib) {
                     continue;
                 }
-                // Try both role orders; the lower serial plays `a` on equal priority.
+                // Try both role orders: higher priority, then lower rule id, then the
+                // lower serial plays `a` (independent of slot order).
                 let ab = self.best_rule(ia, ib).map(|(r, p)| (r, p, ia, ib, sa, sb));
                 let ba = self.best_rule(ib, ia).map(|(r, p)| (r, p, ib, ia, sb, sa));
                 let pick = match (ab, ba) {
-                    (Some(x), Some(y)) => Some(if y.1 > x.1 || (y.1 == x.1 && y.0 < x.0) {
-                        y
-                    } else {
-                        x
-                    }),
+                    (Some(x), Some(y)) => Some(
+                        if (std::cmp::Reverse(y.1), y.0, y.4) < (std::cmp::Reverse(x.1), x.0, x.4) {
+                            y
+                        } else {
+                            x
+                        },
+                    ),
                     (x, y) => x.or(y),
                 };
                 let Some((rule, priority, a, b, serial_a, serial_b)) = pick else {
                     continue;
                 };
+                let key = (serial_a.min(serial_b), serial_a.max(serial_b));
                 if self.on_cooldown(serial_a, serial_b, rule)
                     || self
                         .reactions
                         .deferred
                         .iter()
-                        .any(|c| c.serial_a == serial_a && c.serial_b == serial_b)
+                        .any(|c| (c.serial_a.min(c.serial_b), c.serial_a.max(c.serial_b)) == key)
                 {
                     continue;
                 }
-                if fresh.len() >= rules.max_reaction_candidates as usize {
-                    self.reactions.truncated += 1;
-                    break 'outer;
-                }
-                fresh.push(Candidate {
+                // Bounded best-K admission by the total order (P1.1).
+                let c = Candidate {
                     rule,
                     priority,
                     a,
                     b,
                     serial_a,
                     serial_b,
-                });
+                };
+                let at = fresh.partition_point(|x| order(x) < order(&c));
+                if fresh.len() < cap {
+                    fresh.insert(at, c);
+                } else {
+                    self.reactions.truncated += 1;
+                    if at < cap {
+                        fresh.pop();
+                        fresh.insert(at, c);
+                    }
+                }
             }
         }
-        fresh.sort_by(|x, y| {
-            y.priority
-                .cmp(&x.priority)
-                .then(x.rule.cmp(&y.rule))
-                .then(x.serial_a.cmp(&y.serial_a))
-                .then(x.serial_b.cmp(&y.serial_b))
-        });
 
-        // 2-3. Deferred first, then fresh; execute within the per-tick budget.
+        // 2-3. Deferred and fresh, stably by priority (deferred keep FIFO within a
+        // priority and precede fresh of the same priority); execute within the budget.
         let mut queue: Vec<Candidate> = self.reactions.deferred.drain(..).collect();
         queue.extend(fresh);
+        queue.sort_by_key(|c| std::cmp::Reverse(c.priority));
         let mut executed = 0u32;
+        let defer = |s: &mut ReactionState, c: Candidate| {
+            if s.deferred.len() < rules.max_deferred_reactions as usize {
+                s.deferred.push_back(c);
+            } else {
+                s.dropped += 1;
+            }
+        };
         for c in queue {
             if executed >= rules.max_reactions_per_tick {
-                if self.reactions.deferred.len() < rules.max_deferred_reactions as usize {
-                    self.reactions.deferred.push_back(c);
-                } else {
-                    self.reactions.dropped += 1;
-                }
+                defer(&mut self.reactions, c);
                 continue;
             }
             // Revalidate against current state.
@@ -560,10 +684,29 @@ impl World {
                 self.reactions.cascade_limited += 1;
                 continue;
             }
+            let rule = &pack.reactions()[c.rule as usize];
+            // Capacity preflight (P1.4): required products need room; participants this
+            // reaction consumes free their slots first. Blocked: fire nothing, defer.
+            let spawns = rule
+                .outputs
+                .iter()
+                .filter(|o| matches!(o, RuleOutput::SpawnField { .. }))
+                .count();
+            if spawns > 0 {
+                let freed = [Who::A, Who::B]
+                    .iter()
+                    .filter(|&&w| rule.outputs.contains(&RuleOutput::Consume { who: w }))
+                    .count();
+                let free = (rules.max_phenomena as usize + freed).saturating_sub(self.fields.len());
+                if spawns > free {
+                    self.reactions.capacity_blocked += 1;
+                    defer(&mut self.reactions, c);
+                    continue;
+                }
+            }
             executed += 1;
             self.reactions.executed += 1;
             let key = (c.serial_a.min(c.serial_b), c.serial_a.max(c.serial_b));
-            let rule = &pack.reactions()[c.rule as usize];
             self.reactions
                 .contacts
                 .push((key.0, key.1, c.rule, tick + rule.cooldown as u64));
@@ -590,28 +733,20 @@ impl World {
                 credited: fa.credited,
                 lineage: lineage + 1,
             };
-            for o in &rule.outputs {
+            // Consumes first (they free capacity), then the rest in listed order.
+            let consumes = rule
+                .outputs
+                .iter()
+                .filter(|o| matches!(o, RuleOutput::Consume { .. }));
+            let others = rule
+                .outputs
+                .iter()
+                .filter(|o| !matches!(o, RuleOutput::Consume { .. }));
+            for o in consumes.chain(others) {
                 match *o {
                     RuleOutput::Transform { who, into } => {
                         let id = if who == Who::A { c.a } else { c.b };
-                        let life = pack.phenomenon_def(into).map_or(1, |d| d.lifetime);
-                        if let Some(f) = self.fields.get_mut(id) {
-                            let old = f.def;
-                            f.def = into;
-                            f.remaining = life;
-                            f.age = 0;
-                            f.lineage = lineage + 1;
-                            f.contributors = contributors.clone();
-                            self.events.push(Event::FieldEnded {
-                                field: id,
-                                def: old,
-                                consumed: true,
-                            });
-                            self.events.push(Event::FieldSpawned {
-                                field: id,
-                                def: into,
-                            });
-                        }
+                        self.transform_field(id, into, origin, &contributors);
                     }
                     RuleOutput::Consume { who } => {
                         self.end_field(if who == Who::A { c.a } else { c.b }, true);

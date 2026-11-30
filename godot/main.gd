@@ -110,10 +110,10 @@ var lat_samples := PackedFloat32Array()
 const BENCH_COUNTS := [300, 1000, 3000, 10000]
 const BENCH_WARMUP := 1.0
 const BENCH_SECONDS := 5.0
-const HORDE_WORKLOADS := ["horde300", "horde500", "concentrated300", "dense", "dense_designed", "overlap", "concentrated_force"]
+const HORDE_WORKLOADS := ["horde300", "horde500", "concentrated300", "dense", "dense_designed", "overlap", "concentrated_force", "horde500_fw", "horde500_ea"]
 # Quick sweep: only workloads whose content changed since the last device run (the M4
 # workloads are unchanged and already measured), one health-bar mode. ~50 s.
-const QUICK_WORKLOADS := ["overlap", "concentrated_force"]
+const QUICK_WORKLOADS := ["overlap", "concentrated_force", "horde500_fw", "horde500_ea"]
 var bench_quick := false
 const HORDE_WARMUP := 3.0
 const HORDE_SECONDS := 20.0

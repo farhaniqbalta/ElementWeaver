@@ -699,7 +699,7 @@ impl Sim {
         let n = self.clock.advance(delta);
         for _ in 0..n {
             if let Some(wl) = self.workload {
-                workload::maintain(&mut self.world);
+                workload::maintain(&mut self.world, wl);
                 let tick = self.world.tick();
                 workload::player_commands(
                     &self.pack,

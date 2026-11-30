@@ -1,4 +1,4 @@
-//! Headless horde benchmark (workload spec v2, docs/bench/horde-workload.md).
+//! Headless horde benchmark (workload spec v3, docs/bench/horde-workload.md).
 //! Simulation only: no rendering, bridge or presentation. Mac numbers are relative
 //! indicators, never device results (ADR 0003).
 //!
@@ -32,12 +32,13 @@ fn main() {
     {
         let (mut w, p) = workload::setup(pack.clone(), *wl, SEED).expect("workload");
         let (mut cmds, mut ev) = (Vec::new(), Vec::new());
-        let (mut tick_us, mut live, mut evs) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut tick_us, mut live, mut evs, mut fields) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let (mut deaths, mut max_near, mut max_enclosure) = (0u64, 0u32, 0u32);
         let window = secs * 60;
         let mut rebuilds_at_warmup = (0, 0.0);
         for t in 0..WARMUP_TICKS + window {
-            workload::maintain(&mut w);
+            workload::maintain(&mut w, *wl);
             workload::player_commands(&pack, *wl, t, p, &mut cmds);
             for c in &cmds {
                 w.submit(*c);
@@ -55,6 +56,7 @@ fn main() {
             if t >= WARMUP_TICKS {
                 tick_us.push(us);
                 live.push(w.encounter_status().unwrap().live as f32);
+                fields.push(w.fields().len() as f32);
                 evs.push(ev.len() as f32);
                 deaths += ev
                     .iter()
@@ -70,10 +72,12 @@ fn main() {
         let avg_rb = (d.nav_rebuild_us_total - rebuilds_at_warmup.1) / n_rb.max(1) as f64;
         let avg = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
         println!(
-            "{:<16} live avg={:.0} min={:.0} | tick_us p50={:.0} p99={:.0} max={:.0} | nav rebuilds={} ({:.1}/s) avg={:.0}us max={:.0}us | events/tick avg={:.1} max={:.0} | deaths={} | near60 max={} enclosure max={}/8 | hash={:016x}",
+            "{:<16} live avg={:.0} min={:.0} fields avg={:.0} reactions={} | tick_us p50={:.0} p99={:.0} max={:.0} | nav rebuilds={} ({:.1}/s) avg={:.0}us max={:.0}us | events/tick avg={:.1} max={:.0} | deaths={} | near60 max={} enclosure max={}/8 | hash={:016x}",
             wl.name,
             avg(&live),
             pct(&mut live.clone(), 0.0),
+            avg(&fields),
+            w.reaction_counters().0,
             pct(&mut tick_us, 0.5),
             pct(&mut tick_us, 0.99),
             pct(&mut tick_us, 1.0),

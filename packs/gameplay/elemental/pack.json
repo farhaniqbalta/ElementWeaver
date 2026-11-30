@@ -123,6 +123,11 @@
       "stats": { "max_health": 1000000, "max_speed": 300, "accel": 3000, "radius": 14 },
       "slots": { "strike": "strike_1", "control": "control_placeholder",
                  "manipulate": "manipulate_placeholder", "dodge": "dodge", "ultimate": "ultimate" } },
+    { "id": "bench_mage", "team": "player", "motion": "steered", "loadout_capacity": 2,
+      "elements": ["fire", "water"],
+      "stats": { "max_health": 1000000, "max_speed": 300, "accel": 3000, "radius": 14 },
+      "slots": { "strike": "strike_1", "control": "control_placeholder",
+                 "manipulate": "manipulate_placeholder", "dodge": "dodge", "ultimate": "ultimate" } },
     { "id": "swarm", "team": "enemy", "motion": "steered",
       "stats": { "max_health": 4, "max_speed": 120, "accel": 1000, "radius": 10 },
       "slots": { "strike": "swarm_bite" },
@@ -233,6 +238,11 @@
         { "archetype": "swarm", "count": 24, "pattern": "front", "points": ["east"], "width": 400, "jitter": 25, "at": 240 },
         { "archetype": "bulwark", "count": 4, "pattern": "lanes", "points": ["west_n", "west_s"], "stagger": 60, "at": 900 },
         { "archetype": "swarm", "count": 24, "pattern": "front", "points": ["south"], "width": 400, "jitter": 25, "at": 1200 }
+      ] },
+    { "id": "bench_overlap", "map": "graybox", "live_cap": 200, "max_spawns_per_tick": 20,
+      "groups": [
+        { "archetype": "swarm", "count": 80, "pattern": "lanes", "points": ["north", "south", "east", "west_c"], "jitter": 40, "every": 30, "times": 0 },
+        { "archetype": "bulwark", "count": 4, "pattern": "lanes", "points": ["ne", "sw"], "every": 120, "times": 0, "max_alive": 20 }
       ] },
     { "id": "bench_300", "map": "graybox", "live_cap": 300, "max_spawns_per_tick": 30,
       "groups": [

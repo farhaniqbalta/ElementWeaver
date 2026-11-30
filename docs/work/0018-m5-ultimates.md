@@ -1,6 +1,6 @@
 # 0018 — M5 element Ultimates (R51-C02)
 
-**Status:** implemented on branch `m5-ultimates` (PR #13). **External technical review: approved for merge** at `d30c122` (2026-12-01); the owner merges. Owner play impression: "play is good" (informal, [note](../playtests/M5-ultimates-impression-2026-12-01.md)). **Not formally validated in play;** M5 stays open until the owner closes it. No M6 work.
+**Status:** implemented on branch `m5-ultimates` (PR #13). **External technical review: approved for merge** at `d30c122` (2026-12-01); the owner merges. **Owner review of all four Ultimates: "fine"** ([record](../playtests/M5-ultimates-review-2026-12-01.md); protocol answers not recorded). M5 stays open until the owner closes it. No M6 work.
 **Decisions:** [R51-C02](../design-decisions.md#r51-c02) · [design](../superpowers/specs/2026-12-01-m5-ultimates-design.md) · [plan](../superpowers/plans/2026-12-01-m5-ultimates.md) · ADR [0006](../decisions/0006-actors-teams-attribution.md) and [0011](../decisions/0011-phenomena-reactions-manipulate.md) amendments.
 
 ## 1. Previous implementation
@@ -103,4 +103,5 @@ The external technical review of `d30c122` is complete: **approved for merge**.
 
 ## 12. Before closing M5
 - **Done:** external technical review (approved); iPad quick benchmark (accepted for its documented scope); an informal owner play impression.
-- **Remaining:** the owner's review of the four Ultimates against the [protocol, step 4](../playtests/M5-exit-identity-protocol.md) questions (also the retest trigger for the M5-X01 exception) or an explicit owner exception, and designer review. The meter loop is deferred to game balancing. No M7 or production claim.
+- **Done:** the owner reviewed all four Ultimates and found them fine ([record](../playtests/M5-ultimates-review-2026-12-01.md); partial: protocol answers not recorded).
+- **Remaining:** designer review and the owner's decision to close M5. The meter loop is deferred to game balancing. No M7 or production claim.

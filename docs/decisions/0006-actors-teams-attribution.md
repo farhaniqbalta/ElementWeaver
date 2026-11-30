@@ -11,3 +11,6 @@
 5. **Dev cheats are core commands** (replayable). They're restricted **at compile time**: the bridge's `debug_*` functions exist only with the `debug-commands` Cargo feature (`--dev` builds, still optimised for device testing). Production builds have no grant path (requirements rule 9), and `check.sh` verifies this. *(Revised after the PR #4 review; it was originally a runtime flag.)*
 
 **Why:** the review (ADR 0005) found the M2 core hardcoded to "the player". The companion (addendum 001), AI enemies (M4) and credit for team reactions (M5) all need these foundations before combat (M3b) builds on them.
+
+## Amendment 2026-12-01 (approved, implementation pending): hits that give no meter
+Amends item 3 for [R51-C02](../design-decisions.md#r51-c02). `credited` keeps receiving kill and damage credit. **Meter gain is suppressed** for hits dealt by a phenomenon marked `meter: false` (an Ultimate's source and the phenomena it creates). The flag follows the thing dealing the hit, not what it touches: a Manipulate burst or rupture on such a phenomenon still charges.

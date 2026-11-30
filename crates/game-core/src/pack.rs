@@ -10,7 +10,7 @@ use crate::entity::Motion;
 use crate::map::{build_map, Map, RawMap};
 use crate::phenomena::{
     build_phenomena, build_statuses, tag_mask, PhenomenonDef, PhenomenonId, RawPhenomenon,
-    RawStatus, StatusDef, StatusId, Tags, MAX_TAGS,
+    RawStatus, StatusDef, StatusId, Tags, MAX_EMIT_LIVE, MAX_TAGS,
 };
 use crate::stats::StatId;
 use serde::Deserialize;
@@ -52,6 +52,8 @@ pub struct Rules {
     pub max_reactions_per_tick: u32,
     pub max_deferred_reactions: u32,
     pub max_lineage_depth: u32,
+    /// Slots of `max_phenomena` only `source` phenomena may use (R51-C02).
+    pub reserved_phenomena: u32,
 }
 
 impl Default for Rules {
@@ -70,6 +72,7 @@ impl Default for Rules {
             max_reactions_per_tick: 64,
             max_deferred_reactions: 64,
             max_lineage_depth: 4,
+            reserved_phenomena: 0,
         }
     }
 }
@@ -165,6 +168,78 @@ struct RawPack {
 struct RawEnvironment {
     kind: String,
     phenomenon: String,
+}
+
+/// Only an action output may create a source: reactions, residue, Draw and ruptures
+/// would otherwise make a second one outside the one-per-owner rule (R51-C02).
+fn validate_sources(
+    phenomena: &[PhenomenonDef],
+    reactions: &[crate::reaction::Rule],
+    actions: &[Action],
+    errors: &mut Vec<String>,
+) {
+    // Emitters follow the same rule as sources: no second route to create one.
+    for p in phenomena {
+        for e in &p.emit {
+            let Some(child) = e.spawn.and_then(|id| phenomena.get(id.0 as usize)) else {
+                continue;
+            };
+            if child.source || !child.emit.is_empty() {
+                errors.push(format!(
+                    "phenomena ({:?}): emit: child {:?} may not be a source or an emitter",
+                    p.name, child.name
+                ));
+            }
+            let live = (child.lifetime as u64).div_ceil(e.every.max(1) as u64) * e.count as u64;
+            if child.permanent || live > MAX_EMIT_LIVE {
+                errors.push(format!(
+                    "phenomena ({:?}): emit: child {:?} could keep more than {MAX_EMIT_LIVE} alive",
+                    p.name, child.name
+                ));
+            }
+        }
+    }
+    let mut forbid = |id: PhenomenonId, at: String| {
+        if let Some(d) = phenomena
+            .get(id.0 as usize)
+            .filter(|d| d.source || !d.emit.is_empty())
+        {
+            errors.push(format!(
+                "{at}: source: {:?} (a source or emitter) can only be spawned by an action output",
+                d.name
+            ));
+        }
+    };
+    for r in reactions {
+        for o in &r.outputs {
+            match *o {
+                crate::reaction::RuleOutput::Transform { into, .. } => {
+                    forbid(into, format!("reactions ({:?})", r.name))
+                }
+                crate::reaction::RuleOutput::SpawnField { phenomenon, .. } => {
+                    forbid(phenomenon, format!("reactions ({:?})", r.name))
+                }
+                _ => {}
+            }
+        }
+    }
+    for p in phenomena {
+        if let Some(r) = p.on_vent.and_then(|v| v.residue) {
+            forbid(r, format!("phenomena ({:?}) on_vent.residue", p.name));
+        }
+        if let Some(s) = p.on_draw.and_then(|d| d.spawn) {
+            forbid(s, format!("phenomena ({:?}) on_draw.spawn", p.name));
+        }
+    }
+    for a in actions {
+        let spawn = a
+            .manipulate
+            .as_ref()
+            .and_then(|m| m.rupture.and_then(|r| r.spawn));
+        if let Some(s) = spawn {
+            forbid(s, format!("actions ({:?}) rupture.spawn", a.name));
+        }
+    }
 }
 
 /// Element: opaque id plus property tags (v4). Core code never matches element names.
@@ -285,6 +360,9 @@ impl Pack {
                  max_lineage_depth in [1, 16]"
                     .into(),
             );
+        }
+        if r.reserved_phenomena >= r.max_phenomena {
+            errors.push("rules: source: reserved_phenomena must be below max_phenomena".into());
         }
         check_names("slots", &raw.slots, MAX_SLOTS, &mut errors);
         let action_names: Vec<String> = raw.actions.iter().map(|a| a.id().to_string()).collect();
@@ -450,6 +528,7 @@ impl Pack {
             },
             &mut errors,
         );
+        validate_sources(&phenomena, &reactions, &actions, &mut errors);
         if !errors.is_empty() {
             return Err(PackError { errors });
         }

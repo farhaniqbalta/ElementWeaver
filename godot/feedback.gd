@@ -21,6 +21,7 @@ const FLOAT_STRIDE := 11
 const EVENT_STRIDE := 8
 const EV_DAMAGED := 2
 const EV_DIED := 3
+const EV_ACTION_STARTED := 4
 const EV_REACTION := 9
 const EV_MANIPULATE := 10
 const FIELD_STRIDE := 14 # contract v7 phenomena record
@@ -85,6 +86,17 @@ func setup(p_sim, p_camera: Camera2D, p_pad) -> void:
 		players.append(a)
 
 
+## One low cue when the player's Ultimate starts (same bounded voice pool).
+func _ultimate_cue() -> void:
+	if not is_inside_tree():
+		return # headless tests
+	var a := players[next_player]
+	next_player = (next_player + 1) % players.size()
+	a.volume_db = sound_volume_db
+	a.pitch_scale = 0.45
+	a.play()
+
+
 ## Drop per-world decoration (new encounter or world).
 func reset() -> void:
 	fields = PackedFloat32Array()
@@ -134,6 +146,9 @@ func update_frame(delta: float, events: PackedInt32Array, p_ints: PackedInt32Arr
 				trauma = minf(1.0, trauma + 0.25 + 0.5 * strength)
 		elif t == EV_DIED and defeat_rings:
 			dead[_key(events[i + 1], events[i + 2])] = true
+		elif t == EV_ACTION_STARTED and Vector2i(events[i + 1], events[i + 2]) == player_key:
+			if _hitbox(events[i + 7]).get("ultimate", false):
+				_ultimate_cue()
 		elif t == EV_REACTION or t == EV_MANIPULATE:
 			# Position travels in the event's c pair (contract v6).
 			_cue(Vector2(events[i + 5], events[i + 6]), 0 if t == EV_REACTION else 1)
@@ -334,6 +349,14 @@ func _draw_action(hb: Dictionary, pos: Vector2, aim: Vector2, reach: float, phas
 			draw_arc(origin, float(end.range), aim.angle() - half - s, aim.angle() + half + s, 24, Color(col, 0.35), 1.5)
 
 
+## Ends of a line output's preview: centred `preview_offset` along the aim, oriented at
+## the output's turn from the aim.
+static func front_preview(p: Vector2, dir: Vector2, hb: Dictionary) -> PackedVector2Array:
+	var at: Vector2 = p + dir * float(hb.preview_offset)
+	var half := dir.rotated(float(hb.get("preview_turn", 0.0))) * float(hb.preview_length) / 2.0
+	return PackedVector2Array([at - half, at + half])
+
+
 ## Furthest point the hitbox reaches during its active phase (mirrors Hitbox::reach).
 static func reach_of(hb: Dictionary) -> float:
 	if hb.get("shape", "") == "circle":
@@ -382,9 +405,14 @@ func _draw_targeting() -> void:
 			# Point actions: show the chosen spot (|aim| = fraction of range).
 			var spot: Vector2 = p + dir * d.aim.length() * float(hb.point_range)
 			draw_line(p, spot, Color(1, 1, 1, 0.4), 2.0)
-			draw_arc(spot, float(hb.get("radius", 30.0)), 0, TAU, 32, Color(1, 1, 1, 0.7), 2.0)
+			draw_arc(spot, float(hb.get("preview_radius", hb.get("radius", 30.0))), 0, TAU, 48, Color(1, 1, 1, 0.7), 2.0)
+		elif hb.has("preview_length"):
+			# A line thrown along the aim, drawn at its starting point and orientation.
+			var line := front_preview(p, dir, hb)
+			draw_line(p, p + dir * 400.0, Color(1, 1, 1, 0.5), 3.0)
+			draw_line(line[0], line[1], Color(1, 1, 1, 0.8), 4.0)
 		else:
-			draw_line(p, p + dir * maxf(140.0, reach_of(hb)), Color(1, 1, 1, 0.5), 3.0)
+			draw_line(p, p + dir * maxf(140.0, float(hb.get("preview_reach", reach_of(hb)))), Color(1, 1, 1, 0.5), 3.0)
 
 
 ## Manipulate preview: the source the same resolver would pick (tap or current drag),

@@ -604,11 +604,20 @@ impl Sim {
     /// The player's base action id for `slot` (-1 = none), for slot-level indicators.
     #[func]
     fn player_slot_action(&self, slot: i64) -> i64 {
-        self.world
-            .entity(self.player)
-            .and_then(|e| self.pack.archetype_def(e.archetype))
+        let Some(e) = self.world.entity(self.player) else {
+            return -1;
+        };
+        // The active element's variant, so aim previews match what a press would start.
+        let element = e.loadout.as_ref().and_then(|l| l.active());
+        self.pack
+            .archetype_def(e.archetype)
             .and_then(|a| a.slots.get(slot as usize).copied().flatten())
-            .map_or(-1, |a| a.0 as i64)
+            .map_or(-1, |base| {
+                self.pack
+                    .action_def(base)
+                    .map_or(base, |d| d.variant_for(base, element))
+                    .0 as i64
+            })
     }
 
     /// Player's carried element names (loadout order) and active index (-1 = none).
@@ -699,6 +708,33 @@ impl Sim {
             def.movement.lunge_speed * def.movement.lunge_ticks as f32 * game_core::DT,
         );
         d.set("lunge_from", def.movement.lunge_from as i64);
+        d.set("ultimate", def.meter_cost > 0.0);
+        // What the action's first output creates, for the drag preview (R51-C02).
+        if let Some(o) = def.outputs.first() {
+            if let Some(p) = self.pack.phenomenon_def(o.phenomenon) {
+                d.set("preview_offset", o.offset);
+                match p.shape {
+                    game_core::phenomena::Shape::Circle { radius } => {
+                        d.set("preview_radius", radius);
+                    }
+                    game_core::phenomena::Shape::Line { length, width } => {
+                        d.set("preview_length", length);
+                        d.set("preview_width", width);
+                        d.set("preview_turn", o.turn); // radians from the aim
+                    }
+                }
+                // An emitter whose bursts march outward (eruptions): how far they go.
+                let reach = p
+                    .emit
+                    .iter()
+                    .filter_map(|e| e.burst.map(|b| (e, b)))
+                    .flat_map(|(e, b)| e.at.iter().map(move |at| at.x + b.radius))
+                    .fold(0.0f32, f32::max);
+                if reach > 0.0 {
+                    d.set("preview_reach", reach);
+                }
+            }
+        }
         let hb = def.hitbox;
         if let Some(h) = hb {
             d.set("damage", h.damage() as i64);

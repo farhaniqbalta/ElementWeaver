@@ -110,10 +110,10 @@ var lat_samples := PackedFloat32Array()
 const BENCH_COUNTS := [300, 1000, 3000, 10000]
 const BENCH_WARMUP := 1.0
 const BENCH_SECONDS := 5.0
-const HORDE_WORKLOADS := ["horde300", "horde500", "concentrated300", "dense", "dense_designed", "overlap", "concentrated_force", "horde500_fw", "horde500_ea"]
+const HORDE_WORKLOADS := ["horde300", "horde500", "concentrated300", "dense", "dense_designed", "overlap", "concentrated_force", "horde500_fw", "horde500_ea", "ult500_fw", "ult500_ea"]
 # Quick sweep: only workloads whose content changed since the last device run (the M4
 # workloads are unchanged and already measured), one health-bar mode. ~50 s.
-const QUICK_WORKLOADS := ["overlap", "concentrated_force", "horde500_fw", "horde500_ea"]
+const QUICK_WORKLOADS := ["overlap", "concentrated_force", "horde500_fw", "horde500_ea", "ult500_fw", "ult500_ea"]
 var bench_quick := false
 const HORDE_WARMUP := 3.0
 const HORDE_SECONDS := 20.0
@@ -296,7 +296,11 @@ func _set_field_styles() -> void:
 		var hot := tags.has("hot")
 		var wet := tags.has("wet")
 		# Strike waves carry no element tags (no reactions); colour them by element name.
-		var wave: Dictionary = {"fire_wave": [Color(1.0, 0.45, 0.1), 0.0], "tide_wave": [Color(0.25, 0.55, 1.0), 1.0], "gale": [Color(0.85, 1.0, 0.95), 1.0]}
+		# Ultimate sources and their products (R51-C02) are untagged too: kind 4 rain,
+		# kind 5 cyclone, kind 3 ground.
+		var wave: Dictionary = {"fire_wave": [Color(1.0, 0.45, 0.1), 0.0], "tide_wave": [Color(0.25, 0.55, 1.0), 1.0], "gale": [Color(0.85, 1.0, 0.95), 1.0],
+			"inferno_front": [Color(1.0, 0.35, 0.05), 0.0], "torrent": [Color(0.35, 0.6, 1.0), 4.0], "tempest": [Color(0.8, 1.0, 0.95), 5.0],
+			"cataclysm": [Color(0.8, 0.65, 0.45), 1.0], "crater": [Color(0.9, 0.7, 0.4), 1.0]}
 		if wave.has(info.get("name", "")):
 			colors.append(wave[info.name][0])
 			kinds.append(wave[info.name][1])

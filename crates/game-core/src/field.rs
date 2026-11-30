@@ -19,6 +19,21 @@ use std::sync::Arc;
 
 /// Modifier sources at or above this value are reserved for statuses (status id added).
 pub const STATUS_MODIFIER_SOURCE: u32 = 0xFFFF_0000;
+/// Unit vector a quarter turn from the radius `r` (zero at the centre).
+fn tangent(r: Vec2) -> Vec2 {
+    Vec2::new(-r.y, r.x).normalize_or(Vec2::ZERO)
+}
+
+/// One position an emitter produces this tick, applied after motion and expiry.
+struct Emission {
+    spawn: Option<PhenomenonId>,
+    burst: Option<crate::phenomena::EmitBurst>,
+    pos: Vec2,
+    angle: f32,
+    origin: Origin,
+    meter: bool,
+}
+
 /// Contributors kept per field (oldest first; later ones are dropped).
 pub const MAX_CONTRIBUTORS: usize = 4;
 
@@ -58,7 +73,7 @@ pub struct Field {
     pub hit: Vec<EntityId>,
 }
 
-/// A piercing wave spends itself (ends) after hitting this many actors.
+/// Default hit limit of a piercing wave (`projectile.max_hits`); it ends at the limit.
 pub const MAX_PIERCE_HITS: usize = 16;
 
 /// What created a field and who answers for it.
@@ -230,8 +245,9 @@ pub struct ActiveStatus {
 }
 
 impl World {
-    /// Spawn a phenomenon. Refused (None, counted) when `rules.max_phenomena` fields are
-    /// live; panics on a def id not from this pack (caller bug).
+    /// Spawn a phenomenon. Refused (None, counted) at the store limit for its kind
+    /// ([`World::field_cap`]); a source first replaces its owner's previous one. Panics on
+    /// a def id not from this pack (caller bug).
     pub fn spawn_field(&mut self, def: PhenomenonId, pos: Vec2, origin: Origin) -> Option<FieldId> {
         self.spawn_field_oriented(def, pos, 0.0, origin)
     }
@@ -248,7 +264,20 @@ impl World {
             .pack
             .phenomenon_def(def)
             .expect("phenomenon id from this pack");
-        if self.fields.len() >= self.pack.rules().max_phenomena as usize {
+        let (source, lifetime) = (d.source, d.lifetime);
+        if source && origin.owner != EntityId::NONE {
+            // One live source per (owner, definition): a new cast ends the old one.
+            let old: Vec<FieldId> = self
+                .fields
+                .iter()
+                .filter(|(_, f)| f.def == def && f.owner == origin.owner)
+                .map(|(id, _)| id)
+                .collect();
+            for id in old {
+                self.end_field(id, false);
+            }
+        }
+        if self.fields.len() >= self.field_cap(source) {
             self.refused_fields += 1;
             return None;
         }
@@ -266,7 +295,7 @@ impl World {
             prev_pos: pos,
             vel: Vec2::ZERO,
             angle,
-            remaining: d.lifetime,
+            remaining: lifetime,
             age: 0,
             owner: origin.owner,
             owner_team: origin.owner_team,
@@ -281,6 +310,18 @@ impl World {
         });
         self.events.push(Event::FieldSpawned { field: id, def });
         Some(id)
+    }
+
+    /// Spawns refused because the store was full (hashed).
+    pub fn refused_fields(&self) -> u64 {
+        self.refused_fields
+    }
+
+    /// Live-field limit: `max_phenomena`, minus the reserved slots for non-sources.
+    pub fn field_cap(&self, source: bool) -> usize {
+        let r = self.pack.rules();
+        let reserved = if source { 0 } else { r.reserved_phenomena };
+        (r.max_phenomena - reserved) as usize
     }
 
     /// Remove a field. `consumed` distinguishes reactions/manipulation from expiry.
@@ -351,6 +392,9 @@ impl World {
         let pack = Arc::clone(&self.pack);
         // Motion and lifetime.
         let mut expired = Vec::new();
+        let mut emissions: Vec<Emission> = Vec::new();
+        let mut swirls = Vec::new(); // (centre, angle, shape, swirl, team)
+        let mut turners = Vec::new(); // (centre, angle, shape, team, credited)
         let ids: Vec<FieldId> = self.fields.iter().map(|(id, _)| id).collect();
         let (w, h) = (self.cfg.width, self.cfg.height);
         // Attraction wells: (centre, angle, shape, pull, team, own id)
@@ -415,15 +459,54 @@ impl World {
                     f.owner_team,
                 ));
             }
-            f.pos += f.vel * crate::clock::DT;
-            f.pos.x = f.pos.x.clamp(0.0, w);
-            f.pos.y = f.pos.y.clamp(0.0, h);
+            let to = f.pos + f.vel * crate::clock::DT;
+            f.pos = Vec2::new(to.x.clamp(0.0, w), to.y.clamp(0.0, h));
+            // A travelling source that reaches the arena edge is over: it stops emitting
+            // and lives one more tick, so this tick's hits still land.
+            let walled = def.source && def.projectile.is_some() && f.pos != to;
+            if walled {
+                f.remaining = f.remaining.min(2);
+            }
             f.age += 1;
+            for rule in def.emit.iter().filter(|_| !walled) {
+                if f.age < rule.start || !(f.age - rule.start).is_multiple_of(rule.every) {
+                    continue;
+                }
+                let k = ((f.age - rule.start) / rule.every) as usize;
+                let (sin, cos) = f.angle.sin_cos();
+                for i in 0..rule.count as usize {
+                    let p = rule.at[(k * rule.count as usize + i) % rule.at.len()];
+                    let pos = f.pos + Vec2::new(p.x * cos - p.y * sin, p.x * sin + p.y * cos);
+                    if pos.x <= 0.0 || pos.x >= w || pos.y <= 0.0 || pos.y >= h {
+                        continue; // never pile children onto the arena edge
+                    }
+                    let origin = Origin {
+                        owner: f.owner,
+                        owner_team: f.owner_team,
+                        credited: f.credited,
+                        lineage: f.lineage,
+                    };
+                    emissions.push(Emission {
+                        spawn: rule.spawn,
+                        burst: rule.burst,
+                        pos,
+                        angle: f.angle + rule.turn,
+                        origin,
+                        meter: def.meter,
+                    });
+                }
+            }
             if !def.permanent {
                 f.remaining = f.remaining.saturating_sub(1);
                 if f.remaining == 0 {
                     expired.push(id);
                 }
+            }
+            if def.turns_projectiles {
+                turners.push((f.pos, f.angle, def.shape, f.owner_team, f.credited));
+            }
+            if def.swirl > 0.0 {
+                swirls.push((f.pos, f.angle, def.shape, def.swirl, f.owner_team));
             }
             if def.pull > 0.0 {
                 wells.push((f.pos, f.angle, def.shape, def.pull, f.owner_team, id));
@@ -432,15 +515,61 @@ impl World {
         for id in expired {
             self.end_field(id, false);
         }
+        // Emitter output, after expiry (freed slots are usable): child, then burst.
+        for e in emissions {
+            if let Some(child) = e.spawn {
+                self.spawn_field_oriented(child, e.pos, e.angle, e.origin);
+            }
+            if let Some(b) = e.burst {
+                self.radial_effect(
+                    e.pos, b.radius, b.damage, b.impulse, None, e.origin, e.meter,
+                );
+            }
+        }
+        // Turning: a hostile projectile inside a turner changes sides and leaves along
+        // the tangent. Afterwards it is on that team, so it is turned only once. Sources
+        // are never turned; hit history is kept.
+        for (c, angle, shape, team, credited) in turners {
+            for &id in &ids {
+                let Some(f) = self.fields.get_mut(id) else {
+                    continue;
+                };
+                let def = pack.phenomenon_def(f.def).expect("pack phenomenon");
+                if def.projectile.is_none()
+                    || def.source
+                    || f.owner_team == team
+                    || !shape.touches(c, angle, f.pos, 0.0)
+                {
+                    continue;
+                }
+                let speed = f.vel.length().min(def.shape.max_untunnelled_speed());
+                // At the exact centre there is no tangent: turn the velocity instead.
+                let out = tangent(f.pos - c);
+                let out = if out == Vec2::ZERO {
+                    tangent(f.vel)
+                } else {
+                    out
+                };
+                f.owner_team = team;
+                f.credited = credited;
+                if f.contributors.len() < MAX_CONTRIBUTORS && !f.contributors.contains(&credited) {
+                    f.contributors.push(credited);
+                }
+                f.draw = None;
+                f.vel = out * speed;
+            }
+        }
         // Projectiles: hit the first non-team actor touched (lowest slot), then consumed.
         // Piercing ones hit every touched actor not hit before (slot order) and travel on.
         self.ensure_grid();
+        // (field, target, projectile, direction, origin, charges meter)
         let mut proj_hits: Vec<(
             FieldId,
             EntityId,
             crate::phenomena::Projectile,
             Vec2,
             Origin,
+            bool,
         )> = Vec::new();
         let mut touched: Vec<u32> = Vec::new();
         for (fid, f) in self.fields.iter() {
@@ -463,7 +592,7 @@ impl World {
                 });
             touched.sort_unstable();
             let room = if pr.pierce {
-                MAX_PIERCE_HITS.saturating_sub(f.hit.len())
+                (pr.max_hits as usize).saturating_sub(f.hit.len())
             } else {
                 1
             };
@@ -476,10 +605,10 @@ impl World {
             let dir = f.vel.normalize_or(Vec2::from_angle(f.angle));
             for &i in touched.iter().take(room) {
                 let target = self.entities.id_at(i).expect("live");
-                proj_hits.push((fid, target, pr, dir, origin));
+                proj_hits.push((fid, target, pr, dir, origin, def.meter));
             }
         }
-        for (fid, target, pr, dir, o) in proj_hits {
+        for (fid, target, pr, dir, o, meter) in proj_hits {
             if let Some(e) = self.entities.get_mut(target) {
                 if e.motion != crate::entity::Motion::Static && pr.impulse > 0.0 {
                     e.vel += dir * (pr.impulse / e.stats.get(StatId::Mass));
@@ -491,11 +620,12 @@ impl World {
                 owner: o.owner,
                 owner_team: o.owner_team,
                 credited: o.credited,
+                meter,
             });
             let spent = match self.fields.get_mut(fid) {
                 Some(f) if pr.pierce => {
                     f.hit.push(target);
-                    f.hit.len() >= MAX_PIERCE_HITS
+                    f.hit.len() >= pr.max_hits as usize
                 }
                 _ => true,
             };
@@ -569,8 +699,28 @@ impl World {
             }
         }
 
+        // Swirl: bodies inside circle the centre at least at `swirl / mass` (fields are
+        // never swirled, so nothing orbits forever).
+        for (c, angle, shape, swirl, team) in swirls {
+            for e in self.entities.iter_mut() {
+                if e.motion == crate::entity::Motion::Static
+                    || Some(e.team) == team
+                    || !shape.touches(c, angle, e.pos, e.radius())
+                {
+                    continue;
+                }
+                let tangent = tangent(e.pos - c);
+                let target = swirl / e.stats.get(StatId::Mass);
+                let along = e.vel.dot(tangent);
+                if along < target {
+                    e.vel += tangent * (target - along);
+                }
+            }
+        }
+
         // Periodic effects on actors inside each field.
         struct Effect {
+            meter: bool,
             target: EntityId,
             damage: i32,
             status: Option<(crate::phenomena::StatusId, u32)>,
@@ -603,6 +753,7 @@ impl World {
             for &i in &near {
                 let target = self.entities.id_at(i).expect("live");
                 effects.push(Effect {
+                    meter: d.meter,
                     target,
                     damage: t.damage,
                     status: t.status.map(|s| (s, t.status_ticks)),
@@ -623,6 +774,7 @@ impl World {
                     owner: fx.owner,
                     owner_team: fx.owner_team,
                     credited: fx.credited,
+                    meter: fx.meter,
                 });
             }
         }
@@ -646,6 +798,7 @@ impl World {
                         owner: EntityId::NONE,
                         owner_team: s.owner_team,
                         credited: s.credited,
+                        meter: true,
                     });
                 }
                 if s.remaining == 0 {

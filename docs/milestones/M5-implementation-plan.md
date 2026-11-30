@@ -13,6 +13,8 @@
 
 Every number below is a **provisional default** in pack data.
 
+**2026-12-01:** the element Ultimate refinement ([R51-C02](../design-decisions.md#r51-c02)) has its own [design](../superpowers/specs/2026-12-01-m5-ultimates-design.md) and [plan](../superpowers/plans/2026-12-01-m5-ultimates.md). Ultimate "candidates" in step 9 below were never built; that plan delivers them.
+
 ## 1. Shape of the work
 M5 splits into two halves with a gameplay checkpoint between them ([R51-D02](../design-decisions.md#r51-d02)):
 

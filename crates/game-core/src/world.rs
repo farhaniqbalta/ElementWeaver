@@ -153,6 +153,8 @@ pub struct Hit {
     pub owner: EntityId,
     pub owner_team: Option<TeamId>,
     pub credited: EntityId,
+    /// Whether the damage charges `credited`'s Ultimate meter (R51-C02).
+    pub meter: bool,
 }
 
 pub struct World {
@@ -188,7 +190,7 @@ pub struct World {
     pub diagnostics: Diagnostics,
     /// Phenomena (fields), M5.
     pub(crate) fields: crate::field::Fields,
-    /// Field spawns refused by `rules.max_phenomena` (hashed).
+    /// Field spawns refused at the store limit (`field_cap`) (hashed).
     pub(crate) refused_fields: u64,
     pub(crate) reactions: crate::reaction::ReactionState,
     /// Environment sources already spawned in this world (hashed).
@@ -426,7 +428,9 @@ impl World {
             .get_mut(hit.credited)
             .and_then(|e| e.actions.as_mut())
         {
-            st.meter = (st.meter + amount as f32 * rate).min(cap);
+            if hit.meter {
+                st.meter = (st.meter + amount as f32 * rate).min(cap);
+            }
         }
         true
     }
@@ -685,12 +689,13 @@ impl World {
         }
 
         // C2) outputs: spawn phenomena once, when the action reaches its active phase.
-        // (phenomenon, position, origin, aim, launch speed)
+        // (phenomenon, position, origin, aim, launch speed, turn)
         let mut spawns: Vec<(
             crate::phenomena::PhenomenonId,
             Vec2,
             crate::field::Origin,
             Vec2,
+            f32,
             f32,
         )> = Vec::new();
         let mut manips: Vec<(EntityId, ActionId, ResolvedAim)> = Vec::new();
@@ -743,12 +748,13 @@ impl World {
                         origin,
                         c.aim,
                         o.speed,
+                        o.turn,
                     ));
                 }
             }
         }
-        for (def, pos, origin, aim, speed) in spawns {
-            let angle = aim.y.atan2(aim.x);
+        for (def, pos, origin, aim, speed, turn) in spawns {
+            let angle = aim.y.atan2(aim.x) + turn;
             if let Some(id) = self.spawn_field_oriented(def, pos, angle, origin) {
                 if speed > 0.0 {
                     if let Some(f) = self.fields.get_mut(id) {
@@ -825,6 +831,7 @@ impl World {
                 owner: aid,
                 owner_team: Some(team),
                 credited: aid,
+                meter: true,
             });
             if landed {
                 // Core-owned impact response: hitstop on both, knockback on the target.
@@ -1034,6 +1041,7 @@ impl World {
                     owner: c.actor,
                     owner_team,
                     credited: c.actor,
+                    meter: true,
                 });
             }
             CommandKind::AddModifier { modifier } => {
@@ -1524,6 +1532,7 @@ mod tests {
             owner,
             owner_team: w.entity(owner).map(|e| e.team),
             credited: owner,
+            meter: true,
         }
     }
 

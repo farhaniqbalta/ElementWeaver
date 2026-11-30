@@ -28,6 +28,7 @@ func _initialize() -> void:
 	ok = _expect(off.rings == 0, "rings disabled -> none spawned") and ok
 	ok = _check_unseen_defeat() and ok
 	ok = _check_progressive_geometry() and ok
+	ok = _check_front_preview() and ok
 	print("FEEDBACK %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -117,4 +118,16 @@ func _check_progressive_geometry() -> bool:
 	ok = _expect(is_equal_approx(fb.geometry_at(front, 0.5).offset, 130.0), "circle travels") and ok
 	ok = _expect(is_equal_approx(fb.geometry_at(wave, 0.5).range, 140.0), "arc extends") and ok
 	ok = _expect(is_equal_approx(fb.geometry_at(wave, 1.0).rot, deg_to_rad(55.0)), "arc sweeps") and ok
+	return ok
+
+
+## The drag preview of a thrown line follows the output's orientation, not a fixed 90 deg.
+func _check_front_preview() -> bool:
+	var fb = load("res://feedback.gd")
+	var hb := {"preview_length": 520.0, "preview_offset": 80.0, "preview_turn": PI / 2.0}
+	var across: PackedVector2Array = fb.front_preview(Vector2.ZERO, Vector2(1, 0), hb)
+	var ok := _expect(across[0].is_equal_approx(Vector2(80, -260)) and across[1].is_equal_approx(Vector2(80, 260)), "turned 90: across the aim %s" % across)
+	hb.preview_turn = 0.0
+	var along: PackedVector2Array = fb.front_preview(Vector2.ZERO, Vector2(1, 0), hb)
+	ok = _expect(along[0].is_equal_approx(Vector2(-180, 0)) and along[1].is_equal_approx(Vector2(340, 0)), "no turn: along the aim %s" % along) and ok
 	return ok

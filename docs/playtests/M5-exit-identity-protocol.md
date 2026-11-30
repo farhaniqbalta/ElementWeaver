@@ -38,7 +38,11 @@
    - Try Air Carry on a wave.
    - Judge motion and geometry, not the placeholder look.
    - Note whether the residue makes Steam appear too easily (balance deferred).
-4. **Debrief:**
+4. **Ultimates ([R51-C02](../design-decisions.md#r51-c02)),** after the element Ultimate build:
+   - Cast each Ultimate once with no preparation.
+   - Then try: Torrential Dominion then Fire (Steam, then Vent it); Infernal Tide across water; embers then Cataclysm (magma seam); water then Cataclysm (mud trench); Tempest near patches and enemy bolts.
+   - Ask: Does each feel like a meaningful reward? Are the four recognisably different? Does Water feel like a torrential storm, Fire like bending rather than shooting, Earth weighty, Air like commanding momentum? Are persistent effects enjoyable while you keep fighting? Do reactions add excitement? Readable in dense combat? Any clearly less rewarding? Do you want to cast them again?
+5. **Debrief:**
    - How does each element feel different? Which pair was most fun, and which felt weak?
    - Did Steam feel like the only answer?
    - Was anything unreadable?

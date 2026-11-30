@@ -3,9 +3,10 @@
 //! numbers are relative indicators only, never device results (ADR 0003).
 //!
 //! Usage: cargo run --release -p game-core --example magic_stress [-- <case|all> [seconds]]
-//! Cases: dense_overlap, saturation, full_store, carry_churn.
+//! Cases: dense_overlap, saturation, full_store, carry_churn, ult_full_store.
 
 use game_core::field::Origin;
+use game_core::world::Hit;
 use game_core::{Command, CommandKind, EntityId, Pack, Vec2, World};
 use std::sync::Arc;
 use std::time::Instant;
@@ -56,9 +57,16 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let secs: u64 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(20);
     let pack = Arc::new(Pack::from_json(PACK).expect("shipped pack"));
-    let cap = pack.rules().max_phenomena as usize;
+    // Ordinary spawns stop at the effective cap (reserved slots are for sources).
+    let cap = (pack.rules().max_phenomena - pack.rules().reserved_phenomena) as usize;
     println!("magic_stress window={secs}s max_phenomena={cap} (sim only, relative)");
-    for case in ["dense_overlap", "saturation", "full_store", "carry_churn"] {
+    for case in [
+        "dense_overlap",
+        "saturation",
+        "full_store",
+        "carry_churn",
+        "ult_full_store",
+    ] {
         if args.first().is_some_and(|a| a != "all" && a != case) {
             continue;
         }
@@ -67,6 +75,10 @@ fn main() {
         let p = w.spawn_actor(pack.archetype("player").unwrap(), start);
         if case == "carry_churn" {
             w.set_loadout(p, &[pack.element("air").unwrap()]);
+        }
+        if case == "ult_full_store" {
+            let els = ["water", "fire"].map(|e| pack.element(e).unwrap());
+            w.set_loadout(p, &els);
         }
         let o = Origin {
             owner: p,
@@ -85,6 +97,8 @@ fn main() {
         let far = start + Vec2::new(-500.0, -500.0);
         let mut tick_us = Vec::new();
         let mut fields = 0usize;
+        let mut casts = 0usize; // Ultimate sources created
+        let (mut starts, mut peak_sources, mut peak_fields) = (0usize, 0usize, 0usize);
         let ticks = secs * 60;
         for t in 0..ticks {
             match case {
@@ -140,6 +154,35 @@ fn main() {
                         press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
                     }
                 }
+                // The store is kept full of inert fields while Ultimates are cast into a
+                // dummy crowd every 2 s, alternating elements: sources take the reserved
+                // slots, their children are skipped.
+                "ult_full_store" => {
+                    while w.fields().iter().count() < cap {
+                        put(&mut w, "crosswind", far, Origin::ENVIRONMENT);
+                    }
+                    if t % 120 == 0 {
+                        let dummy = pack.archetype("dummy").unwrap();
+                        let d = w.spawn_actor(dummy, centre);
+                        let team = w.entity(p).map(|e| e.team);
+                        w.deal_damage(Hit {
+                            target: d,
+                            amount: 100,
+                            owner: p,
+                            owner_team: team,
+                            credited: p,
+                            meter: true,
+                        });
+                        w.submit(Command {
+                            tick: w.tick(),
+                            actor: p,
+                            kind: CommandKind::SelectElement {
+                                index: ((t / 120) % 2) as u8,
+                            },
+                        });
+                        press(&mut w, p, "ultimate", Vec2::new(0.0, -0.7));
+                    }
+                }
                 _ => unreachable!(),
             }
             let t0 = Instant::now();
@@ -148,18 +191,40 @@ fn main() {
             fields += w.fields().iter().count();
             let mut ev = Vec::new();
             w.drain_events(&mut ev);
+            starts += ev
+                .iter()
+                .filter(|e| {
+                    matches!(e, game_core::world::Event::ActionStarted { action, .. }
+                        if pack.action_def(*action).is_some_and(|d| d.name.starts_with("ult_")))
+                })
+                .count();
+            peak_fields = peak_fields.max(w.fields().len());
+            peak_sources = peak_sources.max(
+                w.fields()
+                    .iter()
+                    .filter(|(_, f)| pack.phenomenon_def(f.def).is_some_and(|d| d.source))
+                    .count(),
+            );
+            casts += ev
+                .iter()
+                .filter(|e| {
+                    matches!(e, game_core::world::Event::FieldSpawned { def, .. }
+                        if pack.phenomenon_def(*def).is_some_and(|d| d.source))
+                })
+                .count();
         }
         let (ex, tr, dr, cl) = w.reaction_counters();
         let seams = pack
             .phenomenon("magma_seam")
             .map_or(0, |d| w.fields().iter().filter(|(_, f)| f.def == d).count());
         println!(
-            "{case:14} fields avg={:.0} | tick_us p50={:.0} p99={:.0} max={:.0} | reactions={ex} truncated={tr} dropped={dr} cascade_limited={cl} capacity_blocked={} | live seams={seams} | hash={:x}",
+            "{case:14} fields avg={:.0} | tick_us p50={:.0} p99={:.0} max={:.0} | reactions={ex} truncated={tr} dropped={dr} cascade_limited={cl} capacity_blocked={} | live seams={seams} ults={starts} sources={casts} peak_sources={peak_sources} peak_fields={peak_fields} refused={} | hash={:x}",
             fields as f32 / ticks as f32,
             pct(&mut tick_us, 0.5),
             pct(&mut tick_us, 0.99),
             pct(&mut tick_us, 1.0),
             w.reaction_capacity_blocked(),
+            w.refused_fields(),
             w.state_hash()
         );
     }

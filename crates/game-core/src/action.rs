@@ -334,6 +334,8 @@ pub struct Output {
     pub spacing: f32,
     /// Initial speed along the aim (projectiles); 0 = stationary.
     pub speed: f32,
+    /// Orientation relative to the aim, radians (velocity still follows the aim).
+    pub turn: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -483,6 +485,8 @@ pub(crate) struct RawOutput {
     spacing: f32,
     #[serde(default)]
     speed: f32,
+    #[serde(default)]
+    turn_deg: f32,
 }
 
 fn aim_point() -> OutputWhere {
@@ -713,9 +717,10 @@ pub(crate) fn build_actions(
                 || !(o.offset.is_finite() && o.offset.abs() <= 1024.0)
                 || !(0.0..=512.0).contains(&o.spacing)
                 || !(0.0..=4000.0).contains(&o.speed)
+                || !(-360.0..=360.0).contains(&o.turn_deg)
             {
                 errors.push(format!(
-                    "{at}: outputs[{oi}]: count in [1, 8], |offset| <= 1024, spacing in [0, 512]"
+                    "{at}: outputs[{oi}]: count in [1, 8], |offset| <= 1024, spacing in [0, 512], speed in [0, 4000], |turn_deg| <= 360"
                 ));
             }
             if let Some(d) = p.map(|i| &phenomena[i]) {
@@ -735,6 +740,7 @@ pub(crate) fn build_actions(
                 count: o.count,
                 spacing: o.spacing,
                 speed: o.speed,
+                turn: o.turn_deg.to_radians(),
             });
         }
         let manipulate = a.manipulate.as_ref().map(|m| {
@@ -822,6 +828,20 @@ pub(crate) fn build_actions(
             point_range: a.point_range,
             on_hit: a.on_hit,
         });
+    }
+    // Readiness and cost come from the resolved (variant) action, so a variant with a
+    // cheaper cost would be a discounted or free Ultimate (R51-C02).
+    for a in &out {
+        for &(_, v) in &a.variants {
+            if let Some(var) = out.get(v.0 as usize) {
+                if var.meter_cost != a.meter_cost {
+                    errors.push(format!(
+                        "actions ({:?}): variant {:?}: meter_cost must match the base action ({})",
+                        a.name, var.name, a.meter_cost
+                    ));
+                }
+            }
+        }
     }
     out
 }

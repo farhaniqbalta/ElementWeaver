@@ -86,6 +86,15 @@ No new state was needed: "original owner" vs "current controller" is `owner` vs 
 
 The first cheap step, if device tails need it, is to skip pairs where neither phenomenon can take part in any rule. A spatial index comes after that.
 
+## Amendment 2026-12-01 (implemented on `m5-ultimates`): element Ultimate primitives
+For [R51-C02](../design-decisions.md#r51-c02); details in the [design §5](../superpowers/specs/2026-12-01-m5-ultimates-design.md#5-mechanism). All default to previous behaviour.
+
+27. **Repeating emitter:** a phenomenon may periodically create child phenomena and one-shot bursts at preset positions in its own frame (≤ 4 rules, ≤ 64 live children per rule, validated). No randomness or new runtime state. Children on or outside the arena edge are skipped, a travelling source ends there, and a full store skips and counts children.
+28. **Pierce limit and orientation:** `projectile.max_hits` (default 16, ≤ 1024); action outputs may turn the spawned field relative to the aim.
+29. **Swirl and turning:** `swirl` moves non-team bodies around a field's centre (mass-scaled; fields are not swirled). `turns_projectiles` changes a non-team projectile's side once and sends it along the tangent, keeping hit history and the tunnelling cap.
+30. **Sources:** `source` phenomena are created only by action outputs, one live per (owner, definition), cannot be consumed or transformed, carry no tags or Manipulate consequences, and may use `reserved_phenomena` slots. Every other spawn, **including the capacity preflight of item 24**, sees `max_phenomena − reserved_phenomena`.
+31. **Meter:** `meter: false` phenomena give no meter (ADR 0006 amendment) and may not apply damaging statuses.
+
 ## Measured
 - **Headless (Mac, relative):** the `overlap` workload (~200 fields, ~200 enemies) runs at tick p50 119 µs and p99 264 µs. The M4 workloads gained 3–8 µs at p50 from the status, field and reaction passes.
 - **Device:** see [bench/m5a](../bench/m5a.md) and [bench/m5b](../bench/m5b.md).

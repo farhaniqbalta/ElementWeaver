@@ -51,6 +51,8 @@ The selected baseline is **five primary action slots**: Strike, Control, Manipul
 | Dodge | Responsive evasive movement, independent of the active element by default. |
 | Ultimate | A dedicated, spectacular high-impact elemental ability suitable for horde combat and large reactions. |
 
+**Ultimate ([R51-C02](design-decisions.md#r51-c02), approved direction):** each element's variant is a distinct battlefield-scale technique built from data and reusable core primitives. Its own damage does not recharge the meter; reactions and Manipulate do. Persistent effects are bounded, keep their element, owner, team and credit after a swap or death, and never lock the player.
+
 Keep action definitions configurable and reusable across an open-ended element set. Do not hardcode the five-slot baseline as an architectural limit, or require a unique implementation for each element/action pair when shared primitives suffice. Ultimate availability, charge/cooldown/resource rules, exact ability variants, loadout capacity, touch placement, and balance remain open. A combat/reaction-charged ultimate meter is a candidate, not a finalized rule. The core owns eligibility, costs, timing, damage, combo continuity, and active effects for all actions; the presentation renders feedback and input controls. Test five-action touch usability and representative overlapping ultimate/reaction workloads on the reference iPad. Quality scaling must not change authoritative gameplay.
 
 ### Dynamic interactions

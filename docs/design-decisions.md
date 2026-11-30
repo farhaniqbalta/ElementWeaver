@@ -91,6 +91,24 @@ A subsequent owner clarification of R5.1 and the M5 combat foundation. It refine
 | 5 | Element-specific third combo stage for Earth/Air | "yes" | **Approved for implementation** (all four elements get a finisher). |
 | 6 | Hold-to-channel stream belongs with the open hold comparison | "okay" | **Candidate** in the experimental hold-to-repeat vs hold-to-heavy comparison. **Not built.** |
 
+### Element Ultimates (owner and designer, 2026-12-01)
+A refinement of M5, from the "M5 Ultimate Redesign" brief and the owner's answers to the [design](superpowers/specs/2026-12-01-m5-ultimates-design.md). **Implemented on `m5-ultimates` ([record](work/0018-m5-ultimates.md)); not validated through gameplay.**
+
+| ID | Status and limit of approval |
+| --- | --- |
+| <a id="r51-c02"></a>R51-C02 | **Approved direction:** element-specific, battlefield-scale Ultimates as the reward for combat. <ul><li>Distinct immediate and persistent behaviour: **Fire** advancing destruction, **Water** the longest-lasting torrential rainstorm (no lightning), **Earth** sequential seismic devastation, **Air** persistent motion control.</li><li>Independently satisfying; participates in the existing reactions (no Ultimate-only matrix); the player keeps fighting while effects persist.</li><li>**Meter (owner choice A):** the Ultimate's own damage and what it creates give no meter; reactions made from them and Manipulate's own hits do.</li><li>**One active Ultimate per element** per caster; different elements may overlap.</li><li>**Approach 1 (owner-approved):** a few reusable field primitives; content stays pack data.</li><li>**Owner-approved calls:** (1) a merely moved Ultimate patch still gives no meter; (2) a Tempest-turned enemy bolt does charge; (3) the base Ultimate (no element) keeps refunding, so M4 baselines stay comparable; (4) a cast is committed during wind-up, dodge can cancel after; (5) a few field slots are reserved for Ultimates.</li></ul> **Provisional:** names, durations, damage, coverage, commitment, replenishment rates, force strengths, residue quantities, instance limits, meter safeguards, presentation. |
+
+**PR #13 follow-up (owner, 2026-12-01):** the meter refill through reaction damage is **deferred to future game balancing** (unchanged); the reserved field capacity and best-effort secondary emissions are **accepted**.
+
+### M6 and M5 owner answers (2026-12-01)
+Recorded from the M6 brainstorming conversation. M6 design is paused while the M5 Ultimate refinement runs.
+
+| ID | Status and limit of approval |
+| --- | --- |
+| <a id="m6-d01"></a>M6-D01 | **Owner decision:** "I think 2 is enough". Two equipped elements. **Exception to M6 exit evidence:** the required two-versus-three comparison ([R05-D03](#r05-d03), [R07-D02](#r07-d02)) is **dropped by the owner and unrun**; it is not completed. |
+| <a id="m6-d02"></a>M6-D02 | **Owner-approved design:** one on-screen **swap button** (current element large, next small) plus the **Q** key, replacing the chips. A tap flips instantly with no cooldown or cost. An attack in progress keeps its element (old-colour ring until it ends); combos continue; a not-yet-started press comes out in the new element; swapping never cancels or recolours placed effects. A cooldown may be added if testing shows alternation dominates. |
+| <a id="m5-x01"></a>M5-X01 | **Owner statement:** "m5 identity check is fine". Recorded under [ADR 0009](decisions/0009-gameplay-quality-gates.md): required experiment **unrun** (no protocol record); experience: no recorded observations; **owner exception** so M6 design could proceed. It is **not** M5 gameplay acceptance. Retest trigger: the Ultimate refinement's device review. |
+
 The adopted [companion addendum](requirements-addendum-001-companion.md) governs temporary autonomous companions, data-defined signature elements and the default cap of one. The owner prefers automatic recovery. Expiration during recovery remains unresolved.
 
 ## Working decisions and open design

@@ -74,10 +74,22 @@ A subsequent owner clarification of R5.1 and the M5 combat foundation. It refine
 **Status of the work under R51-C01:**
 - **Approved:** the philosophy above.
 - **Candidates:** the per-element examples. None is a mandatory ability definition.
-- **Implemented (M5b, unvalidated):** a progressive hitbox primitive and Earth/Air Strike refinements ([work/0016](work/0016-m5b-earth-air.md#elemental-bending-refinement-r51-c01)).
-- **Proposed for review:** Fire/Water Strike refinements (M5a content passed its checkpoint, so it isn't changed without review). A piercing travelling-field primitive.
+- **Implemented (M5b, unvalidated):** a progressive hitbox primitive, a piercing travelling field, and Strike refinements for all four elements with finishers ([work/0016](work/0016-m5b-earth-air.md#elemental-bending-refinement-r51-c01)).
+- **Approved by the owner, then built:** Fire/Water Strike refinements, finishers, finisher residue (provisional) and the piercing travelling field (see the answers below).
+- **Candidate, not built:** a hold-to-channel stream.
 - **Experimental:** whether progressive geometry reads and feels like bending on touch, tested at the [M5 identity check](playtests/M5-exit-identity-protocol.md).
 - **Deferred:** terrain, walls, rising stone obstacles and production VFX (R11.1).
+
+**Owner answers on the R51-C01 refinement (2026-11-30)**, quoted:
+
+| # | Question | Answer | Recorded as |
+| --- | --- | --- | --- |
+| 1 | Progressive hitbox primitive | "accept" | **Owner-accepted primitive** (ADR 0011 item 19). ADR 0011 as a whole stays Proposed. |
+| 2 | Fire/Water Strike refinements | "apply" | **Approved for implementation:** stream / sweeping arc stages. Still unvalidated in play. |
+| 3 | Finishers leave a heat patch or wake | "it's cool detail, I would accept for now, we can adjust or balance again later, also it can be an idea for an upgrade" | **Provisional.** Balance later. **Progression candidate:** residue as a behaviour-changing upgrade (M8/R8.1; not built). |
+| 4 | Piercing travelling field (a wave that outlives the attack; Air can carry it) | "accept" | **Owner-accepted primitive** (ADR 0011 item 20). |
+| 5 | Element-specific third combo stage for Earth/Air | "yes" | **Approved for implementation** (all four elements get a finisher). |
+| 6 | Hold-to-channel stream belongs with the open hold comparison | "okay" | **Candidate** in the experimental hold-to-repeat vs hold-to-heavy comparison. **Not built.** |
 
 The adopted [companion addendum](requirements-addendum-001-companion.md) governs temporary autonomous companions, data-defined signature elements and the default cap of one. The owner prefers automatic recovery. Expiration during recovery remains unresolved.
 

@@ -2,7 +2,7 @@
 
 use game_core::field::{FieldId, Origin};
 use game_core::testing::{archetype, TEST_PACK_JSON};
-use game_core::world::{Event, World};
+use game_core::world::{Event, Hit, World};
 use game_core::{Command, CommandKind, ElementId, EntityId, Pack, Vec2};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -591,4 +591,342 @@ fn max_hits_out_of_range_is_rejected() {
             "{err:?}"
         );
     }
+}
+
+// --- Task 7: shipped Infernal Tide and Torrential Dominion ---
+
+const SHIPPED: &str = include_str!("../../../packs/gameplay/elemental/pack.json");
+
+/// Shipped graybox world: the player at the start carrying `elements`, plus actors at
+/// offsets from the start. Returns (world, player, start, targets).
+fn shipped(
+    elements: &[&str],
+    targets: &[(&str, f32, f32)],
+) -> (World, EntityId, Vec2, Vec<EntityId>) {
+    let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
+    let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
+    let start = w.map().unwrap().player_start;
+    let p = w.spawn_actor(pack.archetype("player").unwrap(), start);
+    let els: Vec<ElementId> = elements.iter().map(|e| pack.element(e).unwrap()).collect();
+    w.set_loadout(p, &els);
+    let ts = targets
+        .iter()
+        .map(|&(a, dx, dy)| w.spawn_actor(pack.archetype(a).unwrap(), start + Vec2::new(dx, dy)))
+        .collect();
+    (w, p, start, ts)
+}
+
+/// Fill the Ultimate meter by dealing 100 damage to temporary dummies.
+fn charge(w: &mut World, p: EntityId) {
+    let dummy = w.pack().archetype("dummy").unwrap();
+    let d = w.spawn_actor(dummy, Vec2::new(100.0, 100.0));
+    let team = w.entity(p).unwrap().team;
+    w.deal_damage(Hit {
+        target: d,
+        amount: 100,
+        owner: p,
+        owner_team: Some(team),
+        credited: p,
+        meter: true,
+    });
+    w.despawn(d);
+    assert_eq!(meter(w, p), 100.0);
+}
+
+fn cast(w: &mut World, p: EntityId, aim: Vec2) {
+    charge(w, p);
+    press(w, p, "ultimate", aim);
+}
+
+fn fields_of(w: &World, name: &str) -> Vec<(FieldId, Vec2)> {
+    let id = w.pack().phenomenon(name).unwrap();
+    w.fields()
+        .iter()
+        .filter(|(_, f)| f.def == id)
+        .map(|(i, f)| (i, f.pos))
+        .collect()
+}
+
+fn n(w: &World, name: &str) -> usize {
+    fields_of(w, name).len()
+}
+
+fn action_name(w: &World, p: EntityId) -> Option<String> {
+    let id = w.entity(p)?.actions.as_ref()?.current.as_ref()?.action;
+    Some(w.pack().action_def(id)?.name.clone())
+}
+
+fn drain(w: &mut World) -> Vec<Event> {
+    let mut ev = Vec::new();
+    w.drain_events(&mut ev);
+    ev
+}
+
+const EAST: Vec2 = Vec2 { x: 1.0, y: 0.0 };
+
+#[test]
+fn infernal_tide_advances_and_hits_a_long_line_once() {
+    let (mut w, p, _, t) = shipped(
+        &["fire"],
+        &[
+            ("dummy", 150.0, 0.0),
+            ("dummy", 500.0, 0.0),
+            ("dummy", 900.0, 0.0),
+            ("dummy", 300.0, 400.0),
+        ],
+    );
+    cast(&mut w, p, EAST);
+    let full = health(&w, t[3]);
+    let mut front_hits: Vec<EntityId> = Vec::new();
+    for _ in 0..260 {
+        w.step();
+        for e in drain(&mut w) {
+            if let Event::Damaged {
+                target, amount: 60, ..
+            } = e
+            {
+                front_hits.push(target);
+            }
+        }
+    }
+    assert_eq!(
+        front_hits,
+        vec![t[0], t[1], t[2]],
+        "each once, in order of arrival"
+    );
+    assert_eq!(health(&w, t[3]), full, "400 px off the line is untouched");
+}
+
+#[test]
+fn infernal_tide_leaves_24_ember_patches() {
+    let (mut w, p, _, _) = shipped(&["fire"], &[]);
+    cast(&mut w, p, EAST);
+    let mut born_total = 0;
+    for _ in 0..200 {
+        w.step();
+        born_total += born(&mut w, "ember_patch").len();
+    }
+    assert_eq!(born_total, 24);
+}
+
+#[test]
+fn infernal_tide_turns_every_wake_in_its_path_into_steam() {
+    let (mut w, p, start, _) = shipped(&["fire"], &[]);
+    let o = origin(&w, p);
+    let mut wakes = 0;
+    for x in [160.0, 300.0, 440.0, 580.0, 720.0, 860.0] {
+        for y in [-200.0, -90.0, 0.0, 90.0, 200.0] {
+            put(&mut w, "wake", start.x + x, start.y + y, o);
+            wakes += 1;
+        }
+    }
+    cast(&mut w, p, EAST);
+    steps(&mut w, 240);
+    assert_eq!(n(&w, "steam"), wakes, "every wake in the path became Steam");
+}
+
+#[test]
+fn torrential_dominion_rains_for_12_seconds_with_bounded_water() {
+    let (mut w, p, start, _) = shipped(&["water"], &[]);
+    cast(&mut w, p, EAST);
+    steps(&mut w, 40);
+    let storm = fields_of(&w, "torrent");
+    assert_eq!(storm.len(), 1);
+    assert!(
+        (storm[0].1 - (start + Vec2::new(360.0, 0.0))).length() < 1.0,
+        "at the aim point"
+    );
+    for tick in 40..1200u32 {
+        w.step();
+        let (rain, flood) = (n(&w, "rain_pool"), n(&w, "flood_water"));
+        assert!(
+            rain <= 6 && flood <= 3,
+            "tick {tick}: rain {rain} flood {flood}"
+        );
+        if (100..720).contains(&tick) {
+            assert!(rain >= 1, "tick {tick}: no rain water");
+        }
+        if tick == 700 {
+            assert_eq!(n(&w, "torrent"), 1);
+        }
+        if tick == 765 {
+            assert_eq!(n(&w, "torrent"), 0, "rain over");
+            assert!(rain + flood > 0, "the ground stays wet");
+        }
+    }
+    assert_eq!(n(&w, "rain_pool") + n(&w, "flood_water"), 0);
+}
+
+#[test]
+fn consuming_the_storms_water_does_not_end_the_storm() {
+    let (mut w, p, _, _) = shipped(&["water"], &[]);
+    cast(&mut w, p, EAST);
+    steps(&mut w, 200);
+    for name in ["rain_pool", "flood_water"] {
+        for (id, _) in fields_of(&w, name) {
+            w.end_field(id, true);
+        }
+    }
+    steps(&mut w, 60);
+    assert_eq!(n(&w, "torrent"), 1);
+    assert!(n(&w, "rain_pool") >= 1, "water keeps arriving");
+}
+
+#[test]
+fn storm_fire_steam_vent_sequence() {
+    let (mut w, p, start, _) = shipped(&["water", "fire"], &[]);
+    cast(&mut w, p, EAST * 0.5); // storm 180 out, so some pools are within Vent's reach
+    steps(&mut w, 150);
+    cmd(&mut w, p, CommandKind::SelectElement { index: 1 });
+    let pool = fields_of(&w, "rain_pool")
+        .into_iter()
+        .map(|(_, at)| at)
+        .min_by(|a, b| (*a - start).length().total_cmp(&(*b - start).length()))
+        .unwrap();
+    let o = origin(&w, p);
+    let heat = put(&mut w, "heat_patch", pool.x, pool.y, o);
+    steps(&mut w, 5);
+    assert!(n(&w, "steam") >= 1, "Fire on storm water makes Steam");
+    w.end_field(heat, false);
+    let (steam, at) = fields_of(&w, "steam")[0];
+    let to = at - w.entity(p).unwrap().pos;
+    drain(&mut w);
+    press(&mut w, p, "manipulate", to * (1.0 / 260.0));
+    steps(&mut w, 15);
+    let vented = drain(&mut w)
+        .iter()
+        .any(|e| matches!(e, Event::Manipulate { verb: 0, source: Some(s), .. } if *s == steam));
+    assert!(vented, "the Steam was vented");
+    assert!(w.fields().get(steam).is_none());
+    assert_eq!(n(&w, "torrent"), 1, "the storm rains on");
+}
+
+#[test]
+fn ultimates_do_not_refill_the_meter() {
+    for element in ["fire", "water"] {
+        let mut targets = Vec::new();
+        for i in 0..100 {
+            targets.push((
+                "dummy",
+                120.0 + 40.0 * (i % 20) as f32,
+                -80.0 + 40.0 * (i / 20) as f32,
+            ));
+        }
+        let (mut w, p, _, t) = shipped(&[element], &targets);
+        cast(&mut w, p, EAST);
+        let before: i32 = t.iter().map(|&d| health(&w, d)).sum();
+        steps(&mut w, 1200);
+        let after: i32 = t.iter().map(|&d| health(&w, d)).sum();
+        assert!(
+            before - after > 1000,
+            "{element}: the Ultimate hit hard ({})",
+            before - after
+        );
+        assert_eq!(meter(&w, p), 0.0, "{element}");
+    }
+}
+
+#[test]
+fn ultimate_keeps_its_element_and_credit_after_swap_and_death() {
+    let (mut w, p, _, _) = shipped(&["water", "fire"], &[("dummy", 360.0, 0.0)]);
+    cast(&mut w, p, EAST);
+    steps(&mut w, 60);
+    cmd(&mut w, p, CommandKind::SelectElement { index: 1 });
+    steps(&mut w, 10);
+    let (storm, _) = fields_of(&w, "torrent")[0];
+    w.despawn(p);
+    drain(&mut w);
+    steps(&mut w, 120);
+    let f = w
+        .fields()
+        .get(storm)
+        .expect("the storm outlives its caster");
+    assert_eq!((f.owner, f.credited), (p, p));
+    let ev = drain(&mut w);
+    assert!(ev
+        .iter()
+        .any(|e| matches!(e, Event::Damaged { credited, amount: 4, .. } if *credited == p)));
+    assert!(n(&w, "rain_pool") >= 1);
+}
+
+#[test]
+fn meter_is_spent_once_and_only_when_the_cast_starts() {
+    // Pressed during Strike recovery: buffered, spent once when it starts.
+    let (mut w, p, _, _) = shipped(&["fire"], &[]);
+    charge(&mut w, p);
+    press(&mut w, p, "strike", EAST);
+    steps(&mut w, 14);
+    assert_eq!(meter(&w, p), 100.0);
+    press(&mut w, p, "ultimate", EAST);
+    let mut drops = 0;
+    let mut last = meter(&w, p);
+    for _ in 0..20 {
+        w.step();
+        if meter(&w, p) < last {
+            drops += 1;
+        }
+        last = meter(&w, p);
+    }
+    assert_eq!((drops, last), (1, 0.0));
+    assert_eq!(action_name(&w, p).as_deref(), Some("ult_fire"));
+
+    // Committed during wind-up: no dodge before the effect, and clearing input keeps it.
+    let (mut w, p, _, _) = shipped(&["fire"], &[]);
+    cast(&mut w, p, EAST);
+    steps(&mut w, 8);
+    press(&mut w, p, "dodge", EAST);
+    steps(&mut w, 2);
+    assert_eq!(
+        action_name(&w, p).as_deref(),
+        Some("ult_fire"),
+        "no dodge in wind-up"
+    );
+    cmd(&mut w, p, CommandKind::ClearInput);
+    steps(&mut w, 12);
+    assert_eq!(n(&w, "inferno_front"), 1);
+    press(&mut w, p, "dodge", EAST);
+    steps(&mut w, 2);
+    assert_eq!(
+        action_name(&w, p).as_deref(),
+        Some("dodge"),
+        "dodge after the effect"
+    );
+}
+
+/// Fill the store with ordinary fields far from the action.
+fn fill_store(w: &mut World) {
+    let def = w.pack().phenomenon("crosswind").unwrap();
+    while w
+        .spawn_field(def, Vec2::new(100.0, 1500.0), Origin::ENVIRONMENT)
+        .is_some()
+    {}
+}
+
+#[test]
+fn infernal_tide_and_torrent_are_cast_even_when_the_store_is_full() {
+    for (element, source) in [("fire", "inferno_front"), ("water", "torrent")] {
+        let (mut w, p, _, _) = shipped(&[element], &[]);
+        cast(&mut w, p, EAST);
+        steps(&mut w, 15);
+        fill_store(&mut w);
+        steps(&mut w, 12);
+        assert_eq!(
+            n(&w, source),
+            1,
+            "{element}: the reserved slots take the source"
+        );
+    }
+}
+
+#[test]
+fn a_second_infernal_tide_replaces_the_first() {
+    let (mut w, p, _, _) = shipped(&["fire"], &[]);
+    cast(&mut w, p, EAST);
+    steps(&mut w, 40);
+    let first = fields_of(&w, "inferno_front")[0].0;
+    cast(&mut w, p, EAST);
+    steps(&mut w, 30);
+    let fronts = fields_of(&w, "inferno_front");
+    assert_eq!(fronts.len(), 1);
+    assert_ne!(fronts[0].0, first);
 }

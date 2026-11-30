@@ -287,6 +287,9 @@ pub struct PhenomenonDef {
     /// Tangential force: bodies inside (not on the field's team) circle its centre at
     /// least at `swirl / mass`. Fields are not swirled.
     pub swirl: f32,
+    /// A projectile not on this field's team that is inside it changes to this team
+    /// and credit and leaves along the tangent (hit history kept).
+    pub turns_projectiles: bool,
 }
 
 #[derive(Deserialize)]
@@ -377,6 +380,8 @@ pub(crate) struct RawPhenomenon {
     emit: Vec<RawEmit>,
     #[serde(default)]
     swirl: f32,
+    #[serde(default)]
+    turns_projectiles: bool,
 }
 
 /// Resolve tag names to a mask, reporting unknown names.
@@ -569,6 +574,7 @@ pub(crate) fn build_phenomena(
                 meter: p.meter,
                 source: p.source,
                 swirl: p.swirl,
+                turns_projectiles: p.turns_projectiles,
                 emit: p
                     .emit
                     .iter()

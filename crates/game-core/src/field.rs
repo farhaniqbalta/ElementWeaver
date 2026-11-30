@@ -393,6 +393,7 @@ impl World {
         let mut expired = Vec::new();
         let mut emissions: Vec<Emission> = Vec::new();
         let mut swirls = Vec::new(); // (centre, angle, shape, swirl, team)
+        let mut turners = Vec::new(); // (centre, angle, shape, team, credited)
         let ids: Vec<FieldId> = self.fields.iter().map(|(id, _)| id).collect();
         let (w, h) = (self.cfg.width, self.cfg.height);
         // Attraction wells: (centre, angle, shape, pull, team, own id)
@@ -495,6 +496,9 @@ impl World {
                     expired.push(id);
                 }
             }
+            if def.turns_projectiles {
+                turners.push((f.pos, f.angle, def.shape, f.owner_team, f.credited));
+            }
             if def.swirl > 0.0 {
                 swirls.push((f.pos, f.angle, def.shape, def.swirl, f.owner_team));
             }
@@ -514,6 +518,39 @@ impl World {
                 self.radial_effect(
                     e.pos, b.radius, b.damage, b.impulse, None, e.origin, e.meter,
                 );
+            }
+        }
+        // Turning: a hostile projectile inside a turner changes sides and leaves along
+        // the tangent. Afterwards it is on that team, so it is turned only once. Sources
+        // are never turned; hit history is kept.
+        for (c, angle, shape, team, credited) in turners {
+            for &id in &ids {
+                let Some(f) = self.fields.get_mut(id) else {
+                    continue;
+                };
+                let def = pack.phenomenon_def(f.def).expect("pack phenomenon");
+                if def.projectile.is_none()
+                    || def.source
+                    || f.owner_team == team
+                    || !shape.touches(c, angle, f.pos, 0.0)
+                {
+                    continue;
+                }
+                let speed = f.vel.length().min(def.shape.max_untunnelled_speed());
+                // At the exact centre there is no tangent: turn the velocity instead.
+                let out = tangent(f.pos - c);
+                let out = if out == Vec2::ZERO {
+                    tangent(f.vel)
+                } else {
+                    out
+                };
+                f.owner_team = team;
+                f.credited = credited;
+                if f.contributors.len() < MAX_CONTRIBUTORS && !f.contributors.contains(&credited) {
+                    f.contributors.push(credited);
+                }
+                f.draw = None;
+                f.vel = out * speed;
             }
         }
         // Projectiles: hit the first non-team actor touched (lowest slot), then consumed.

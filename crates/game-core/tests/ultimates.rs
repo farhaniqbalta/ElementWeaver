@@ -3,7 +3,7 @@
 use game_core::field::{FieldId, Origin};
 use game_core::testing::{archetype, TEST_PACK_JSON};
 use game_core::world::{Event, Hit, World};
-use game_core::{Command, CommandKind, ElementId, EntityId, Pack, Vec2};
+use game_core::{Command, CommandKind, ElementId, EntityId, Pack, TeamId, Vec2};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -961,4 +961,132 @@ fn swirl_moves_other_bodies_around_the_centre_by_mass_and_leaves_fields_alone() 
 fn swirl_out_of_range_is_rejected() {
     let err = pack_with(|v| push(v, "phenomena", whirl(6000.0))).expect_err("rejected");
     assert!(format!("{err:?}").contains("swirl in [0, 5000]"), "{err:?}");
+}
+
+// --- Task 9: turning hostile projectiles ---
+
+fn turner_world() -> World {
+    world(
+        pack_with(|v| {
+            push(
+                v,
+                "phenomena",
+                json!({ "id": "turner", "shape": { "circle": { "radius": 150 } },
+                "lifetime": 300, "source": true, "turns_projectiles": true }),
+            );
+            push(
+                v,
+                "phenomena",
+                json!({ "id": "front_source", "shape": { "circle": { "radius": 20 } },
+                "lifetime": 100, "source": true, "projectile": { "damage": 1, "pierce": true } }),
+            );
+            push(
+                v,
+                "phenomena",
+                json!({ "id": "slow_wave", "shape": { "circle": { "radius": 20 } },
+                "lifetime": 100, "projectile": { "damage": 1, "pierce": true } }),
+            );
+        })
+        .unwrap(),
+    )
+}
+
+fn enemy_origin() -> Origin {
+    Origin {
+        owner: EntityId::NONE,
+        owner_team: Some(TeamId(1)),
+        credited: EntityId::NONE,
+        lineage: 0,
+    }
+}
+
+/// A spitter fires west into a player-owned turner at (500, 300). Returns the world, the
+/// player and the bolt right after it was turned.
+fn turned_bolt() -> (World, EntityId, FieldId) {
+    let mut w = turner_world();
+    let p = spawn(&mut w, "player", 100.0, 900.0);
+    let o = origin(&w, p);
+    put(&mut w, "turner", 500.0, 300.0, o);
+    let s = spawn(&mut w, "spitter", 700.0, 300.0);
+    press(&mut w, s, "strike", Vec2::new(-1.0, 0.0));
+    let bolt_def = w.pack().phenomenon("spit_bolt").unwrap();
+    for _ in 0..60 {
+        w.step();
+        let team = w.entity(p).unwrap().team;
+        let turned = w
+            .fields()
+            .iter()
+            .find(|(_, f)| f.def == bolt_def && f.owner_team == Some(team));
+        if let Some((id, _)) = turned {
+            return (w, p, id);
+        }
+    }
+    panic!("the bolt was never turned");
+}
+
+#[test]
+fn hostile_bolt_changes_sides_once() {
+    let (mut w, p, bolt) = turned_bolt();
+    let f = w.fields().get(bolt).unwrap().clone();
+    assert_eq!(f.credited, p);
+    assert!(f.contributors.contains(&p));
+    assert!(
+        (f.vel.length() - 300.0).abs() < 0.5,
+        "speed kept: {}",
+        f.vel.length()
+    );
+    let radius = f.prev_pos.x - 500.0; // turned at its post-motion position
+    assert!(radius.abs() > 100.0);
+    assert!(
+        f.vel.x.abs() < 40.0 && f.vel.y > 290.0,
+        "tangent: {:?}",
+        f.vel
+    );
+    for _ in 0..30 {
+        w.step();
+        if let Some(now) = w.fields().get(bolt) {
+            assert_eq!(now.vel, f.vel, "turned only once");
+        }
+    }
+}
+
+#[test]
+fn turned_bolt_charges_the_meter_when_it_hits() {
+    let (mut w, p, bolt) = turned_bolt();
+    let at = w.fields().get(bolt).unwrap().pos;
+    let d = spawn(&mut w, "dummy", at.x, at.y + 70.0);
+    let full = health(&w, d);
+    steps(&mut w, 30);
+    assert_eq!(full - health(&w, d), 9);
+    assert_eq!(meter(&w, p), 9.0);
+}
+
+#[test]
+fn own_team_projectiles_and_sources_are_not_turned() {
+    let mut w = turner_world();
+    let p = spawn(&mut w, "player", 100.0, 900.0);
+    let mate = spawn(&mut w, "ally", 900.0, 900.0);
+    let (o, om) = (origin(&w, p), origin(&w, mate));
+    put(&mut w, "turner", 500.0, 300.0, o);
+    let own = put(&mut w, "spit_bolt", 520.0, 300.0, om);
+    let src = put(&mut w, "front_source", 480.0, 300.0, enemy_origin());
+    steps(&mut w, 3);
+    assert_eq!(w.fields().get(own).unwrap().credited, mate);
+    assert_eq!(w.fields().get(src).unwrap().owner_team, Some(TeamId(1)));
+}
+
+#[test]
+fn turned_wave_keeps_its_hit_history() {
+    let mut w = turner_world();
+    let p = spawn(&mut w, "player", 100.0, 900.0);
+    let ally = spawn(&mut w, "ally", 500.0, 300.0);
+    let wave = put(&mut w, "slow_wave", 500.0, 300.0, enemy_origin());
+    w.step();
+    assert_eq!(w.fields().get(wave).unwrap().hit, vec![ally]);
+    let o = origin(&w, p);
+    put(&mut w, "turner", 500.0, 300.0, o);
+    w.step();
+    let f = w.fields().get(wave).unwrap();
+    assert_eq!(f.credited, p);
+    assert_eq!(f.hit, vec![ally]);
 }

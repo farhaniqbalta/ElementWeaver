@@ -463,6 +463,7 @@ impl World {
     /// Radial damage, impulse and/or status around `pos` against actors not on
     /// `origin.owner_team` (slot order). Impulse: velocity += strength / mass, away from
     /// the centre; static actors ignore it.
+    #[allow(clippy::too_many_arguments)] // one internal effect shared by every burst source
     pub(crate) fn radial_effect(
         &mut self,
         pos: Vec2,
@@ -471,6 +472,7 @@ impl World {
         impulse: f32,
         status: Option<(StatusId, u32)>,
         origin: Origin,
+        meter: bool,
     ) {
         self.ensure_grid();
         let max_r = self.max_radius;
@@ -506,6 +508,7 @@ impl World {
                     owner: origin.owner,
                     owner_team: origin.owner_team,
                     credited: origin.credited,
+                    meter,
                 });
             }
         }
@@ -767,13 +770,13 @@ impl World {
                         }
                     }
                     RuleOutput::Damage { at, radius, amount } => {
-                        self.radial_effect(pos_of(at), radius, amount, 0.0, None, origin)
+                        self.radial_effect(pos_of(at), radius, amount, 0.0, None, origin, true)
                     }
                     RuleOutput::Impulse {
                         at,
                         radius,
                         strength,
-                    } => self.radial_effect(pos_of(at), radius, 0, strength, None, origin),
+                    } => self.radial_effect(pos_of(at), radius, 0, strength, None, origin, true),
                     RuleOutput::Status {
                         at,
                         radius,
@@ -786,6 +789,7 @@ impl World {
                         0.0,
                         Some((status, ticks)),
                         origin,
+                        true,
                     ),
                 }
             }

@@ -153,6 +153,8 @@ pub struct Hit {
     pub owner: EntityId,
     pub owner_team: Option<TeamId>,
     pub credited: EntityId,
+    /// Whether the damage charges `credited`'s Ultimate meter (R51-C02).
+    pub meter: bool,
 }
 
 pub struct World {
@@ -426,7 +428,9 @@ impl World {
             .get_mut(hit.credited)
             .and_then(|e| e.actions.as_mut())
         {
-            st.meter = (st.meter + amount as f32 * rate).min(cap);
+            if hit.meter {
+                st.meter = (st.meter + amount as f32 * rate).min(cap);
+            }
         }
         true
     }
@@ -825,6 +829,7 @@ impl World {
                 owner: aid,
                 owner_team: Some(team),
                 credited: aid,
+                meter: true,
             });
             if landed {
                 // Core-owned impact response: hitstop on both, knockback on the target.
@@ -1034,6 +1039,7 @@ impl World {
                     owner: c.actor,
                     owner_team,
                     credited: c.actor,
+                    meter: true,
                 });
             }
             CommandKind::AddModifier { modifier } => {
@@ -1524,6 +1530,7 @@ mod tests {
             owner,
             owner_team: w.entity(owner).map(|e| e.team),
             credited: owner,
+            meter: true,
         }
     }
 

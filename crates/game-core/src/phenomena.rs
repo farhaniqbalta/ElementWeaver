@@ -221,6 +221,9 @@ pub struct PhenomenonDef {
     pub pull: f32,
     /// Never expires (environment sources); `lifetime` is ignored for expiry.
     pub permanent: bool,
+    /// Whether this phenomenon's damage charges the credited actor's meter (default
+    /// true). False for an Ultimate's source and the phenomena it creates (R51-C02).
+    pub meter: bool,
 }
 
 #[derive(Deserialize)]
@@ -237,6 +240,9 @@ pub(crate) struct RawStatus {
 
 fn one() -> f32 {
     1.0
+}
+fn yes() -> bool {
+    true
 }
 fn one_u() -> u32 {
     1
@@ -300,6 +306,8 @@ pub(crate) struct RawPhenomenon {
     pull: f32,
     #[serde(default)]
     permanent: bool,
+    #[serde(default = "yes")]
+    meter: bool,
 }
 
 /// Resolve tag names to a mask, reporting unknown names.
@@ -444,6 +452,13 @@ pub(crate) fn build_phenomena(
                     errors.push(format!("{at}: on_carry speed in (0, 4000], drag in [0, 50], push in [0, 5000]"));
                 }
             }
+            // A no-meter source must not recharge through a status either.
+            let damaging = p.tick.as_ref().and_then(|t| t.status.as_deref()).is_some_and(|n| {
+                statuses.iter().any(|d| d.name == n && d.damage > 0)
+            });
+            if !p.meter && damaging {
+                errors.push(format!("{at}: meter false may not apply a damaging status"));
+            }
             if let Some(pr) = p.projectile {
                 if !(0..=1_000_000).contains(&pr.damage) || !(0.0..=5000.0).contains(&pr.impulse) {
                     errors.push(format!("{at}: projectile damage in [0, 1e6], impulse in [0, 5000]"));
@@ -462,6 +477,7 @@ pub(crate) fn build_phenomena(
                 flow: p.flow,
                 pull: p.pull,
                 permanent: p.permanent,
+                meter: p.meter,
                 name: p.id.clone(),
                 shape: p.shape,
                 lifetime: p.lifetime,

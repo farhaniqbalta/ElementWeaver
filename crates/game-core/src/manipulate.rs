@@ -195,7 +195,7 @@ impl World {
             let captured = self.carry_targets(actor, aim.aim, m);
             if captured.is_empty() {
                 if let Some(b) = m.standalone {
-                    self.radial_effect(t.dest, b.radius, b.damage, b.impulse, None, caster);
+                    self.radial_effect(t.dest, b.radius, b.damage, b.impulse, None, caster, true);
                 }
                 return;
             }
@@ -227,7 +227,7 @@ impl World {
         }
         let Some(src) = t.source else {
             if let Some(b) = m.standalone {
-                self.radial_effect(t.dest, b.radius, b.damage, b.impulse, None, caster);
+                self.radial_effect(t.dest, b.radius, b.damage, b.impulse, None, caster, true);
             }
             return;
         };
@@ -254,7 +254,7 @@ impl World {
             Verb::Vent => {
                 let v = def.on_vent.expect("eligibility checked");
                 self.end_field(src, true);
-                self.radial_effect(f.pos, v.radius, v.damage, v.impulse, None, origin);
+                self.radial_effect(f.pos, v.radius, v.damage, v.impulse, None, origin, true);
                 if let Some(r) = v.residue {
                     if let Some(id) = self.spawn_field(r, f.pos, origin) {
                         if let Some(nf) = self.fields.get_mut(id) {
@@ -328,6 +328,7 @@ impl World {
                     owner: origin.owner,
                     owner_team: origin.owner_team,
                     credited: origin.credited,
+                    meter: true,
                 });
             }
         }

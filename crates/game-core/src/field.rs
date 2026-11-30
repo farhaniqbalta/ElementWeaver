@@ -435,12 +435,14 @@ impl World {
         // Projectiles: hit the first non-team actor touched (lowest slot), then consumed.
         // Piercing ones hit every touched actor not hit before (slot order) and travel on.
         self.ensure_grid();
+        // (field, target, projectile, direction, origin, charges meter)
         let mut proj_hits: Vec<(
             FieldId,
             EntityId,
             crate::phenomena::Projectile,
             Vec2,
             Origin,
+            bool,
         )> = Vec::new();
         let mut touched: Vec<u32> = Vec::new();
         for (fid, f) in self.fields.iter() {
@@ -476,10 +478,10 @@ impl World {
             let dir = f.vel.normalize_or(Vec2::from_angle(f.angle));
             for &i in touched.iter().take(room) {
                 let target = self.entities.id_at(i).expect("live");
-                proj_hits.push((fid, target, pr, dir, origin));
+                proj_hits.push((fid, target, pr, dir, origin, def.meter));
             }
         }
-        for (fid, target, pr, dir, o) in proj_hits {
+        for (fid, target, pr, dir, o, meter) in proj_hits {
             if let Some(e) = self.entities.get_mut(target) {
                 if e.motion != crate::entity::Motion::Static && pr.impulse > 0.0 {
                     e.vel += dir * (pr.impulse / e.stats.get(StatId::Mass));
@@ -491,6 +493,7 @@ impl World {
                 owner: o.owner,
                 owner_team: o.owner_team,
                 credited: o.credited,
+                meter,
             });
             let spent = match self.fields.get_mut(fid) {
                 Some(f) if pr.pierce => {
@@ -571,6 +574,7 @@ impl World {
 
         // Periodic effects on actors inside each field.
         struct Effect {
+            meter: bool,
             target: EntityId,
             damage: i32,
             status: Option<(crate::phenomena::StatusId, u32)>,
@@ -603,6 +607,7 @@ impl World {
             for &i in &near {
                 let target = self.entities.id_at(i).expect("live");
                 effects.push(Effect {
+                    meter: d.meter,
                     target,
                     damage: t.damage,
                     status: t.status.map(|s| (s, t.status_ticks)),
@@ -623,6 +628,7 @@ impl World {
                     owner: fx.owner,
                     owner_team: fx.owner_team,
                     credited: fx.credited,
+                    meter: fx.meter,
                 });
             }
         }
@@ -646,6 +652,7 @@ impl World {
                         owner: EntityId::NONE,
                         owner_team: s.owner_team,
                         credited: s.credited,
+                        meter: true,
                     });
                 }
                 if s.remaining == 0 {

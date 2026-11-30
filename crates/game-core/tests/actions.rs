@@ -206,6 +206,7 @@ fn dodge_invulnerability_window() {
             owner: d,
             owner_team: Some(enemy),
             credited: d,
+            meter: true,
         })
     };
     press(&mut w, p, "dodge");
@@ -252,6 +253,7 @@ fn ultimate_requires_full_meter_gained_from_credited_damage() {
             owner: p,
             owner_team: Some(team),
             credited: p,
+            meter: true,
         });
     }
     assert_eq!(w.entity(p).unwrap().actions.as_ref().unwrap().meter, 100.0);

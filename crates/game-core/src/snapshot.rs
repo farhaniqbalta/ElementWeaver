@@ -276,6 +276,7 @@ mod tests {
             owner: EntityId::NONE,
             owner_team: None,
             credited: p,
+            meter: true,
         });
         w.drain_events(&mut ev);
         let mut out = Vec::new();

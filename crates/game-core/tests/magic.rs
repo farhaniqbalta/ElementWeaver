@@ -919,3 +919,97 @@ fn vent_erupts_a_magma_seam() {
     steps(&mut w, 8);
     assert!(fields_named(&w, "magma_seam").is_empty(), "vented");
 }
+
+// --- M5b: Air Carry/Turn, projectiles, crosswind ---
+
+#[test]
+fn carry_launches_mobile_fields_with_decaying_momentum() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[3]); // air
+    let enemy_o = Origin {
+        owner: EntityId::NONE,
+        owner_team: Some(game_core::TeamId(1)),
+        credited: EntityId::NONE,
+        lineage: 2,
+    };
+    let steam = put(&mut w, "steam", 380.0, 800.0, enemy_o);
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
+    steps(&mut w, 6);
+    let f = w.fields().get(steam).unwrap().clone();
+    assert!(f.vel.x > 300.0, "launched along the aim ({:?})", f.vel);
+    assert_eq!(
+        (f.owner_team, f.credited, f.lineage),
+        (Some(game_core::TeamId(0)), p, 0),
+        "caster takes over"
+    );
+    steps(&mut w, 150);
+    let g = w.fields().get(steam).unwrap();
+    assert_eq!(g.vel, Vec2::ZERO, "momentum decayed to rest");
+    assert!(
+        g.pos.x > f.pos.x + 80.0,
+        "travelled ({} -> {})",
+        f.pos.x,
+        g.pos.x
+    );
+}
+
+#[test]
+fn turned_hostile_projectile_hits_its_former_allies() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[3]);
+    let foe = spawn(&mut w, "bulwark", 540.0, 800.0);
+    // A hostile bolt flying at the player.
+    let enemy_o = Origin {
+        owner: foe,
+        owner_team: Some(game_core::TeamId(1)),
+        credited: foe,
+        lineage: 0,
+    };
+    put(&mut w, "spit_bolt", 400.0, 800.0, enemy_o);
+    let mut ev = Vec::new();
+    w.drain_events(&mut ev);
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0)); // turn it back
+    let mut foe_hit_by_p = false;
+    let hp0 = w.entity(p).unwrap().health;
+    for _ in 0..90 {
+        w.step();
+        w.drain_events(&mut ev);
+        for e in &ev {
+            if let Event::Damaged {
+                target, credited, ..
+            } = *e
+            {
+                foe_hit_by_p |= target == foe && credited == p;
+            }
+        }
+    }
+    assert!(
+        foe_hit_by_p,
+        "the turned bolt hit the enemy, credited to the player"
+    );
+    assert_eq!(w.entity(p).unwrap().health, hp0, "and never hit the player");
+}
+
+#[test]
+fn spitter_fires_projectiles_that_hit_the_player() {
+    let mut w = test_map_world();
+    let p = spawn(&mut w, "player", 300.0, 800.0);
+    spawn(&mut w, "spitter", 500.0, 800.0);
+    let hp0 = w.entity(p).unwrap().health;
+    steps(&mut w, 120);
+    assert!(w.entity(p).unwrap().health < hp0, "spit bolts landed");
+}
+
+#[test]
+fn crosswind_pushes_bodies_along_its_lane() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[3]);
+    let e = spawn(&mut w, "bulwark", 430.0, 820.0);
+    press(&mut w, p, "control", Vec2::new(1.0, 0.0)); // lane from x 320 to 540 along y 800
+    let x0 = w.entity(e).unwrap().pos.x;
+    steps(&mut w, 40);
+    assert!(
+        w.entity(e).unwrap().pos.x > x0 + 15.0,
+        "carried along the lane"
+    );
+}

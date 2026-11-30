@@ -23,7 +23,7 @@ const SLOT_KEYS := {"strike": KEY_J, "control": KEY_K, "manipulate": KEY_L, "dod
 # Placeholder visual table (presentation data, not gameplay): archetype name -> colour.
 const ARCHETYPE_COLORS := {
 	"player": Color(0.3, 0.8, 1.0), "bench_player": Color(0.3, 0.8, 1.0),
-	"swarm": Color(1.0, 0.58, 0.2), "rusher": Color(0.95, 0.15, 0.4), "bulwark": Color(0.72, 0.5, 0.3),
+	"swarm": Color(1.0, 0.58, 0.2), "rusher": Color(0.95, 0.15, 0.4), "bulwark": Color(0.72, 0.5, 0.3), "spitter": Color(0.55, 0.9, 0.35),
 	"dummy": Color(0.6, 0.6, 0.6), "bouncer": Color(1.0, 0.45, 0.2)}
 
 
@@ -294,7 +294,8 @@ func _set_field_styles() -> void:
 			colors.append(Color(1.0, 0.5, 0.15))
 			kinds.append(0.0)
 		else:
-			colors.append(Color(0.3, 0.6, 1.0) if wet else Color(0.7, 0.7, 0.7))
+			# wet = blue ripple; mobile-only / untagged (crosswind, bolts) = pale cyan.
+			colors.append(Color(0.3, 0.6, 1.0) if wet else Color(0.75, 0.95, 1.0))
 			kinds.append(1.0)
 		def += 1
 	sim.set_field_styles(colors, kinds)

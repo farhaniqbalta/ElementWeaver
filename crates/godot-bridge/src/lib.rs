@@ -432,6 +432,7 @@ impl Sim {
                 game_core::action::Verb::Vent => "vent",
                 game_core::action::Verb::Draw => "draw",
                 game_core::action::Verb::Fault => "fault",
+                game_core::action::Verb::Carry => "carry",
             },
         );
         let src = t.source.and_then(|s| self.world.fields().get(s));

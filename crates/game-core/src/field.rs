@@ -50,6 +50,10 @@ pub struct Field {
     pub serial: u64,
     /// Water Draw in progress.
     pub draw: Option<crate::manipulate::DrawMotion>,
+    /// Momentum decay per second while moving freely (Air Carry); 0 = keeps its speed.
+    pub drag: f32,
+    /// Bodies inside are carried along the field's motion at `push / mass` (Draw, Carry).
+    pub push: f32,
 }
 
 /// What created a field and who answers for it.
@@ -192,6 +196,8 @@ impl Fields {
             }
             mix(f.lineage as u64);
             mix(f.serial);
+            mix(f.drag.to_bits() as u64);
+            mix(f.push.to_bits() as u64);
             match f.draw {
                 None => mix(u64::MAX),
                 Some(d) => {
@@ -260,6 +266,8 @@ impl World {
             lineage: origin.lineage,
             serial: 0,
             draw: None,
+            drag: 0.0,
+            push: 0.0,
         });
         self.events.push(Event::FieldSpawned { field: id, def });
         Some(id)
@@ -335,24 +343,58 @@ impl World {
         let mut expired = Vec::new();
         let ids: Vec<FieldId> = self.fields.iter().map(|(id, _)| id).collect();
         let (w, h) = (self.cfg.width, self.cfg.height);
-        let mut flows: Vec<(Vec2, f32, Vec2, f32, Option<TeamId>)> = Vec::new();
+        // (position, angle, shape, push direction, push, team)
+        let mut flows: Vec<(
+            Vec2,
+            f32,
+            crate::phenomena::Shape,
+            Vec2,
+            f32,
+            Option<TeamId>,
+        )> = Vec::new();
         for &id in &ids {
             let f = self.fields.get_mut(id).expect("live");
+            let def = pack.phenomenon_def(f.def).expect("pack phenomenon");
             f.prev_pos = f.pos;
-            // Water Draw: travel toward the destination, then settle there.
             if let Some(d) = f.draw {
+                // Water Draw: travel toward the destination, then settle there.
                 let to = d.dest - f.pos;
                 let step = d.speed * crate::clock::DT;
                 if to.length() <= step {
                     f.vel = Vec2::ZERO;
                     f.pos = d.dest;
                     f.draw = None;
+                    f.push = 0.0;
                 } else {
-                    let dir = to.normalize_or(Vec2::ZERO);
-                    f.vel = dir * d.speed;
-                    let reach = pack.phenomenon_def(f.def).map_or(0.0, |p| p.shape.reach());
-                    flows.push((f.pos, reach, dir, d.push, f.owner_team));
+                    f.vel = to.normalize_or(Vec2::ZERO) * d.speed;
                 }
+            } else if f.vel.length_squared() > 0.0 {
+                // Free momentum (Air Carry, projectiles): decays by drag, then stops.
+                f.vel = f.vel * (1.0 - f.drag * crate::clock::DT).max(0.0);
+                if f.vel.length_squared() < 100.0 {
+                    f.vel = Vec2::ZERO;
+                    f.push = 0.0;
+                }
+            }
+            if f.push > 0.0 && f.vel.length_squared() > 0.0 {
+                flows.push((
+                    f.pos,
+                    f.angle,
+                    def.shape,
+                    f.vel.normalize_or(Vec2::ZERO),
+                    f.push,
+                    f.owner_team,
+                ));
+            }
+            if def.flow > 0.0 {
+                flows.push((
+                    f.pos,
+                    f.angle,
+                    def.shape,
+                    Vec2::from_angle(f.angle),
+                    def.flow,
+                    f.owner_team,
+                ));
             }
             f.pos += f.vel * crate::clock::DT;
             f.pos.x = f.pos.x.clamp(0.0, w);
@@ -366,14 +408,72 @@ impl World {
         for id in expired {
             self.end_field(id, false);
         }
-        // Sustained flow: bodies inside a moving Draw field are carried along with it, at
-        // least at `push / mass` in the flow direction (heavier bodies resist).
-        for (pos, reach, dir, push, team) in flows {
+        // Projectiles: hit the first non-team actor touched (lowest slot), then consumed.
+        self.ensure_grid();
+        let mut proj_hits: Vec<(
+            FieldId,
+            EntityId,
+            crate::phenomena::Projectile,
+            Vec2,
+            Origin,
+        )> = Vec::new();
+        for (fid, f) in self.fields.iter() {
+            let def = pack.phenomenon_def(f.def).expect("pack phenomenon");
+            let Some(pr) = def.projectile else {
+                continue;
+            };
+            let ents = &self.entities;
+            let mut best: Option<u32> = None;
+            self.grid
+                .query(f.pos, def.shape.reach() + self.max_radius, |i| {
+                    if let Some(e) = ents.by_index(i) {
+                        if f.owner_team != Some(e.team)
+                            && def.shape.touches(f.pos, f.angle, e.pos, e.radius())
+                            && best.is_none_or(|b| i < b)
+                        {
+                            best = Some(i);
+                        }
+                    }
+                });
+            if let Some(i) = best {
+                let target = self.entities.id_at(i).expect("live");
+                let origin = Origin {
+                    owner: f.owner,
+                    owner_team: f.owner_team,
+                    credited: f.credited,
+                    lineage: f.lineage,
+                };
+                proj_hits.push((
+                    fid,
+                    target,
+                    pr,
+                    f.vel.normalize_or(Vec2::from_angle(f.angle)),
+                    origin,
+                ));
+            }
+        }
+        for (fid, target, pr, dir, o) in proj_hits {
+            if let Some(e) = self.entities.get_mut(target) {
+                if e.motion != crate::entity::Motion::Static && pr.impulse > 0.0 {
+                    e.vel += dir * (pr.impulse / e.stats.get(StatId::Mass));
+                }
+            }
+            self.deal_damage(Hit {
+                target,
+                amount: pr.damage,
+                owner: o.owner,
+                owner_team: o.owner_team,
+                credited: o.credited,
+            });
+            self.end_field(fid, true);
+        }
+        // Flows: bodies inside a moving Draw/Carry field, or a crosswind, are carried along
+        // at least at `push / mass` (heavier bodies resist).
+        for (pos, angle, shape, dir, push, team) in flows {
             for e in self.entities.iter_mut() {
-                let r = reach + e.radius();
                 if e.motion == crate::entity::Motion::Static
                     || Some(e.team) == team
-                    || (e.pos - pos).length_squared() > r * r
+                    || !shape.touches(pos, angle, e.pos, e.radius())
                 {
                     continue;
                 }

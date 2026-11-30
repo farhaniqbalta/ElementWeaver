@@ -159,6 +159,27 @@ pub struct OnDraw {
     pub push: f32,
 }
 
+/// Air Carry consequence: launched along the aim at `speed`; momentum decays by `drag`
+/// per second; bodies inside a moving carried field are pushed along at `push / mass`.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OnCarry {
+    pub speed: f32,
+    #[serde(default)]
+    pub drag: f32,
+    #[serde(default)]
+    pub push: f32,
+}
+
+/// A projectile phenomenon hits the first non-team actor it touches, then is consumed.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Projectile {
+    pub damage: i32,
+    #[serde(default)]
+    pub impulse: f32,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PhenomenonDef {
     pub name: String,
@@ -168,6 +189,10 @@ pub struct PhenomenonDef {
     pub tick: Option<Tick>,
     pub on_vent: Option<OnVent>,
     pub on_draw: Option<OnDraw>,
+    pub on_carry: Option<OnCarry>,
+    pub projectile: Option<Projectile>,
+    /// Constant push along the field's angle for bodies inside (e.g. a crosswind lane).
+    pub flow: f32,
 }
 
 #[derive(Deserialize)]
@@ -235,6 +260,12 @@ pub(crate) struct RawPhenomenon {
     on_vent: Option<RawOnVent>,
     #[serde(default)]
     on_draw: Option<RawOnDraw>,
+    #[serde(default)]
+    on_carry: Option<OnCarry>,
+    #[serde(default)]
+    projectile: Option<Projectile>,
+    #[serde(default)]
+    flow: f32,
 }
 
 /// Resolve tag names to a mask, reporting unknown names.
@@ -366,7 +397,23 @@ pub(crate) fn build_phenomena(
                     push: d.push,
                 }
             });
+            if let Some(c) = p.on_carry {
+                if !(c.speed > 0.0 && c.speed <= 4000.0) || !(0.0..=50.0).contains(&c.drag) || !(0.0..=5000.0).contains(&c.push) {
+                    errors.push(format!("{at}: on_carry speed in (0, 4000], drag in [0, 50], push in [0, 5000]"));
+                }
+            }
+            if let Some(pr) = p.projectile {
+                if !(0..=1_000_000).contains(&pr.damage) || !(0.0..=5000.0).contains(&pr.impulse) {
+                    errors.push(format!("{at}: projectile damage in [0, 1e6], impulse in [0, 5000]"));
+                }
+            }
+            if !(0.0..=5000.0).contains(&p.flow) {
+                errors.push(format!("{at}: flow in [0, 5000]"));
+            }
             PhenomenonDef {
+                on_carry: p.on_carry,
+                projectile: p.projectile,
+                flow: p.flow,
                 name: p.id.clone(),
                 shape: p.shape,
                 lifetime: p.lifetime,

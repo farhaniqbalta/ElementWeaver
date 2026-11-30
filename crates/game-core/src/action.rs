@@ -149,6 +149,9 @@ pub enum Verb {
     Draw = 1,
     /// Rupture the ground along the aim line (Earth): no source to select.
     Fault = 2,
+    /// Capture eligible mobile phenomena in a sector and launch them along the aim (Air);
+    /// hostile projectiles change team.
+    Carry = 3,
 }
 
 impl Verb {
@@ -158,6 +161,7 @@ impl Verb {
             Verb::Vent => def.on_vent.is_some(),
             Verb::Draw => def.on_draw.is_some(),
             Verb::Fault => false,
+            Verb::Carry => def.on_carry.is_some(),
         }
     }
 }
@@ -235,6 +239,8 @@ pub struct Output {
     pub offset: f32,
     pub count: u32,
     pub spacing: f32,
+    /// Initial speed along the aim (projectiles); 0 = stationary.
+    pub speed: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -382,6 +388,8 @@ pub(crate) struct RawOutput {
     count: u32,
     #[serde(default)]
     spacing: f32,
+    #[serde(default)]
+    speed: f32,
 }
 
 fn aim_point() -> OutputWhere {
@@ -565,6 +573,7 @@ pub(crate) fn build_actions(
             if !(1..=8).contains(&o.count)
                 || !(o.offset.is_finite() && o.offset.abs() <= 1024.0)
                 || !(0.0..=512.0).contains(&o.spacing)
+                || !(0.0..=4000.0).contains(&o.speed)
             {
                 errors.push(format!(
                     "{at}: outputs[{oi}]: count in [1, 8], |offset| <= 1024, spacing in [0, 512]"
@@ -576,6 +585,7 @@ pub(crate) fn build_actions(
                 offset: o.offset,
                 count: o.count,
                 spacing: o.spacing,
+                speed: o.speed,
             });
         }
         let manipulate = a.manipulate.as_ref().map(|m| {

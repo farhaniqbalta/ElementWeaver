@@ -660,8 +660,14 @@ impl World {
         }
 
         // C2) outputs: spawn phenomena once, when the action reaches its active phase.
-        let mut spawns: Vec<(crate::phenomena::PhenomenonId, Vec2, crate::field::Origin)> =
-            Vec::new();
+        // (phenomenon, position, origin, aim, launch speed)
+        let mut spawns: Vec<(
+            crate::phenomena::PhenomenonId,
+            Vec2,
+            crate::field::Origin,
+            Vec2,
+            f32,
+        )> = Vec::new();
         let mut manips: Vec<(EntityId, ActionId, ResolvedAim)> = Vec::new();
         for idx in 0..self.entities.capacity() as u32 {
             let Some(actor) = self.entities.id_at(idx) else {
@@ -706,12 +712,25 @@ impl World {
                     crate::action::OutputWhere::Actor => pos,
                 } + c.aim * o.offset;
                 for k in 0..o.count {
-                    spawns.push((o.phenomenon, base + c.aim * (o.spacing * k as f32), origin));
+                    spawns.push((
+                        o.phenomenon,
+                        base + c.aim * (o.spacing * k as f32),
+                        origin,
+                        c.aim,
+                        o.speed,
+                    ));
                 }
             }
         }
-        for (def, pos, origin) in spawns {
-            self.spawn_field(def, pos, origin);
+        for (def, pos, origin, aim, speed) in spawns {
+            let angle = aim.y.atan2(aim.x);
+            if let Some(id) = self.spawn_field_oriented(def, pos, angle, origin) {
+                if speed > 0.0 {
+                    if let Some(f) = self.fields.get_mut(id) {
+                        f.vel = aim * speed;
+                    }
+                }
+            }
         }
         for (actor, action, aim) in manips {
             self.execute_manipulate(actor, action, aim);

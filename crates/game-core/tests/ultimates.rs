@@ -758,6 +758,14 @@ fn torrential_dominion_rains_for_12_seconds_with_bounded_water() {
 }
 
 #[test]
+fn torrential_dominion_deals_its_full_96_to_a_body_that_stays() {
+    let (mut w, p, _, t) = shipped(&["water"], &[("dummy", 360.0, 0.0)]);
+    cast(&mut w, p, EAST);
+    steps(&mut w, 800);
+    assert_eq!(200 - health(&w, t[0]), 96, "24 ticks of 4");
+}
+
+#[test]
 fn consuming_the_storms_water_does_not_end_the_storm() {
     let (mut w, p, _, _) = shipped(&["water"], &[]);
     cast(&mut w, p, EAST);
@@ -803,7 +811,7 @@ fn storm_fire_steam_vent_sequence() {
 
 #[test]
 fn ultimates_do_not_refill_the_meter() {
-    for element in ["fire", "water"] {
+    for element in ["fire", "water", "earth", "air"] {
         let mut targets = Vec::new();
         for i in 0..100 {
             targets.push((
@@ -904,7 +912,12 @@ fn fill_store(w: &mut World) {
 
 #[test]
 fn infernal_tide_and_torrent_are_cast_even_when_the_store_is_full() {
-    for (element, source) in [("fire", "inferno_front"), ("water", "torrent")] {
+    for (element, source) in [
+        ("fire", "inferno_front"),
+        ("water", "torrent"),
+        ("earth", "cataclysm"),
+        ("air", "tempest"),
+    ] {
         let (mut w, p, _, _) = shipped(&[element], &[]);
         cast(&mut w, p, EAST);
         steps(&mut w, 15);
@@ -1089,4 +1102,167 @@ fn turned_wave_keeps_its_hit_history() {
     let f = w.fields().get(wave).unwrap();
     assert_eq!(f.credited, p);
     assert_eq!(f.hit, vec![ally]);
+}
+
+// --- Task 10: shipped Cataclysm and Tempest ---
+
+#[test]
+fn cataclysm_erupts_ten_times_in_sequence() {
+    let (mut w, p, start, t) = shipped(&["earth"], &[("dummy", 120.0, 0.0), ("dummy", 780.0, 0.0)]);
+    cast(&mut w, p, EAST);
+    let (mut hits, mut craters, mut max_faults) = (Vec::new(), Vec::new(), 0);
+    for tick in 0..260u32 {
+        w.step();
+        let faults = n(&w, "fault_line");
+        max_faults = max_faults.max(faults);
+        craters.extend(
+            born(&mut w, "crater")
+                .into_iter()
+                .map(|at| (tick, at - start)),
+        );
+        // `born` drains events: read damage from health instead.
+        for &d in &t {
+            let lost = 200 - health(&w, d);
+            if lost > 0 && !hits.iter().any(|&(e, _, _)| e == d) {
+                hits.push((d, tick, lost));
+            }
+        }
+    }
+    assert_eq!(craters.len(), 10, "ten eruptions");
+    assert!(
+        craters.windows(2).all(|c| c[1].0 - c[0].0 == 18),
+        "in sequence"
+    );
+    assert!((craters[9].1.x - 780.0).abs() < 1.0);
+    assert_eq!(hits.len(), 2);
+    assert!(
+        hits[0].1 < 22 + 30,
+        "first hit soon after the effect appears: {}",
+        hits[0].1
+    );
+    assert!(hits[1].1 >= hits[0].1 + 150, "the far one much later");
+    assert_eq!(200 - health(&w, t[0]), 45);
+    assert_eq!(200 - health(&w, t[1]), 45);
+    assert!((1..=3).contains(&max_faults));
+}
+
+#[test]
+fn cataclysm_shoves_heavy_bodies_by_their_mass() {
+    let (mut w, p, start, _) = shipped(&["earth"], &[]);
+    cast(&mut w, p, EAST);
+    steps(&mut w, 40); // first eruption (at 120) has passed
+    let b = w.spawn_actor(
+        w.pack().archetype("bulwark").unwrap(),
+        start + Vec2::new(420.0, 0.0),
+    );
+    // The largest one-tick velocity change (it is walking the other way when hit).
+    let mut kick: f32 = 0.0;
+    let mut last = 0.0;
+    for _ in 0..60 {
+        w.step(); // the eruption at 340 catches it
+        let v = w.entity(b).unwrap().vel.x;
+        kick = kick.max(v - last);
+        last = v;
+    }
+    assert!((140.0..=180.0).contains(&kick), "520 / mass 3: {kick}");
+}
+
+#[test]
+fn cataclysm_over_embers_makes_magma_seam_and_over_water_makes_mud() {
+    let (mut w, p, start, _) = shipped(&["earth"], &[]);
+    let o = origin(&w, p);
+    put(&mut w, "ember_patch", start.x + 340.0, start.y, o);
+    put(&mut w, "rain_pool", start.x + 660.0, start.y + 120.0, o);
+    let pool = put(
+        &mut w,
+        "pool",
+        start.x + 440.0,
+        start.y - 300.0,
+        Origin::ENVIRONMENT,
+    );
+    cast(&mut w, p, EAST);
+    steps(&mut w, 200);
+    assert!(n(&w, "magma_seam") >= 1, "fault x heat");
+    assert!(n(&w, "mud_trench") >= 1, "fault x water");
+    assert!(w.fields().get(pool).is_some());
+}
+
+#[test]
+fn tempest_gathers_spins_and_damages_for_ten_seconds() {
+    let (mut w, p, start, t) = shipped(
+        &["air"],
+        &[
+            ("bulwark", 380.0, 0.0),
+            ("bulwark", -20.0, 0.0),
+            ("dummy", 180.0, 0.0),
+        ],
+    );
+    let centre = start + Vec2::new(180.0, 0.0);
+    cast(&mut w, p, EAST * 0.5);
+    steps(&mut w, 22);
+    let dist = |w: &World, e: EntityId| (w.entity(e).unwrap().pos - centre).length();
+    let before = (dist(&w, t[0]), dist(&w, t[1]));
+    drain(&mut w);
+    let mut ticks = 0;
+    let mut swirled: f32 = 0.0;
+    for step in 0..640u32 {
+        w.step();
+        for e in drain(&mut w) {
+            if matches!(e, Event::Damaged { target, amount: 4, .. } if target == t[2]) {
+                ticks += 1;
+            }
+        }
+        if let Some(b) = w.entity(t[0]) {
+            let r = b.pos - centre;
+            let tangent = Vec2::new(-r.y, r.x).normalize_or(Vec2::ZERO);
+            swirled = swirled.max(b.vel.dot(tangent));
+        }
+        if step == 90 {
+            assert!(
+                dist(&w, t[0]) < before.0 && dist(&w, t[1]) < before.1,
+                "gathered"
+            );
+        }
+        if step == 560 {
+            assert_eq!(n(&w, "tempest"), 1);
+        }
+    }
+    assert!(swirled > 40.0, "bodies circle: {swirled}");
+    assert_eq!(ticks, 30, "4 damage every 20 ticks");
+    assert_eq!(n(&w, "tempest"), 0);
+}
+
+#[test]
+fn tempest_gathers_mobile_fields_so_they_react() {
+    let (mut w, p, start, _) = shipped(&["air"], &[]);
+    let centre = start + Vec2::new(180.0, 0.0);
+    let o = origin(&w, p);
+    put(&mut w, "wake", centre.x - 160.0, centre.y, o);
+    put(&mut w, "heat_patch", centre.x + 160.0, centre.y, o);
+    cast(&mut w, p, EAST * 0.5);
+    steps(&mut w, 120);
+    assert_eq!(n(&w, "steam"), 1);
+    assert!(
+        (fields_of(&w, "steam")[0].1 - centre).length() < 100.0,
+        "met near the centre"
+    );
+}
+
+#[test]
+fn tempest_turns_a_spit_bolt() {
+    let (mut w, p, _, t) = shipped(&["air"], &[("spitter", 520.0, 0.0)]);
+    cast(&mut w, p, EAST * 0.5);
+    steps(&mut w, 24);
+    press(&mut w, t[0], "strike", Vec2::new(-1.0, 0.0));
+    let team = w.entity(p).unwrap().team;
+    let bolt = w.pack().phenomenon("spit_bolt").unwrap();
+    let mut turned = false;
+    for _ in 0..90 {
+        w.step();
+        turned |= w
+            .fields()
+            .iter()
+            .any(|(_, f)| f.def == bolt && f.owner_team == Some(team));
+    }
+    assert!(turned);
 }

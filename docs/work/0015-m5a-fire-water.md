@@ -1,6 +1,6 @@
 # 0015 — M5a: Fire/Water elemental foundation
 
-**Status:** implemented on branch `m5a-fire-water`, up to the **device checkpoint (step 8), which has not been run**. The owner decides on M5b after the checkpoint.
+**Status:** implemented on branch `m5a-fire-water`. **Checkpoint held on 2026-11-30:** the owner found the interaction good and decided to proceed to M5b. Visuals were not judged (placeholders), and the experiment was partial. See the [record](../playtests/M5a-checkpoint-2026-11-30.md).
 - **Authorization:** owner, 2026-11-30.
 - **Plan:** [M5 implementation plan](../milestones/M5-implementation-plan.md); the review answers were all A.
 - **Decisions:** [R51-D01–D07](../design-decisions.md#r51-workshop-review-2026-11-30) and [ADR 0011 (proposed)](../decisions/0011-phenomena-reactions-manipulate.md).
@@ -18,7 +18,7 @@
 | 7 | `overlap` benchmark workload (spec v3) | `e40b802` |
 | access | Adjustable camera shake (100/50/25/off), saved (owner review: motion sickness) | `3788ceb` |
 | perf fix | Instanced phenomena rendering (one MultiMesh plus shader) after the device run found ~10 ms GDScript field drawing; MultiMesh bounds from the world | `281dda4` |
-| 8 | Device checkpoint: [protocol](../playtests/M5a-checkpoint-protocol.md) ready | — |
+| 8 | Device checkpoint: [protocol](../playtests/M5a-checkpoint-protocol.md) · [record](../playtests/M5a-checkpoint-2026-11-30.md): interaction good, proceed to M5b | — |
 
 ## Automated validation
 `scripts/check.sh` passes:

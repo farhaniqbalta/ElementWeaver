@@ -1,12 +1,16 @@
-//! Snapshot/event contract v5: flat, batched buffers for presentation consumers.
-//! Layout is documented in docs/contracts/snapshot-v5.md; bump CONTRACT_VERSION on change.
+//! Snapshot/event contract v6: flat, batched buffers for presentation consumers.
+//! Layout is documented in docs/contracts/snapshot-v6.md; bump CONTRACT_VERSION on change.
 //! All per-entity buffers list live entities in the same stable slot order.
 //! Renderer-independent: renderer-specific layouts (e.g. Godot MultiMesh) live in the bridge.
 
 use crate::entity::EntityId;
 use crate::world::{Event, World};
 
-pub const CONTRACT_VERSION: u32 = 5;
+pub const CONTRACT_VERSION: u32 = 6;
+/// Phenomena (fields) record, v6 (all values f32; ids are exact below 2^24):
+/// [index, generation, def, team(-1 none), x, y, prev_x, prev_y, radius, remaining,
+///  age, drawing(0/1)]
+pub const FIELD_STRIDE: usize = 12;
 /// [index, generation, archetype, team, health, max_health,
 ///  action(-1), phase(0 none, 1 windup, 2 active, 3 recovery), action_tick, element(-1), meter,
 ///  hitstop(ticks remaining)]
@@ -26,6 +30,16 @@ pub const EV_DIED: i32 = 3;
 pub const EV_ACTION_STARTED: i32 = 4;
 /// a = actor, b = (interrupted 0/1, -1), value = action
 pub const EV_ACTION_ENDED: i32 = 5;
+/// a = field (index, generation), value = phenomenon def
+pub const EV_FIELD_SPAWNED: i32 = 6;
+/// a = field, b = (consumed 0/1, -1), value = phenomenon def
+pub const EV_FIELD_ENDED: i32 = 7;
+/// a = actor, b = (on 0/1, -1), value = status
+pub const EV_STATUS: i32 = 8;
+/// a = field a, b = field b, c = (x, y) rounded world position, value = rule
+pub const EV_REACTION: i32 = 9;
+/// a = actor, b = source field (absent = standalone), c = (x, y), value = verb
+pub const EV_MANIPULATE: i32 = 10;
 
 pub fn write_entities(world: &World, ints: &mut Vec<i32>, floats: &mut Vec<f32>) {
     ints.clear();
@@ -68,6 +82,29 @@ pub fn write_entities(world: &World, ints: &mut Vec<i32>, floats: &mut Vec<f32>)
     }
 }
 
+/// Live phenomena in stable slot order.
+pub fn write_fields(world: &World, out: &mut Vec<f32>) {
+    out.clear();
+    let pack = world.pack();
+    for (id, f) in world.fields().iter() {
+        let radius = pack.phenomenon_def(f.def).map_or(0.0, |d| d.shape.reach());
+        out.extend_from_slice(&[
+            id.index as f32,
+            id.generation as f32,
+            f.def.0 as f32,
+            f.owner_team.map_or(-1.0, |t| t.0 as f32),
+            f.pos.x,
+            f.pos.y,
+            f.prev_pos.x,
+            f.prev_pos.y,
+            radius,
+            f.remaining as f32,
+            f.age as f32,
+            f.draw.is_some() as u8 as f32,
+        ]);
+    }
+}
+
 fn id_pair(id: EntityId) -> [i32; 2] {
     if id == EntityId::NONE {
         [-1, -1]
@@ -86,6 +123,8 @@ pub fn encode_events(events: &[Event], out: &mut Vec<i32>) {
                 Some([slot.0 as i32, element.map_or(-1, |e| e.0 as i32)])
             }
             Event::ActionEnded { interrupted, .. } => Some([interrupted as i32, -1]),
+            Event::FieldEnded { consumed, .. } => Some([consumed as i32, -1]),
+            Event::StatusChanged { on, .. } => Some([on as i32, -1]),
             _ => None,
         };
         let (t, a, b, c, value) = match *ev {
@@ -106,11 +145,70 @@ pub fn encode_events(events: &[Event], out: &mut Vec<i32>) {
             Event::ActionEnded { actor, action, .. } => {
                 (EV_ACTION_ENDED, actor, none, none, action.0 as i32)
             }
+            // Field ids share the (index, generation) id encoding.
+            Event::FieldSpawned { field, def } => (
+                EV_FIELD_SPAWNED,
+                EntityId {
+                    index: field.index,
+                    generation: field.generation,
+                },
+                none,
+                none,
+                def.0 as i32,
+            ),
+            Event::FieldEnded { field, def, .. } => (
+                EV_FIELD_ENDED,
+                EntityId {
+                    index: field.index,
+                    generation: field.generation,
+                },
+                none,
+                none,
+                def.0 as i32,
+            ),
+            Event::StatusChanged { actor, status, .. } => {
+                (EV_STATUS, actor, none, none, status.0 as i32)
+            }
+            Event::Manipulate {
+                actor,
+                verb,
+                source,
+                ..
+            } => (
+                EV_MANIPULATE,
+                actor,
+                source.map_or(none, |f| EntityId {
+                    index: f.index,
+                    generation: f.generation,
+                }),
+                none,
+                verb as i32,
+            ),
+            Event::Reaction { rule, a, b, .. } => (
+                EV_REACTION,
+                EntityId {
+                    index: a.index,
+                    generation: a.generation,
+                },
+                EntityId {
+                    index: b.index,
+                    generation: b.generation,
+                },
+                none,
+                rule as i32,
+            ),
+        };
+        // Reaction events carry their position in the `c` pair.
+        let raw_c = match *ev {
+            Event::Reaction { pos, .. } | Event::Manipulate { pos, .. } => {
+                Some([pos.x.round() as i32, pos.y.round() as i32])
+            }
+            _ => None,
         };
         out.push(t);
         out.extend_from_slice(&id_pair(a));
         out.extend_from_slice(&raw_b.unwrap_or(id_pair(b)));
-        out.extend_from_slice(&id_pair(c));
+        out.extend_from_slice(&raw_c.unwrap_or(id_pair(c)));
         out.push(value);
     }
 }

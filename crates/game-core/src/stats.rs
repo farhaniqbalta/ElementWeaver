@@ -9,16 +9,27 @@ pub enum StatId {
     MaxSpeed = 1,
     Accel = 2,
     Radius = 3,
+    /// Inertia for impulses and knockback: velocity change = impulse / mass (M5).
+    Mass = 4,
 }
 
 impl StatId {
-    pub const COUNT: usize = 4;
+    pub const COUNT: usize = 5;
     pub const ALL: [StatId; Self::COUNT] = [
         StatId::MaxHealth,
         StatId::MaxSpeed,
         StatId::Accel,
         StatId::Radius,
+        StatId::Mass,
     ];
+
+    /// Value used when a pack omits the stat (None = the stat is required).
+    pub fn default_value(self) -> Option<f32> {
+        match self {
+            StatId::Mass => Some(1.0),
+            _ => None,
+        }
+    }
 
     /// Pack-facing name.
     pub fn name(self) -> &'static str {
@@ -27,6 +38,7 @@ impl StatId {
             StatId::MaxSpeed => "max_speed",
             StatId::Accel => "accel",
             StatId::Radius => "radius",
+            StatId::Mass => "mass",
         }
     }
 
@@ -39,6 +51,7 @@ impl StatId {
         match self {
             StatId::MaxHealth => 1.0,
             StatId::Radius => 0.5,
+            StatId::Mass => 0.1,
             StatId::MaxSpeed | StatId::Accel => 0.0,
         }
     }
@@ -51,6 +64,7 @@ impl StatId {
             StatId::MaxSpeed => 10_000.0,
             StatId::Accel => 1_000_000.0,
             StatId::Radius => 256.0,
+            StatId::Mass => 1000.0,
         }
     }
 }
@@ -169,7 +183,7 @@ mod tests {
     }
 
     fn base() -> Stats {
-        Stats::new([100.0, 300.0, 3000.0, 10.0])
+        Stats::new([100.0, 300.0, 3000.0, 10.0, 1.0])
     }
 
     fn all_finite_in_bounds(s: &Stats) -> bool {

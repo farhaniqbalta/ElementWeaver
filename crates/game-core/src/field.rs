@@ -1,0 +1,472 @@
+//! Phenomena (fields) runtime store and per-tick update (M5).
+//!
+//! Fields live in their own generational store, separate from actors (plan §2.1), so actor
+//! buffers, AI, admission, collision and the M4 horde benchmark are unaffected by field
+//! counts. Every field carries ADR 0006 attribution: owner, team captured at creation,
+//! credited actor, a bounded contributor list and lineage depth. Environment fields use
+//! `EntityId::NONE` and no team.
+//!
+//! Statuses on actors are applied through the stat-modifier system: a slow is a MaxSpeed
+//! Mul modifier with a reserved source id, removed when the status ends.
+
+use crate::entity::EntityId;
+use crate::pack::TeamId;
+use crate::phenomena::{PhenomenonId, StatusId};
+use crate::stats::{ModOp, Modifier, StatId};
+use crate::vec2::Vec2;
+use crate::world::{Event, Hit, World};
+use std::sync::Arc;
+
+/// Modifier sources at or above this value are reserved for statuses (status id added).
+pub const STATUS_MODIFIER_SOURCE: u32 = 0xFFFF_0000;
+/// Contributors kept per field (oldest first; later ones are dropped).
+pub const MAX_CONTRIBUTORS: usize = 4;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct FieldId {
+    pub index: u32,
+    pub generation: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Field {
+    pub def: PhenomenonId,
+    pub pos: Vec2,
+    pub prev_pos: Vec2,
+    pub vel: Vec2,
+    /// Ticks left; the field expires when it reaches 0.
+    pub remaining: u32,
+    /// Ticks since spawn (drives periodic effects).
+    pub age: u32,
+    pub owner: EntityId,
+    pub owner_team: Option<TeamId>,
+    pub credited: EntityId,
+    pub contributors: Vec<EntityId>,
+    /// Reaction generations that led to this field (0 = cast directly).
+    pub lineage: u8,
+    /// Monotonic spawn serial: stable ordering and tie-breaks.
+    pub serial: u64,
+    /// Water Draw in progress.
+    pub draw: Option<crate::manipulate::DrawMotion>,
+}
+
+/// What created a field and who answers for it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Origin {
+    pub owner: EntityId,
+    pub owner_team: Option<TeamId>,
+    pub credited: EntityId,
+    pub lineage: u8,
+}
+
+impl Origin {
+    pub const ENVIRONMENT: Origin = Origin {
+        owner: EntityId::NONE,
+        owner_team: None,
+        credited: EntityId::NONE,
+        lineage: 0,
+    };
+}
+
+struct Slot {
+    generation: u32,
+    field: Option<Field>,
+}
+
+#[derive(Default)]
+pub struct Fields {
+    slots: Vec<Slot>,
+    free: Vec<u32>,
+    live: usize,
+    next_serial: u64,
+}
+
+impl Fields {
+    fn insert(&mut self, mut f: Field) -> FieldId {
+        f.serial = self.next_serial;
+        self.next_serial += 1;
+        self.live += 1;
+        if let Some(index) = self.free.pop() {
+            let s = &mut self.slots[index as usize];
+            s.field = Some(f);
+            FieldId {
+                index,
+                generation: s.generation,
+            }
+        } else {
+            self.slots.push(Slot {
+                generation: 0,
+                field: Some(f),
+            });
+            FieldId {
+                index: self.slots.len() as u32 - 1,
+                generation: 0,
+            }
+        }
+    }
+
+    fn remove(&mut self, id: FieldId) -> Option<Field> {
+        let s = self.slots.get_mut(id.index as usize)?;
+        if s.generation != id.generation {
+            return None;
+        }
+        let f = s.field.take()?;
+        s.generation = s.generation.wrapping_add(1);
+        self.free.push(id.index);
+        self.live -= 1;
+        Some(f)
+    }
+
+    pub fn get(&self, id: FieldId) -> Option<&Field> {
+        let s = self.slots.get(id.index as usize)?;
+        (s.generation == id.generation)
+            .then_some(s.field.as_ref())
+            .flatten()
+    }
+
+    pub fn get_mut(&mut self, id: FieldId) -> Option<&mut Field> {
+        let s = self.slots.get_mut(id.index as usize)?;
+        if s.generation != id.generation {
+            return None;
+        }
+        s.field.as_mut()
+    }
+
+    pub fn len(&self) -> usize {
+        self.live
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.live == 0
+    }
+
+    /// Live fields in stable slot order.
+    pub fn iter(&self) -> impl Iterator<Item = (FieldId, &Field)> {
+        self.slots.iter().enumerate().filter_map(|(i, s)| {
+            s.field.as_ref().map(|f| {
+                (
+                    FieldId {
+                        index: i as u32,
+                        generation: s.generation,
+                    },
+                    f,
+                )
+            })
+        })
+    }
+
+    pub(crate) fn hash_into(&self, mix: &mut impl FnMut(u64)) {
+        let id = |e: EntityId| ((e.index as u64) << 32) | e.generation as u64;
+        mix(self.next_serial);
+        mix(self.slots.len() as u64);
+        for s in &self.slots {
+            mix(((s.generation as u64) << 1) | s.field.is_some() as u64);
+        }
+        mix(self.free.len() as u64);
+        for &i in &self.free {
+            mix(i as u64);
+        }
+        for (_, f) in self.iter() {
+            mix(f.def.0 as u64);
+            for v in [
+                f.pos.x,
+                f.pos.y,
+                f.prev_pos.x,
+                f.prev_pos.y,
+                f.vel.x,
+                f.vel.y,
+            ] {
+                mix(v.to_bits() as u64);
+            }
+            mix(f.remaining as u64);
+            mix(f.age as u64);
+            mix(id(f.owner));
+            mix(f.owner_team.map_or(u64::MAX, |t| t.0 as u64));
+            mix(id(f.credited));
+            mix(f.contributors.len() as u64);
+            for &c in &f.contributors {
+                mix(id(c));
+            }
+            mix(f.lineage as u64);
+            mix(f.serial);
+            match f.draw {
+                None => mix(u64::MAX),
+                Some(d) => {
+                    for v in [d.dest.x, d.dest.y, d.speed, d.push] {
+                        mix(v.to_bits() as u64);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A status on an actor. Damage from it is attributed to whoever applied it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ActiveStatus {
+    pub id: StatusId,
+    pub remaining: u32,
+    pub age: u32,
+    pub owner_team: Option<TeamId>,
+    pub credited: EntityId,
+}
+
+impl World {
+    /// Spawn a phenomenon. Refused (None, counted) when `rules.max_phenomena` fields are
+    /// live; panics on a def id not from this pack (caller bug).
+    pub fn spawn_field(&mut self, def: PhenomenonId, pos: Vec2, origin: Origin) -> Option<FieldId> {
+        let d = self
+            .pack
+            .phenomenon_def(def)
+            .expect("phenomenon id from this pack");
+        if self.fields.len() >= self.pack.rules().max_phenomena as usize {
+            self.refused_fields += 1;
+            return None;
+        }
+        let pos = Vec2::new(
+            pos.x.clamp(0.0, self.cfg.width),
+            pos.y.clamp(0.0, self.cfg.height),
+        );
+        let mut contributors = Vec::new();
+        if origin.owner != EntityId::NONE {
+            contributors.push(origin.owner);
+        }
+        let id = self.fields.insert(Field {
+            def,
+            pos,
+            prev_pos: pos,
+            vel: Vec2::ZERO,
+            remaining: d.lifetime,
+            age: 0,
+            owner: origin.owner,
+            owner_team: origin.owner_team,
+            credited: origin.credited,
+            contributors,
+            lineage: origin.lineage,
+            serial: 0,
+            draw: None,
+        });
+        self.events.push(Event::FieldSpawned { field: id, def });
+        Some(id)
+    }
+
+    /// Remove a field. `consumed` distinguishes reactions/manipulation from expiry.
+    pub fn end_field(&mut self, id: FieldId, consumed: bool) -> bool {
+        match self.fields.remove(id) {
+            Some(f) => {
+                self.events.push(Event::FieldEnded {
+                    field: id,
+                    def: f.def,
+                    consumed,
+                });
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn fields(&self) -> &Fields {
+        &self.fields
+    }
+
+    /// Apply (or refresh) a status. Refresh, no stacking (plan §2.4).
+    pub fn apply_status(
+        &mut self,
+        target: EntityId,
+        status: StatusId,
+        ticks: u32,
+        owner_team: Option<TeamId>,
+        credited: EntityId,
+    ) {
+        let Some(def) = self.pack.statuses().get(status.0 as usize).cloned() else {
+            return;
+        };
+        let Some(e) = self.entities.get_mut(target) else {
+            return;
+        };
+        if let Some(s) = e.statuses.iter_mut().find(|s| s.id == status) {
+            s.remaining = s.remaining.max(ticks);
+            s.owner_team = owner_team;
+            s.credited = credited;
+            return;
+        }
+        e.statuses.push(ActiveStatus {
+            id: status,
+            remaining: ticks,
+            age: 0,
+            owner_team,
+            credited,
+        });
+        if def.max_speed_mul < 1.0 {
+            let _ = e.stats.add(Modifier {
+                stat: StatId::MaxSpeed,
+                op: ModOp::Mul,
+                value: def.max_speed_mul,
+                source: STATUS_MODIFIER_SOURCE + status.0 as u32,
+            });
+        }
+        self.events.push(Event::StatusChanged {
+            actor: target,
+            status,
+            on: true,
+        });
+    }
+
+    /// Per-tick phenomena and status update: field motion, lifetime, periodic effects on
+    /// actors inside fields (slot order), status ticking and expiry.
+    pub(crate) fn update_fields(&mut self) {
+        let pack = Arc::clone(&self.pack);
+        // Motion and lifetime.
+        let mut expired = Vec::new();
+        let ids: Vec<FieldId> = self.fields.iter().map(|(id, _)| id).collect();
+        let (w, h) = (self.cfg.width, self.cfg.height);
+        let mut flows: Vec<(Vec2, f32, Vec2, f32, Option<TeamId>)> = Vec::new();
+        for &id in &ids {
+            let f = self.fields.get_mut(id).expect("live");
+            f.prev_pos = f.pos;
+            // Water Draw: travel toward the destination, then settle there.
+            if let Some(d) = f.draw {
+                let to = d.dest - f.pos;
+                let step = d.speed * crate::clock::DT;
+                if to.length() <= step {
+                    f.vel = Vec2::ZERO;
+                    f.pos = d.dest;
+                    f.draw = None;
+                } else {
+                    let dir = to.normalize_or(Vec2::ZERO);
+                    f.vel = dir * d.speed;
+                    let reach = pack.phenomenon_def(f.def).map_or(0.0, |p| p.shape.reach());
+                    flows.push((f.pos, reach, dir, d.push, f.owner_team));
+                }
+            }
+            f.pos += f.vel * crate::clock::DT;
+            f.pos.x = f.pos.x.clamp(0.0, w);
+            f.pos.y = f.pos.y.clamp(0.0, h);
+            f.age += 1;
+            f.remaining = f.remaining.saturating_sub(1);
+            if f.remaining == 0 {
+                expired.push(id);
+            }
+        }
+        for id in expired {
+            self.end_field(id, false);
+        }
+        // Sustained flow: bodies inside a moving Draw field are carried along with it, at
+        // least at `push / mass` in the flow direction (heavier bodies resist).
+        for (pos, reach, dir, push, team) in flows {
+            for e in self.entities.iter_mut() {
+                let r = reach + e.radius();
+                if e.motion == crate::entity::Motion::Static
+                    || Some(e.team) == team
+                    || (e.pos - pos).length_squared() > r * r
+                {
+                    continue;
+                }
+                let target = push / e.stats.get(StatId::Mass);
+                let along = e.vel.dot(dir);
+                if along < target {
+                    e.vel += dir * (target - along);
+                }
+            }
+        }
+
+        // Periodic effects on actors inside each field.
+        struct Effect {
+            target: EntityId,
+            damage: i32,
+            status: Option<(crate::phenomena::StatusId, u32)>,
+            owner: EntityId,
+            owner_team: Option<TeamId>,
+            credited: EntityId,
+        }
+        let mut effects: Vec<Effect> = Vec::new();
+        self.ensure_grid();
+        let max_r = self.max_radius;
+        let mut near: Vec<u32> = Vec::new();
+        for (_, f) in self.fields.iter() {
+            let d = pack.phenomenon_def(f.def).expect("pack phenomenon");
+            let Some(t) = d.tick.filter(|t| f.age % t.every == 0) else {
+                continue;
+            };
+            near.clear();
+            let reach = d.shape.reach();
+            let ents = &self.entities;
+            self.grid.query(f.pos, reach + max_r, |i| {
+                if let Some(e) = ents.by_index(i) {
+                    let r = reach + e.radius();
+                    if (e.pos - f.pos).length_squared() <= r * r && f.owner_team != Some(e.team) {
+                        near.push(i);
+                    }
+                }
+            });
+            near.sort_unstable();
+            for &i in &near {
+                let target = self.entities.id_at(i).expect("live");
+                effects.push(Effect {
+                    target,
+                    damage: t.damage,
+                    status: t.status.map(|s| (s, t.status_ticks)),
+                    owner: f.owner,
+                    owner_team: f.owner_team,
+                    credited: f.credited,
+                });
+            }
+        }
+        for fx in effects {
+            if let Some((s, ticks)) = fx.status {
+                self.apply_status(fx.target, s, ticks, fx.owner_team, fx.credited);
+            }
+            if fx.damage > 0 {
+                self.deal_damage(Hit {
+                    target: fx.target,
+                    amount: fx.damage,
+                    owner: fx.owner,
+                    owner_team: fx.owner_team,
+                    credited: fx.credited,
+                });
+            }
+        }
+
+        // Statuses: periodic damage, then expiry (slot order).
+        let mut status_hits: Vec<Hit> = Vec::new();
+        let mut ended: Vec<(EntityId, StatusId)> = Vec::new();
+        for idx in 0..self.entities.capacity() as u32 {
+            let Some(id) = self.entities.id_at(idx) else {
+                continue;
+            };
+            let e = self.entities.by_index_mut(idx).expect("live");
+            for s in e.statuses.iter_mut() {
+                s.age += 1;
+                s.remaining = s.remaining.saturating_sub(1);
+                let def = &pack.statuses()[s.id.0 as usize];
+                if def.damage > 0 && s.age % def.every == 0 {
+                    status_hits.push(Hit {
+                        target: id,
+                        amount: def.damage,
+                        owner: EntityId::NONE,
+                        owner_team: s.owner_team,
+                        credited: s.credited,
+                    });
+                }
+                if s.remaining == 0 {
+                    ended.push((id, s.id));
+                }
+            }
+            e.statuses.retain(|s| s.remaining > 0);
+        }
+        for (id, s) in ended {
+            if let Some(e) = self.entities.get_mut(id) {
+                e.stats.remove_source(STATUS_MODIFIER_SOURCE + s.0 as u32);
+                e.health = e.health.min(e.max_health());
+            }
+            self.events.push(Event::StatusChanged {
+                actor: id,
+                status: s,
+                on: false,
+            });
+        }
+        for hit in status_hits {
+            self.deal_damage(hit);
+        }
+    }
+}

@@ -58,6 +58,8 @@ pub struct Entity {
     pub brain: Option<Brain>,
     /// Encounter spawn group that created this actor (live cap and per-group limits).
     pub group: Option<u16>,
+    /// Active statuses (M5), in application order.
+    pub statuses: Vec<crate::field::ActiveStatus>,
 }
 
 /// Per-actor AI state. Authoritative (hashed): it decides future commands.
@@ -86,7 +88,13 @@ impl Entity {
             move_intent: Vec2::ZERO,
             health: stats.get(StatId::MaxHealth).round() as i32,
             stats,
-            loadout: (def.loadout_capacity > 0).then(|| Loadout::new(def.loadout_capacity)),
+            loadout: (def.loadout_capacity > 0).then(|| {
+                let mut l = Loadout::new(def.loadout_capacity);
+                for &e in &def.elements {
+                    l.grant(e);
+                }
+                l
+            }),
             actions: def
                 .slots
                 .iter()
@@ -95,6 +103,7 @@ impl Entity {
             hitstop: 0,
             brain: def.ai.as_ref().map(|_| Brain::default()),
             group: None,
+            statuses: Vec::new(),
         }
     }
 

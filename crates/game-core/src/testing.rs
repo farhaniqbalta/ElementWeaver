@@ -8,19 +8,48 @@ use crate::world::{World, WorldConfig};
 use std::sync::Arc;
 
 pub const TEST_PACK_JSON: &str = r#"{
-  "schema_version": 3,
+  "schema_version": 4,
   "rules": { "friendly_fire": false, "input_buffer_ticks": 8, "meter_max": 100,
              "meter_per_damage": 1.0, "auto_aim_range": 300, "auto_aim_cone_deg": 120 },
   "teams": ["player", "enemy"],
-  "elements": ["fire", "water"],
+  "tags": ["hot", "wet", "mobile", "ground"],
+  "elements": [ { "id": "fire", "tags": ["hot"] }, { "id": "water", "tags": ["wet"] } ],
+  "statuses": [
+    { "id": "scalded", "damage": 2, "every": 30 },
+    { "id": "soaked", "max_speed_mul": 0.6 }
+  ],
+  "phenomena": [
+    { "id": "heat_patch", "shape": { "circle": { "radius": 50 } }, "lifetime": 300, "tags": ["hot"],
+      "tick": { "every": 20, "damage": 2 },
+      "on_vent": { "damage": 12, "impulse": 300, "radius": 90 } },
+    { "id": "wake", "shape": { "circle": { "radius": 45 } }, "lifetime": 300, "tags": ["wet", "mobile"],
+      "tick": { "every": 10, "status": "soaked", "status_ticks": 30 },
+      "on_draw": { "speed": 240, "push": 260 } },
+    { "id": "steam", "shape": { "circle": { "radius": 70 } }, "lifetime": 360, "tags": ["hot", "wet", "mobile"],
+      "tick": { "every": 20, "damage": 3, "status": "scalded", "status_ticks": 60 },
+      "on_vent": { "damage": 10, "impulse": 520, "radius": 120, "residue": "wet_ground" },
+      "on_draw": { "speed": 260, "push": 30 } },
+    { "id": "wet_ground", "shape": { "circle": { "radius": 80 } }, "lifetime": 240, "tags": ["wet"],
+      "tick": { "every": 10, "status": "soaked", "status_ticks": 30 },
+      "on_draw": { "speed": 200, "push": 60 } }
+  ],
+  "reactions": [
+    { "id": "steam", "a": { "tags_all": ["hot"], "tags_none": ["wet"] },
+      "b": { "tags_all": ["wet"], "tags_none": ["hot"] },
+      "outputs": [ { "transform": { "who": "b", "into": "steam" } } ] }
+  ],
   "slots": ["strike", "control", "manipulate", "dodge", "ultimate"],
   "actions": [
     { "id": "strike_1", "windup": 4, "active": 3, "recovery": 10,
       "hitbox": { "shape": "arc", "range": 40, "angle_deg": 120, "damage": 10 },
       "movement": { "speed_mul": 0.4, "lunge_speed": 240, "lunge_from": 4, "lunge_ticks": 3 },
       "cancels": [ { "from": 7, "to": 16, "into": ["strike", "dodge"] } ],
-      "combo_next": "strike_2", "combo_window": 10,
+      "combo_next": "strike_2", "combo_window": 10, "variants": { "water": "strike_water" },
       "hold": { "ticks": 12, "into": "strike_heavy" } },
+    { "id": "strike_water", "windup": 4, "active": 3, "recovery": 10,
+      "hitbox": { "shape": "arc", "range": 70, "angle_deg": 40, "damage": 10 },
+      "movement": { "speed_mul": 0.4 },
+      "cancels": [ { "from": 7, "to": 16, "into": ["strike", "dodge"] } ] },
     { "id": "strike_2", "windup": 4, "active": 3, "recovery": 12,
       "hitbox": { "shape": "arc", "range": 44, "angle_deg": 140, "damage": 14 },
       "movement": { "speed_mul": 0.4 },
@@ -33,10 +62,24 @@ pub const TEST_PACK_JSON: &str = r#"{
       "invulnerable": [2, 12], "cooldown": 30, "aim": "movement" },
     { "id": "control_placeholder", "windup": 6, "active": 2, "recovery": 12,
       "hitbox": { "shape": "circle", "offset": 0, "radius": 90, "damage": 3 }, "cooldown": 60,
-      "aim": "point", "point_range": 200 },
+      "aim": "point", "point_range": 200,
+      "variants": { "fire": "fire_patch", "water": "water_surge" } },
+    { "id": "fire_patch", "windup": 6, "active": 2, "recovery": 10, "cooldown": 30,
+      "aim": "point", "point_range": 200,
+      "outputs": [ { "spawn": "heat_patch", "at": "aim_point" } ] },
+    { "id": "water_surge", "windup": 6, "active": 2, "recovery": 10, "cooldown": 30,
+      "aim": "point", "point_range": 200,
+      "outputs": [ { "spawn": "wake", "at": "actor", "offset": 50, "count": 3, "spacing": 60 } ] },
     { "id": "manipulate_placeholder", "windup": 5, "active": 3, "recovery": 10,
       "hitbox": { "shape": "circle", "offset": 0, "radius": 40, "damage": 5 },
-      "aim": "point", "point_range": 160 },
+      "aim": "point", "point_range": 160,
+      "variants": { "fire": "fire_vent", "water": "water_draw" } },
+    { "id": "fire_vent", "windup": 5, "active": 2, "recovery": 10, "aim": "point", "point_range": 220,
+      "manipulate": { "verb": "vent", "eligible": ["hot"], "select_range": 260,
+                      "standalone": { "radius": 30, "damage": 3 } } },
+    { "id": "water_draw", "windup": 6, "active": 2, "recovery": 12, "aim": "point", "point_range": 260,
+      "manipulate": { "verb": "draw", "eligible": ["wet"], "select_range": 300,
+                      "standalone": { "radius": 30, "impulse": 80 } } },
     { "id": "ultimate", "windup": 12, "active": 4, "recovery": 20,
       "hitbox": { "shape": "circle", "offset": 0, "radius": 200, "damage": 80 },
       "movement": { "speed_mul": 0.0 }, "meter_cost": 100 },
@@ -66,7 +109,11 @@ pub const TEST_PACK_JSON: &str = r#"{
     { "id": "rusher", "team": "enemy", "motion": "steered",
       "stats": { "max_health": 30, "max_speed": 90, "accel": 600, "radius": 14 },
       "slots": { "strike": "lunge" },
-      "ai": { "nav_class": "large", "role": "rusher", "attack_slot": "strike", "attack_range": 120 } }
+      "ai": { "nav_class": "large", "role": "rusher", "attack_slot": "strike", "attack_range": 120 } },
+    { "id": "bulwark", "team": "enemy", "motion": "steered",
+      "stats": { "max_health": 300, "max_speed": 80, "accel": 600, "radius": 16, "mass": 3 },
+      "slots": { "strike": "bite" },
+      "ai": { "nav_class": "large", "role": "bulwark", "attack_slot": "strike", "attack_range": 14 } }
   ],
   "nav_classes": [ { "id": "ground", "clearance": 10 }, { "id": "large", "clearance": 16 } ],
   "pressure": [
@@ -116,6 +163,7 @@ pub fn test_config() -> WorldConfig {
         height: 1000.0,
         seed: 3,
         cell_size: 32.0,
+        manipulate_select: 0,
     }
 }
 

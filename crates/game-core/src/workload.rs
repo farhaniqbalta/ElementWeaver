@@ -1,4 +1,4 @@
-//! Horde benchmark workloads, spec v2 (docs/bench/horde-workload.md). Shared by the
+//! Horde benchmark workloads, spec v3 (docs/bench/horde-workload.md). Shared by the
 //! headless Rust runner (`examples/horde_bench.rs`) and the Godot `--bench horde` scene,
 //! so both replay the same deterministic player inputs against the same encounters.
 
@@ -8,11 +8,13 @@ use crate::pack::Pack;
 use crate::world::World;
 use std::sync::Arc;
 
+/// v3 (M5a): adds `overlap` (bench_mage, seeded overlapping fields); earlier workloads
+/// unchanged (their player carries no elements, so no fields spawn).
 /// v2: adds `dense_designed` (the tuned designed Dense fixture); v1 workloads unchanged.
 /// v1 (PR #7 review): same workloads and windows; AI behaviour corrected (reservations,
 /// clear-path attacks, encounter teardown) and device metrics corrected (per-tick samples,
 /// whole-window frame stats). v0 results are historical.
-pub const WORKLOAD_SPEC_VERSION: u32 = 2;
+pub const WORKLOAD_SPEC_VERSION: u32 = 3;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Workload {
@@ -20,28 +22,38 @@ pub struct Workload {
     pub encounter: &'static str,
     /// Player roams in a slow circle (false: stands still, concentrated crowd).
     pub moving: bool,
+    /// M5 magic load: the player is `bench_mage` (Fire + Water, switching every 40 ticks)
+    /// and overlapping heat/wake pairs are seeded to keep ~`OVERLAP_FIELDS` fields live.
+    pub magic: bool,
 }
 
-pub const WORKLOADS: [Workload; 5] = [
+/// Target live fields for magic workloads (below the default cap of 256).
+pub const OVERLAP_FIELDS: usize = 200;
+
+pub const WORKLOADS: [Workload; 6] = [
     Workload {
         name: "horde300",
         encounter: "bench_300",
         moving: true,
+        magic: false,
     },
     Workload {
         name: "horde500",
         encounter: "bench_500",
         moving: true,
+        magic: false,
     },
     Workload {
         name: "concentrated300",
         encounter: "bench_concentrated",
         moving: false,
+        magic: false,
     },
     Workload {
         name: "dense",
         encounter: "bench_dense",
         moving: true,
+        magic: false,
     },
     // The designed Dense fixture as currently tuned (changes with pilot balancing; record
     // the pack commit with each capture).
@@ -49,6 +61,14 @@ pub const WORKLOADS: [Workload; 5] = [
         name: "dense_designed",
         encounter: "dense",
         moving: true,
+        magic: false,
+    },
+    // M5 overlap (spec v3): many overlapping fields and reactions around a crowd.
+    Workload {
+        name: "overlap",
+        encounter: "bench_overlap",
+        moving: true,
+        magic: true,
     },
 ];
 
@@ -62,18 +82,29 @@ pub fn setup(pack: Arc<Pack>, w: Workload, seed: u32) -> Option<(World, EntityId
     let enc = pack.encounter(w.encounter)?;
     let map = &pack.maps()[pack.encounters()[enc].map];
     let (map_name, start) = (map.name.clone(), map.player_start);
-    let player = pack.archetype("bench_player")?;
+    let player = pack.archetype(if w.magic {
+        "bench_mage"
+    } else {
+        "bench_player"
+    })?;
     let pressure = pack.pressure("default");
     let mut world = World::from_map(pack, &map_name, seed)?;
     let p = world.spawn_actor(player, start);
     world.start_encounter(enc, pressure).then_some((world, p))
 }
 
-/// Benchmark-only cycling (spec v0): once every wave has run and at most `STRAGGLERS`
-/// spawned actors remain, remove them and restart the encounter, so finite designed
-/// encounters (dense) keep producing spawns and defeat bursts for the whole window.
-/// Returns true on restart.
-pub fn maintain(world: &mut World) -> bool {
+/// Benchmark-only per-tick upkeep, called before each step:
+/// - cycling (spec v0): once every wave has run and at most `STRAGGLERS` spawned actors
+///   remain, the encounter restarts (tearing them down), so finite designed encounters
+///   keep producing spawns and defeat bursts for the whole window;
+/// - magic workloads (spec v3): seed overlapping heat/wake pairs (environment-owned) at
+///   deterministic positions until `OVERLAP_FIELDS` fields are live, at most 8 per tick.
+///
+/// Returns true when the encounter restarted.
+pub fn maintain(world: &mut World, w: Workload) -> bool {
+    if w.magic {
+        seed_overlap(world);
+    }
     const STRAGGLERS: u32 = 2;
     match (world.encounter_status(), world.encounter_index()) {
         (Some(st), Some(enc)) if st.waves_done && st.live <= STRAGGLERS => {
@@ -82,6 +113,29 @@ pub fn maintain(world: &mut World) -> bool {
             world.start_encounter(enc, pressure)
         }
         _ => false,
+    }
+}
+
+fn seed_overlap(world: &mut World) {
+    let (Some(heat), Some(wake)) = (
+        world.pack().phenomenon("heat_patch"),
+        world.pack().phenomenon("wake"),
+    ) else {
+        return;
+    };
+    let tick = world.tick();
+    for k in 0..4u64 {
+        if world.fields().len() + 2 > OVERLAP_FIELDS {
+            break;
+        }
+        // Deterministic positions in the crowd area around the map's player start.
+        let h = (tick.wrapping_mul(2_654_435_761) ^ k.wrapping_mul(40_503))
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let x = 800.0 + (h % 800) as f32;
+        let y = 700.0 + ((h >> 20) % 600) as f32;
+        let o = crate::field::Origin::ENVIRONMENT;
+        world.spawn_field(heat, crate::vec2::Vec2::new(x, y), o);
+        world.spawn_field(wake, crate::vec2::Vec2::new(x + 70.0, y), o);
     }
 }
 
@@ -102,6 +156,11 @@ pub fn player_commands(
         (0.0, 0.0)
     };
     push(CommandKind::Move { x, y });
+    if w.magic && tick.is_multiple_of(40) {
+        push(CommandKind::SelectElement {
+            index: ((tick / 40) % 2) as u8,
+        });
+    }
     for (slot, every, phase) in [
         ("strike", 12, 0),
         ("manipulate", 45, 5),
@@ -175,6 +234,7 @@ mod tests {
                 let (mut w, p) = setup(pack.clone(), wl, 7).expect(wl.name);
                 let mut cmds = Vec::new();
                 for t in 0..240 {
+                    maintain(&mut w, wl);
                     player_commands(&pack, wl, t, p, &mut cmds);
                     for c in &cmds {
                         w.submit(*c);

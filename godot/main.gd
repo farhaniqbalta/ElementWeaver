@@ -6,7 +6,7 @@ extends Node2D
 
 const SAMPLE_FRAMES := 600
 const JOY_RADIUS := 120.0
-# Contract v5 strides (docs/contracts/snapshot-v5.md); MultiMesh 2D transform + colour.
+# Contract v5 strides (docs/contracts/snapshot-v6.md); MultiMesh 2D transform + colour.
 const INT_STRIDE := 12
 const FLOAT_STRIDE := 11
 const EVENT_STRIDE := 8
@@ -23,7 +23,7 @@ const SLOT_KEYS := {"strike": KEY_J, "control": KEY_K, "manipulate": KEY_L, "dod
 # Placeholder visual table (presentation data, not gameplay): archetype name -> colour.
 const ARCHETYPE_COLORS := {
 	"player": Color(0.3, 0.8, 1.0), "bench_player": Color(0.3, 0.8, 1.0),
-	"swarm": Color(1.0, 0.58, 0.2), "rusher": Color(0.95, 0.15, 0.4),
+	"swarm": Color(1.0, 0.58, 0.2), "rusher": Color(0.95, 0.15, 0.4), "bulwark": Color(0.72, 0.5, 0.3),
 	"dummy": Color(0.6, 0.6, 0.6), "bouncer": Color(1.0, 0.45, 0.2)}
 
 
@@ -41,6 +41,7 @@ class Joy extends Node2D:
 
 var sim # Sim (Rust); untyped so a missing extension gives a clear error, not a parse failure.
 var mm := MultiMesh.new()
+var field_mm := MultiMesh.new() # phenomena (M5): one instanced draw, below actors
 var event_count := 0
 
 var frame_ms: PackedFloat32Array = []
@@ -75,6 +76,12 @@ var run_over := false
 var end_panel := PanelContainer.new()
 var end_label := Label.new()
 var pressure_button: Button
+var select_button: Button
+var shake_button: Button
+# Accessibility: camera shake intensity (motion sensitivity). Saved in user settings.
+const SHAKE_STEPS := [1.0, 0.5, 0.25, 0.0]
+const SETTINGS_PATH := "user://settings.cfg"
+var manipulate_select := 0 # M5a comparison: 0 = S1 ray then point, 1 = S2 point then point
 var show_nav := false
 var show_spawns := false
 var bouncer_count := 0
@@ -99,7 +106,7 @@ var lat_samples := PackedFloat32Array()
 const BENCH_COUNTS := [300, 1000, 3000, 10000]
 const BENCH_WARMUP := 1.0
 const BENCH_SECONDS := 5.0
-const HORDE_WORKLOADS := ["horde300", "horde500", "concentrated300", "dense", "dense_designed"]
+const HORDE_WORKLOADS := ["horde300", "horde500", "concentrated300", "dense", "dense_designed", "overlap"]
 const HORDE_WARMUP := 3.0
 const HORDE_SECONDS := 20.0
 var bench_mode := "legacy"
@@ -144,6 +151,22 @@ func _ready() -> void:
 		elif n == "dodge":
 			dodge_action = a
 
+	# Phenomena first so they draw beneath actors (both draw behind this node's _draw).
+	var fquad := QuadMesh.new()
+	fquad.size = Vector2(1, 1)
+	field_mm.mesh = fquad
+	field_mm.transform_format = MultiMesh.TRANSFORM_2D
+	field_mm.use_colors = true
+	field_mm.use_custom_data = true # pattern kind, fade, drawing (set before instance_count)
+	var fmmi := MultiMeshInstance2D.new()
+	fmmi.multimesh = field_mm
+	fmmi.show_behind_parent = true
+	var fmat := ShaderMaterial.new()
+	fmat.shader = preload("res://field.gdshader")
+	fmmi.material = fmat
+	add_child(fmmi)
+	_set_field_styles()
+
 	var quad := QuadMesh.new()
 	quad.size = Vector2(1, 1) # core transforms scale the unit quad to entity diameter
 	mm.mesh = quad
@@ -175,6 +198,8 @@ func _ready() -> void:
 	add_child(camera)
 	add_child(feedback)
 	feedback.setup(sim, camera, pad)
+	feedback.shake_scale = _load_setting("shake_scale", 1.0)
+	_update_shake_button()
 
 	var args := OS.get_cmdline_user_args()
 	var first := fixtures[0] if not fixtures.is_empty() else ""
@@ -208,6 +233,8 @@ func _build_ui() -> void:
 	_button(box, "Sandbox", _stop)
 	_button(box, "Nav", func() -> void: show_nav = not show_nav)
 	_button(box, "Spawns", func() -> void: show_spawns = not show_spawns)
+	select_button = _button(box, "Select: S1", _cycle_select)
+	shake_button = _button(box, "Shake", _cycle_shake)
 	_button(box, "Bench", _start_bench)
 	for spec in [["Dummy", _spawn_dummy], ["Pulse", _pulse]]:
 		var b := _button(box, spec[0], spec[1])
@@ -243,6 +270,68 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 
 # --- session control ---
 
+## Placeholder field styles from phenomenon tags (presentation data, not gameplay):
+## hot = orange jagged edge, hot + wet = pale puffs, wet = blue ripple.
+func _set_field_styles() -> void:
+	var colors := PackedColorArray()
+	var kinds := PackedFloat32Array()
+	var def := 0
+	while true:
+		var info: Dictionary = sim.phenomenon_info(def)
+		if info.is_empty():
+			break
+		var tags: PackedStringArray = info.tags
+		var hot := tags.has("hot")
+		var wet := tags.has("wet")
+		if hot and wet:
+			colors.append(Color(0.88, 0.92, 1.0))
+			kinds.append(2.0)
+		elif hot:
+			colors.append(Color(1.0, 0.5, 0.15))
+			kinds.append(0.0)
+		else:
+			colors.append(Color(0.3, 0.6, 1.0) if wet else Color(0.7, 0.7, 0.7))
+			kinds.append(1.0)
+		def += 1
+	sim.set_field_styles(colors, kinds)
+
+
+## Manipulate source selection comparison (applies by restarting the current setup).
+## Camera shake: 100% -> 50% -> 25% -> off -> 100%. Presentation only; saved.
+func _cycle_shake() -> void:
+	var i := SHAKE_STEPS.find(feedback.shake_scale)
+	feedback.shake_scale = SHAKE_STEPS[(i + 1) % SHAKE_STEPS.size()]
+	_save_setting("shake_scale", feedback.shake_scale)
+	_update_shake_button()
+
+
+func _update_shake_button() -> void:
+	if shake_button:
+		var s: float = feedback.shake_scale
+		shake_button.text = "Shake: off" if s <= 0.0 else "Shake: %d%%" % int(round(s * 100.0))
+
+
+func _load_setting(key: String, default_value: float) -> float:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) != OK:
+		return default_value
+	return float(cfg.get_value("accessibility", key, default_value))
+
+
+func _save_setting(key: String, value: float) -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH) # keep other settings; a missing file is fine
+	cfg.set_value("accessibility", key, value)
+	cfg.save(SETTINGS_PATH)
+
+
+func _cycle_select() -> void:
+	manipulate_select = 1 - manipulate_select
+	sim.set_manipulate_select(manipulate_select)
+	select_button.text = "Select: S%d" % (manipulate_select + 1)
+	_restart()
+
+
 func _start_fixture(name: String) -> void:
 	fixture = name
 	mode = "encounter"
@@ -277,6 +366,11 @@ func _after_world_change() -> void:
 	colliders = sim.map_colliders()
 	spawn_points = sim.map_spawn_points()
 	var size: Vector2 = sim.world_size()
+	# Buffers are uploaded directly, so the MultiMesh bounds are not recomputed; a field
+	# MultiMesh that starts empty was culled forever. Bound both by the world instead.
+	var bounds := AABB(Vector3(-256, -256, -1), Vector3(size.x + 512, size.y + 512, 2))
+	mm.custom_aabb = bounds
+	field_mm.custom_aabb = bounds
 	camera.limit_left = 0
 	camera.limit_top = 0
 	camera.limit_right = int(size.x)
@@ -306,10 +400,10 @@ func _end_run(outcome: String) -> void:
 	if player_action_hits >= 0:
 		_close_player_action()
 	var rs: Dictionary = sim.run_stats() # tick-sampled maxima (core state after every tick)
-	var line := "run fixture=%s pressure=%s seed=%d outcome=%s secs=%.1f kills=%d damage_taken=%d player_actions=%d hits=%d max_hits=%d multi_hit_actions=%d multi_kill_actions=%d rusher_lunges=%d rusher_hits=%d dodges=%d max_near60=%d max_enclosure=%d/8 max_committed=%d" % [
-		fixture, pressure, seed, outcome, secs, tele.kills, tele.damage_taken, tele.player_actions, tele.hits,
+	var line := "run select=S%d fixture=%s pressure=%s seed=%d outcome=%s secs=%.1f kills=%d damage_taken=%d player_actions=%d hits=%d max_hits=%d multi_hit_actions=%d multi_kill_actions=%d rusher_lunges=%d rusher_hits=%d dodges=%d max_near60=%d max_enclosure=%d/8 max_committed=%d reactions=%d" % [
+		sim.manipulate_select() + 1, fixture, pressure, seed, outcome, secs, tele.kills, tele.damage_taken, tele.player_actions, tele.hits,
 		tele.max_hits, tele.multi_hit_actions, tele.multi_kill_actions, tele.rusher_lunges, tele.rusher_hits, tele.dodges,
-		rs.max_near60, rs.max_enclosure, rs.max_committed]
+		rs.max_near60, rs.max_enclosure, rs.max_committed, sim.reaction_stats().executed]
 	print(line)
 	var path := "user://playtest_runs.txt"
 	var f := FileAccess.open(path, FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE)
@@ -382,6 +476,11 @@ func _process(delta: float) -> void:
 	if mm.instance_count != buf.size() / MM_STRIDE:
 		mm.instance_count = buf.size() / MM_STRIDE # reallocates; only on population change
 	mm.buffer = buf
+	var fbuf: PackedFloat32Array = sim.field_transform_buffer()
+	if field_mm.instance_count != fbuf.size() / 16:
+		field_mm.instance_count = fbuf.size() / 16
+	if fbuf.size() > 0:
+		field_mm.buffer = fbuf
 	bridge_usec = Time.get_ticks_usec() - t0
 
 	t0 = Time.get_ticks_usec()
@@ -412,8 +511,12 @@ func _update_label() -> void:
 		enc = "bouncers %d" % bouncer_count
 	var pr: Vector2i = sim.player_pressure(60.0)
 	var d: Dictionary = sim.diagnostics()
-	label.text = "%s\nFPS %d | frame p50 %.2f p99 %.2f ms | sim %.0f us | buffer %.0f us | snapshot %.0f us | feedback %.0f us\nnav rebuilds %d (last %.0f us, max %.0f us) | near %d enclosure %d/8 | events %d\ntouches %d (peak %d) | press->active %s" % [
-		enc, Engine.get_frames_per_second(), p50, p99, sim_usec, bridge_usec, snapshot_usec,
+	var rx: Dictionary = sim.reaction_stats()
+	var els: PackedStringArray = sim.player_elements()
+	var active: int = sim.player_active_element()
+	var el := els[active] if active >= 0 and active < els.size() else "-"
+	label.text = "%s | element %s | select S%d | fields %d reactions %d\nFPS %d | frame p50 %.2f p99 %.2f ms | sim %.0f us | buffer %.0f us | snapshot %.0f us | feedback %.0f us\nnav rebuilds %d (last %.0f us, max %.0f us) | near %d enclosure %d/8 | events %d\ntouches %d (peak %d) | press->active %s" % [
+		enc, el, sim.manipulate_select() + 1, rx.fields, rx.executed, Engine.get_frames_per_second(), p50, p99, sim_usec, bridge_usec, snapshot_usec,
 		feedback.update_usec + feedback.draw_usec, d.nav_rebuilds, d.nav_rebuild_us_last, d.nav_rebuild_us_max,
 		pr.x, pr.y, event_count, touches.size(), touch_peak, _latency_text()]
 

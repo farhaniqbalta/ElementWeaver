@@ -1,6 +1,6 @@
 # M5 implementation plan (for review)
 
-**Status:** **Review questions answered (all A, 2026-11-30). Implementation is not yet authorized.** Scope: [M5 spec](M5-elements-reactions.md). Content: [R51-D01–D07, R51-R01](../design-decisions.md#r51-workshop-review-2026-11-30).
+**Status:** review questions answered (all A); **implementation authorized by the owner on 2026-11-30**. **M5a steps 1–7 are done** ([work/0015](../work/0015-m5a-fire-water.md)). **Step 8 (device checkpoint) awaits the owner** ([protocol](../playtests/M5a-checkpoint-protocol.md)). M5b has not started. Scope: [M5 spec](M5-elements-reactions.md). Content: [R51-D01–D07, R51-R01](../design-decisions.md#r51-workshop-review-2026-11-30).
 
 **Constraints carried forward:**
 - deterministic replay;
@@ -99,7 +99,7 @@ Statuses are per-actor entries `{id, remaining, source}`, implemented through th
 Two source-selection models to compare on device (a setting, both deterministic):
 - **S1 (baseline), ray then point.**
   - Drag: source = the first eligible phenomenon intersecting the aim ray within range (stable tie: lowest spawn serial); destination = the drag endpoint (fraction of range).
-  - Tap: source = the nearest eligible phenomenon inside the intent cone (ADR 0007); destination = in front of the caster.
+  - Tap: point aim follows ADR 0007's existing tap rule, so the aim goes to the nearest enemy inside the intent cone (half range ahead with none). The source is the first eligible phenomenon along that ray, else the nearest eligible inside the cone. The destination (Draw) is that aim spot. *(Aligned with the implementation on 2026-11-30 so taps behave the same across point actions; the device checkpoint reviews it.)*
 - **S2, point then point.** Source = the eligible phenomenon nearest the drag endpoint; destination = mirrored back toward the caster. This gathers toward you.
 
 **Preview:** the source is highlighted and the destination is marked while held.

@@ -8,4 +8,4 @@ Element Weaver is a single-player, offline, top-down elemental action game for i
 - [Decision register](docs/design-decisions.md) tracks approvals, prototypes and open decisions.
 - [Worklog](docs/WORKLOG.md) records completed work. [Research](docs/research/README.md) preserves the supporting evidence.
 
-M0–M4 are complete. M4 merged through PR #7. Its gameplay gate was closed by an owner-approved exception (experiment partial, experience inconclusive), with balancing deferred to the M6.5 gate ([pilot record](docs/playtests/M4-pilot-2026-11-30.md)). R5.1, the creative magic design workshop, is next and precedes M5.
+M0–M4 are complete. M4 merged through PR #7. Its gameplay gate was closed by an owner-approved exception (experiment partial, experience inconclusive), with balancing deferred to the M6.5 gate ([pilot record](docs/playtests/M4-pilot-2026-11-30.md)). R5.1 was accepted on 2026-11-30, and M5 (elemental combat foundation) is in progress, starting with M5a Fire/Water.

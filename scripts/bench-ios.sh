@@ -4,7 +4,7 @@
 # and its completion line (rejects stale files from earlier runs and incomplete runs).
 # The iPad must be unlocked.
 # Usage: scripts/bench-ios.sh <device-id> [seconds=60] [mode=legacy|horde]
-#   legacy: historical bouncer sweep (M1-M3b baseline); horde: M4 workloads (spec v0, ~6 min: 5 workloads x 3 health-bar modes).
+#   legacy: historical bouncer sweep (M1-M3b baseline); horde: M4+M5 workloads (spec v3, ~7 min: 6 workloads x 3 health-bar modes).
 set -euo pipefail
 D="$1"; SECS="${2:-60}"; MODE="${3:-legacy}"
 BUNDLE=dev.elementweaver.poc

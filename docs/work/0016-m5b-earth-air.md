@@ -1,6 +1,6 @@
 # 0016 — M5b: Earth/Air, signature, projectiles, Gravity fixture, environment source
 
-**Status:** implemented on branch `m5b-earth-air` (stacked on M5a, PR #10). **M5 exit gameplay evidence is pending** ([identity protocol](../playtests/M5-exit-identity-protocol.md)).
+**Status:** implemented on branch `m5b-earth-air` (PR #11 to `main`; M5a, PR #10, merged 2026-11-30). Device benchmark done. **M5 exit gameplay evidence is pending** ([identity protocol](../playtests/M5-exit-identity-protocol.md)).
 - **Authorization:** the owner said "continue" after the M5a checkpoint ([record](../playtests/M5a-checkpoint-2026-11-30.md)).
 - **Plan:** [M5 plan steps 9–14](../milestones/M5-implementation-plan.md#5-step-plan). **Decisions:** [ADR 0011 (adopted 2026-11-30), items 11–20](../decisions/0011-phenomena-reactions-manipulate.md).
 

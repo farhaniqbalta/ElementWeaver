@@ -2,7 +2,7 @@
 
 ## Status and design dependency
 
-**Status:** **Implementation authorized by the owner on 2026-11-30.** M5a (Fire/Water, PR #10) passed its checkpoint. M5b (Earth/Air) is implemented on `m5b-earth-air`. **M5 exit evidence:** device benchmark done ([bench/m5b](../bench/m5b.md)); the owner identity check is pending. [Implementation plan (for review)](M5-implementation-plan.md)
+**Status:** **Implementation authorized by the owner on 2026-11-30.** M5a (Fire/Water, PR #10) passed its checkpoint and is merged. M5b (Earth/Air plus the bending refinement) is implemented on `m5b-earth-air` (PR #11). [ADR 0011](../decisions/0011-phenomena-reactions-manipulate.md) is adopted. **M5 exit evidence:** device benchmark done ([bench/m5b](../bench/m5b.md)); the owner identity check is pending. [Implementation plan (for review)](M5-implementation-plan.md)
 
 M4 is complete. Its gameplay gate was closed by an owner-approved exception, and balancing is deferred to M6.5. [R5.1](../research/R05.1-creative-magic-workshop.md) was accepted on 2026-11-30 as a creative design workshop. Its approved decisions ([R51-D01–D07, R51-R01](../design-decisions.md#r51-workshop-review-2026-11-30)) authorize **prototype selection**, not validated mechanics. Run [R11.1 Magical Spectacle](../research/followups/R11.1-magical-spectacle.md) alongside M5 design, coordinating representative spectacle concepts for the selected magic, and deliver its validation plan before M6.5 validation.
 
@@ -21,7 +21,7 @@ M4 is complete. Its gameplay gate was closed by an owner-approved exception, and
 - **Water vs Air ([R51-R01](../design-decisions.md#r51-r01)):** Water gathers, carries mass and flows sustainedly. Air redirects, accelerates and keeps momentum.
 - **Test enemy ([R51-D06](../design-decisions.md#r51-d06)):** a sturdier data-defined enemy for manipulation, displacement, slowing and crowd-control tests. M4 swarm values stay untouched.
 - **Balance across pairs:** Steam must not be universally optimal. Each of the six pairs keeps a useful, distinct opportunity ([R5.1 §2.4](../research/R05.1-creative-magic-workshop.md#24-source-free-use-for-all-six-pairs-two-equipped)).
-- **Combat fantasy ([R51-C01](../design-decisions.md#r51-c01), owner clarification):** elemental bending, not ammunition. Ordinary Strike needs meaningful reach and element-specific sweeping, extending, travelling or remote geometry. Projectiles appear only where they fit. Applied to Earth/Air in M5b; Fire/Water refinements are proposed for review.
+- **Combat fantasy ([R51-C01](../design-decisions.md#r51-c01), owner clarification):** elemental bending, not ammunition. Ordinary Strike needs meaningful reach and element-specific sweeping, extending, travelling or remote geometry. Projectiles appear only where they fit. Applied to all four elements in M5b (streams, sweeps, travelling fronts, finishers with piercing waves), per the owner's answers.
 - **Ultimate ([R51-D07](../design-decisions.md#r51-d07)):** regular, accessible spectacle; advanced chains may also yield extraordinary payoffs. Charge rules remain experimental.
 
 ## Scope

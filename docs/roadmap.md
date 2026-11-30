@@ -1,6 +1,6 @@
 # Development roadmap
 
-Use the linked milestones for scope and exit evidence. The [game design](game-design.md), [requirements](requirements.md), [decision register](design-decisions.md) and [gameplay gate policy](decisions/0009-gameplay-quality-gates.md) govern decisions. M4 and R5.1 are complete; M5 is in progress.
+Use the linked milestones for scope and exit evidence. The [game design](game-design.md), [requirements](requirements.md), [decision register](design-decisions.md) and [gameplay gate policy](decisions/0009-gameplay-quality-gates.md) govern decisions. M4 and R5.1 are complete; M5 is in progress (implementation and device benchmark done; the identity check is pending).
 
 ## Completed
 

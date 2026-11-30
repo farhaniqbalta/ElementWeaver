@@ -1,6 +1,6 @@
 # M5 implementation plan (for review)
 
-**Status:** review questions answered (all A); **implementation authorized by the owner on 2026-11-30**. M5a in progress. Scope: [M5 spec](M5-elements-reactions.md). Content: [R51-D01–D07, R51-R01](../design-decisions.md#r51-workshop-review-2026-11-30).
+**Status:** review questions answered (all A); **implementation authorized by the owner on 2026-11-30**. **M5a steps 1–7 are done** ([work/0015](../work/0015-m5a-fire-water.md)). **Step 8 (device checkpoint) awaits the owner** ([protocol](../playtests/M5a-checkpoint-protocol.md)). M5b has not started. Scope: [M5 spec](M5-elements-reactions.md). Content: [R51-D01–D07, R51-R01](../design-decisions.md#r51-workshop-review-2026-11-30).
 
 **Constraints carried forward:**
 - deterministic replay;

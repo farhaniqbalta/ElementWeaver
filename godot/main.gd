@@ -111,6 +111,10 @@ const BENCH_COUNTS := [300, 1000, 3000, 10000]
 const BENCH_WARMUP := 1.0
 const BENCH_SECONDS := 5.0
 const HORDE_WORKLOADS := ["horde300", "horde500", "concentrated300", "dense", "dense_designed", "overlap", "concentrated_force"]
+# Quick sweep: only workloads whose content changed since the last device run (the M4
+# workloads are unchanged and already measured), one health-bar mode. ~50 s.
+const QUICK_WORKLOADS := ["overlap", "concentrated_force"]
+var bench_quick := false
 const HORDE_WARMUP := 3.0
 const HORDE_SECONDS := 20.0
 var bench_mode := "legacy"
@@ -214,6 +218,9 @@ func _ready() -> void:
 			bench_run_id = arg.trim_prefix("--bench-id=")
 		elif arg.begins_with("--bench-mode="):
 			bench_mode = arg.trim_prefix("--bench-mode=")
+			if bench_mode == "quick":
+				bench_mode = "horde"
+				bench_quick = true
 	if "--bench" in args:
 		_start_bench()
 	else:
@@ -620,14 +627,14 @@ func _start_bench() -> void:
 	var v := Engine.get_version_info()
 	bench_phases.clear()
 	if bench_mode == "horde":
-		for w in HORDE_WORKLOADS:
-			for bars in ["damaged", "off", "all"]: # all = worst case, a bar per actor
+		for w in (QUICK_WORKLOADS if bench_quick else HORDE_WORKLOADS):
+			for bars in (["damaged"] if bench_quick else ["damaged", "off", "all"]): # all = worst case, a bar per actor
 				bench_phases.append([w, bars])
 	else:
 		bench_phases = BENCH_COUNTS.duplicate()
 	# Header makes every result file self-describing (device, engine, build type, contract).
 	bench_lines.append("BENCH-HEADER run_id=%s mode=%s model=%s os=%s godot=%s build=%s contract=v%d renderer=%s screen_hz=%.0f warmup=%.1fs window=%.1fs seed=%d overlay=hud" % [
-		bench_run_id, bench_mode, OS.get_model_name(), OS.get_name(), v.string, "debug" if OS.is_debug_build() else "release",
+		bench_run_id, bench_mode + ("-quick" if bench_quick else ""), OS.get_model_name(), OS.get_name(), v.string, "debug" if OS.is_debug_build() else "release",
 		sim.CONTRACT_VERSION, ProjectSettings.get_setting("rendering/renderer/rendering_method"),
 		DisplayServer.screen_get_refresh_rate(), HORDE_WARMUP if bench_mode == "horde" else BENCH_WARMUP,
 		HORDE_SECONDS if bench_mode == "horde" else BENCH_SECONDS, seed])

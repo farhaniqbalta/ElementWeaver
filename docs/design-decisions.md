@@ -64,6 +64,33 @@ These decisions **authorize prototype selection for M5**. They do not claim the 
 | <a id="r51-d07"></a>R51-D07 | **Preference, experimental rules.** Regular, accessible Ultimate spectacle. Advanced creative chains should also be able to produce extraordinary payoffs. Charge rules remain experimental ([R05-D04](#r05-d04)). |
 | <a id="r51-r01"></a>R51-R01 | **Designer requirements for M5:** <ul><li>Distinguish Water's gathering, mass and sustained flow from Air's redirection, acceleration and momentum.</li><li>Prototype Manipulate **source selection** and **destination aiming**, preserving manual intent and predictable targeting.</li><li>Steam must not become the universally optimal solution: keep useful, distinct opportunities across all six initial pairs.</li><li>Coordinate representative spectacle concepts with [R11.1](research/followups/R11.1-magical-spectacle.md).</li><li>Preserve hidden recipes, no ordinary mana depletion, the two-element provisional capacity, deterministic simulation and all existing performance gates.</li></ul> |
 
+### Elemental bending clarification (owner, 2026-11-30)
+A subsequent owner clarification of R5.1 and the M5 combat foundation. It refines how ordinary attacks are shaped; it does not reopen R51-D01–D07, and it is **not yet validated through gameplay**.
+
+| ID | Status and limit of approval |
+| --- | --- |
+| <a id="r51-c01"></a>R51-C01 | **Owner-approved creative direction.** Combat is **Avatar-inspired elemental bending**: the player directly commands, shapes, redirects and manipulates elements through space. It is **not** a shooter with elemental ammunition, and not melee with differently coloured effects. <ul><li>Prioritize fluid martial-arts-inspired casting, continuous elemental motion, meaningful ranged reach, sweeping and travelling geometry, natural transitions, spatial manipulation, distinct elemental behaviour, visible force, and opportunities to manipulate phenomena after casting.</li><li>**Ordinary Strike** must be enjoyable on its own, with meaningful offensive reach that doesn't depend on Control, Manipulate or Ultimate. Combo stages may use different movements and shapes, and elements need not share one attack pattern.</li><li>**Projectiles** remain valid where they express an element's identity. They are one primitive, not the universal combat model. A shotgun spread of small fire bolts is not Fire's default Strike.</li><li>**Per element:** Fire is aggressive, expansive and fluid (streams, sweeping arcs, travelling fronts, expanding waves, directed eruptions). Water is flexible, flowing, controlled displacement (whips, streams, travelling waves, broad sweeps, gathering and redirecting). Earth is heavy and powerful (eruptions at a distance, travelling ruptures, heavy impacts, directional displacement). Air is fast and spacious (gusts, sweeping currents, pressure waves, travelling arcs, redirection). Air redirects and accelerates motion; Water gathers and directs flowing mass ([R51-R01](#r51-r01)).</li><li>**Preserved:** manual aiming, responsiveness, action commitment semantics, touch accessibility, property-based Manipulate, the Steam → Draw → Vent chain, persistent products, Magma seam, two-element capacity, hidden discoveries, separate field storage, mass-dependent displacement, determinism and performance gates. Terrain modification and walls stay deferred ([R05-D05](#r05-d05)).</li><li>**Excluded:** fluid simulation, per-particle gameplay, unrestricted physics, general spell scripting and architecture rewrites.</li></ul> |
+
+**Status of the work under R51-C01:**
+- **Approved:** the philosophy above.
+- **Candidates:** the per-element examples. None is a mandatory ability definition.
+- **Implemented (M5b, unvalidated):** a progressive hitbox primitive, a piercing travelling field, and Strike refinements for all four elements with finishers ([work/0016](work/0016-m5b-earth-air.md#elemental-bending-refinement-r51-c01)).
+- **Approved by the owner, then built:** Fire/Water Strike refinements, finishers, finisher residue (provisional) and the piercing travelling field (see the answers below).
+- **Candidate, not built:** a hold-to-channel stream.
+- **Experimental:** whether progressive geometry reads and feels like bending on touch, tested at the [M5 identity check](playtests/M5-exit-identity-protocol.md).
+- **Deferred:** terrain, walls, rising stone obstacles and production VFX (R11.1).
+
+**Owner answers on the R51-C01 refinement (2026-11-30)**, quoted:
+
+| # | Question | Answer | Recorded as |
+| --- | --- | --- | --- |
+| 1 | Progressive hitbox primitive | "accept" | **Owner-accepted primitive** (ADR 0011 item 19). ADR 0011 as a whole was adopted later the same day (owner-delegated). |
+| 2 | Fire/Water Strike refinements | "apply" | **Approved for implementation:** stream / sweeping arc stages. Still unvalidated in play. |
+| 3 | Finishers leave a heat patch or wake | "it's cool detail, I would accept for now, we can adjust or balance again later, also it can be an idea for an upgrade" | **Provisional.** Balance later. **Progression candidate:** residue as a behaviour-changing upgrade (M8/R8.1; not built). |
+| 4 | Piercing travelling field (a wave that outlives the attack; Air can carry it) | "accept" | **Owner-accepted primitive** (ADR 0011 item 20). |
+| 5 | Element-specific third combo stage for Earth/Air | "yes" | **Approved for implementation** (all four elements get a finisher). |
+| 6 | Hold-to-channel stream belongs with the open hold comparison | "okay" | **Candidate** in the experimental hold-to-repeat vs hold-to-heavy comparison. **Not built.** |
+
 The adopted [companion addendum](requirements-addendum-001-companion.md) governs temporary autonomous companions, data-defined signature elements and the default cap of one. The owner prefers automatic recovery. Expiration during recovery remains unresolved.
 
 ## Working decisions and open design

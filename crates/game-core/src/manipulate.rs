@@ -23,6 +23,8 @@ use crate::world::{Event, ResolvedAim, World};
 /// S1 = 0 (ray then point), S2 = 1 (point then point).
 pub const SELECT_RAY: u8 = 0;
 pub const SELECT_POINT: u8 = 1;
+/// Air Carry captures at most this many fields per cast.
+pub const CARRY_MAX: usize = 4;
 /// S2 destination distance in front of the caster.
 const GATHER_DISTANCE: f32 = 70.0;
 
@@ -59,6 +61,22 @@ impl World {
     ) -> Option<ManipulateTarget> {
         let e = self.entities.get(actor)?;
         let m = self.pack.action_def(action)?.manipulate?;
+        if let Some(r) = m.rupture {
+            // Fault acts on the ground along the aim line: no source.
+            return Some(ManipulateTarget {
+                verb: m.verb,
+                source: None,
+                dest: e.pos + aim.aim * (r.offset + r.length * 0.5),
+            });
+        }
+        if m.verb == Verb::Carry {
+            // Air captures a sector; the preview shows the nearest captured field.
+            return Some(ManipulateTarget {
+                verb: m.verb,
+                source: self.carry_targets(actor, aim.aim, m).first().copied(),
+                dest: e.pos + aim.aim * m.select_range,
+            });
+        }
         let point = e.pos + aim.aim * aim.reach;
         let eligible = |def: crate::phenomena::PhenomenonId| {
             self.pack
@@ -169,6 +187,44 @@ impl World {
                 .and_then(|s| self.fields.get(s))
                 .map_or(t.dest, |f| f.pos),
         });
+        if let Some(r) = m.rupture {
+            self.rupture(t.dest, aim.aim, r, caster);
+            return;
+        }
+        if t.verb == Verb::Carry {
+            let captured = self.carry_targets(actor, aim.aim, m);
+            if captured.is_empty() {
+                if let Some(b) = m.standalone {
+                    self.radial_effect(t.dest, b.radius, b.damage, b.impulse, None, caster);
+                }
+                return;
+            }
+            for id in captured {
+                let def = self
+                    .fields
+                    .get(id)
+                    .and_then(|f| self.pack.phenomenon_def(f.def))
+                    .cloned()
+                    .expect("live");
+                let c = def.on_carry.expect("eligibility checked");
+                if let Some(f) = self.fields.get_mut(id) {
+                    // Redirection with momentum; the caster's team takes over (a hostile
+                    // projectile now flies at its former allies).
+                    f.vel = aim.aim * c.speed;
+                    f.angle = aim.aim.y.atan2(aim.aim.x);
+                    f.drag = c.drag;
+                    f.push = c.push;
+                    f.draw = None;
+                    f.owner_team = caster.owner_team;
+                    f.credited = actor;
+                    f.lineage = 0;
+                    if f.contributors.len() < MAX_CONTRIBUTORS && !f.contributors.contains(&actor) {
+                        f.contributors.push(actor);
+                    }
+                }
+            }
+            return;
+        }
         let Some(src) = t.source else {
             if let Some(b) = m.standalone {
                 self.radial_effect(t.dest, b.radius, b.damage, b.impulse, None, caster);
@@ -207,8 +263,17 @@ impl World {
                     }
                 }
             }
+            Verb::Fault | Verb::Carry => unreachable!("handled before single-source verbs"),
             Verb::Draw => {
                 let d = def.on_draw.expect("eligibility checked");
+                // A source (e.g. a pool) stays put: Draw pulls a fresh phenomenon out of it.
+                let src = match d.spawn {
+                    Some(p) => match self.spawn_field(p, f.pos, origin) {
+                        Some(id) => id,
+                        None => return,
+                    },
+                    None => src,
+                };
                 if let Some(nf) = self.fields.get_mut(src) {
                     nf.draw = Some(DrawMotion {
                         dest: t.dest,
@@ -219,8 +284,89 @@ impl World {
                     nf.owner_team = caster.owner_team;
                     nf.contributors = contributors;
                     nf.lineage = 0;
+                    nf.push = d.push;
                 }
             }
         }
+    }
+
+    /// Earth Fault: shove actors touching the rupture away from its axis (impulse / mass),
+    /// damage them (slot order), and mark the rupture with its line phenomenon.
+    fn rupture(&mut self, center: Vec2, aim: Vec2, r: crate::action::Rupture, origin: Origin) {
+        let angle = aim.y.atan2(aim.x);
+        let shape = crate::phenomena::Shape::Line {
+            length: r.length,
+            width: r.width,
+        };
+        self.ensure_grid();
+        let max_r = self.max_radius;
+        let ents = &self.entities;
+        let mut hits: Vec<u32> = Vec::new();
+        self.grid.query(center, shape.reach() + max_r, |i| {
+            if let Some(e) = ents.by_index(i) {
+                if shape.touches(center, angle, e.pos, e.radius())
+                    && origin.owner_team != Some(e.team)
+                {
+                    hits.push(i);
+                }
+            }
+        });
+        hits.sort_unstable();
+        for i in hits {
+            let Some(id) = self.entities.id_at(i) else {
+                continue;
+            };
+            let e = self.entities.get_mut(id).expect("live");
+            if e.motion != crate::entity::Motion::Static && r.impulse > 0.0 {
+                let dir = shape.away(center, angle, e.pos);
+                e.vel += dir * (r.impulse / e.stats.get(crate::stats::StatId::Mass));
+            }
+            if r.damage > 0 {
+                self.deal_damage(crate::world::Hit {
+                    target: id,
+                    amount: r.damage,
+                    owner: origin.owner,
+                    owner_team: origin.owner_team,
+                    credited: origin.credited,
+                });
+            }
+        }
+        if let Some(p) = r.spawn {
+            self.spawn_field_oriented(p, center, angle, origin);
+        }
+    }
+
+    /// Air Carry capture: eligible fields within `select_range` of the caster inside a
+    /// 90-degree sector around the aim, nearest first (spawn serial on ties), at most
+    /// `CARRY_MAX`.
+    fn carry_targets(
+        &self,
+        actor: EntityId,
+        aim: Vec2,
+        m: crate::action::Manipulate,
+    ) -> Vec<FieldId> {
+        let Some(e) = self.entities.get(actor) else {
+            return Vec::new();
+        };
+        let half_cos = 45f32.to_radians().cos();
+        let mut found: Vec<(f32, u64, FieldId)> = self
+            .fields
+            .iter()
+            .filter_map(|(id, f)| {
+                let d = self.pack.phenomenon_def(f.def)?;
+                let rel = f.pos - e.pos;
+                let dist = rel.length();
+                let inside =
+                    dist <= m.select_range && (dist < 1e-6 || rel.dot(aim) / dist >= half_cos);
+                (d.tags.intersects(m.eligible) && d.on_carry.is_some() && inside)
+                    .then_some((dist, f.serial, id))
+            })
+            .collect();
+        found.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        found
+            .into_iter()
+            .take(CARRY_MAX)
+            .map(|(_, _, id)| id)
+            .collect()
     }
 }

@@ -22,6 +22,8 @@ Build a responsive single-player, offline, top-down elemental action game for iP
 
 The initial gameplay pack develops distinct Fire, Water, Earth and Air identities using the five action slots. Select specific abilities and interaction chains after R5.1. Compare hold-to-repeat with current hold-to-heavy before deciding the final Strike behaviour. The two-element provisional baseline is subject to a comparison against three.
 
+**Combat fantasy ([R51-C01](design-decisions.md#r51-c01), owner-approved):** Avatar-inspired elemental bending, not projectile shooting. Ordinary Strike has meaningful reach and varied, element-specific geometry (sweeping, extending, travelling, expanding, remote). It is expressed through reusable core-owned primitives: authoritative geometry drives both hits and placeholder presentation, and decoration never stands in for missing gameplay behaviour. No fluid, per-particle or unrestricted physics simulation, and no spell scripting.
+
 ### Open-ended element model
 
 - Elements have stable data-defined identifiers, shared properties (for example heat, moisture, mass, and motion), and configurable behavior definitions. Core algorithms must not depend on a fixed four-element enum or a hardcoded list of named combinations.

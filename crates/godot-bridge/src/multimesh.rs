@@ -58,7 +58,13 @@ pub fn write_field_transforms(world: &World, alpha: f32, styles: &[FieldStyle], 
     for (chunk, (_, f)) in chunks.iter_mut().zip(world.fields().iter()) {
         let p = f.prev_pos.lerp(f.pos, alpha);
         let def = pack.phenomenon_def(f.def);
-        let s = def.map_or(1.0, |d| d.shape.reach()) * 2.0;
+        // Circle: a quad spanning the diameter. Line: length along the angle, width across.
+        let (sx, sy) = match def.map(|d| d.shape) {
+            Some(game_core::phenomena::Shape::Line { length, width }) => (length, width),
+            Some(game_core::phenomena::Shape::Circle { radius }) => (radius * 2.0, radius * 2.0),
+            None => (1.0, 1.0),
+        };
+        let (sin, cos) = f.angle.sin_cos();
         let life = def.map_or(1, |d| d.lifetime).clamp(1, 60) as f32;
         let fade = (f.remaining as f32 / life).clamp(0.25, 1.0);
         let st = styles.get(f.def.0 as usize).copied().unwrap_or(FieldStyle {
@@ -68,7 +74,22 @@ pub fn write_field_transforms(world: &World, alpha: f32, styles: &[FieldStyle], 
         let [r, g, b, a] = st.color;
         let drawing = f.draw.is_some() as u8 as f32;
         *chunk = [
-            s, 0.0, 0.0, p.x, 0.0, s, 0.0, p.y, r, g, b, a, st.kind, fade, drawing, 0.0,
+            cos * sx,
+            -sin * sy,
+            0.0,
+            p.x,
+            sin * sx,
+            cos * sy,
+            0.0,
+            p.y,
+            r,
+            g,
+            b,
+            a,
+            st.kind,
+            fade,
+            drawing,
+            0.0,
         ];
     }
 }

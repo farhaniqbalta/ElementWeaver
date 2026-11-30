@@ -1,16 +1,17 @@
-//! Snapshot/event contract v6: flat, batched buffers for presentation consumers.
-//! Layout is documented in docs/contracts/snapshot-v6.md; bump CONTRACT_VERSION on change.
+//! Snapshot/event contract v7: flat, batched buffers for presentation consumers.
+//! Layout is documented in docs/contracts/snapshot-v7.md; bump CONTRACT_VERSION on change.
 //! All per-entity buffers list live entities in the same stable slot order.
 //! Renderer-independent: renderer-specific layouts (e.g. Godot MultiMesh) live in the bridge.
 
 use crate::entity::EntityId;
 use crate::world::{Event, World};
 
-pub const CONTRACT_VERSION: u32 = 6;
-/// Phenomena (fields) record, v6 (all values f32; ids are exact below 2^24):
-/// [index, generation, def, team(-1 none), x, y, prev_x, prev_y, radius, remaining,
-///  age, drawing(0/1)]
-pub const FIELD_STRIDE: usize = 12;
+pub const CONTRACT_VERSION: u32 = 7;
+/// Phenomena (fields) record, v7 (all values f32; ids are exact below 2^24):
+/// [index, generation, def, team(-1 none), x, y, prev_x, prev_y, extent, remaining,
+///  age, drawing(0/1), angle, width]
+/// extent = circle radius or line half-length; width = line width (0 for circles).
+pub const FIELD_STRIDE: usize = 14;
 /// [index, generation, archetype, team, health, max_health,
 ///  action(-1), phase(0 none, 1 windup, 2 active, 3 recovery), action_tick, element(-1), meter,
 ///  hitstop(ticks remaining)]
@@ -87,7 +88,11 @@ pub fn write_fields(world: &World, out: &mut Vec<f32>) {
     out.clear();
     let pack = world.pack();
     for (id, f) in world.fields().iter() {
-        let radius = pack.phenomenon_def(f.def).map_or(0.0, |d| d.shape.reach());
+        let (extent, width) = match pack.phenomenon_def(f.def).map(|d| d.shape) {
+            Some(crate::phenomena::Shape::Circle { radius }) => (radius, 0.0),
+            Some(crate::phenomena::Shape::Line { length, width }) => (length * 0.5, width),
+            None => (0.0, 0.0),
+        };
         out.extend_from_slice(&[
             id.index as f32,
             id.generation as f32,
@@ -97,10 +102,12 @@ pub fn write_fields(world: &World, out: &mut Vec<f32>) {
             f.pos.y,
             f.prev_pos.x,
             f.prev_pos.y,
-            radius,
+            extent,
             f.remaining as f32,
             f.age as f32,
             f.draw.is_some() as u8 as f32,
+            f.angle,
+            width,
         ]);
     }
 }

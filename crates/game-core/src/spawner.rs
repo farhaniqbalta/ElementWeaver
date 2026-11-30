@@ -102,6 +102,9 @@ impl World {
             self.despawn(id);
         }
         self.pressure = pressure;
+        if def.sources {
+            self.spawn_sources();
+        }
         self.encounter = Some(EncounterState {
             def: encounter,
             start: self.tick,
@@ -120,6 +123,31 @@ impl World {
             rejected: 0,
         });
         true
+    }
+
+    /// Spawn the map's environment sources (pack `environment` by source kind) as
+    /// environment-owned phenomena, once per world. Returns how many were spawned.
+    pub fn spawn_sources(&mut self) -> usize {
+        if self.sources_spawned {
+            return 0;
+        }
+        self.sources_spawned = true;
+        let pack = std::sync::Arc::clone(&self.pack);
+        let Some(map) = self.map() else {
+            return 0;
+        };
+        let list: Vec<_> = map
+            .sources
+            .iter()
+            .filter_map(|s| pack.environment_for(&s.kind).map(|p| (p, s.pos)))
+            .collect();
+        let mut n = 0;
+        for (p, pos) in list {
+            n += self
+                .spawn_field(p, pos, crate::field::Origin::ENVIRONMENT)
+                .is_some() as usize;
+        }
+        n
     }
 
     pub fn encounter_status(&self) -> Option<EncounterStatus> {

@@ -1,5 +1,5 @@
 //! Godot integration layer (GDExtension). Thin, batched wrapper over game-core.
-//! Snapshot layout: docs/contracts/snapshot-v6.md. Pack schema: docs/contracts/gameplay-pack-v4.md.
+//! Snapshot layout: docs/contracts/snapshot-v7.md. Pack schema: docs/contracts/gameplay-pack-v4.md.
 
 mod multimesh;
 
@@ -57,6 +57,8 @@ struct Sim {
     field_floats: Vec<f32>,
     field_styles: Vec<multimesh::FieldStyle>,
     field_transforms: PackedFloat32Array,
+    /// Player element pair applied at the next world start (empty = archetype default).
+    player_elements: Vec<game_core::ElementId>,
 }
 
 /// Bound on stored tick samples (~68 s at 60 Hz); later samples are not recorded.
@@ -88,6 +90,7 @@ impl IRefCounted for Sim {
             field_floats: Vec::new(),
             field_styles: Vec::new(),
             field_transforms: PackedFloat32Array::new(),
+            player_elements: Vec::new(),
         };
         sim.spawn_player();
         sim
@@ -104,6 +107,10 @@ impl Sim {
             .map_or(Vec2::new(c.width / 2.0, c.height / 2.0), |m| m.player_start);
         let player = self.pack.archetype("player").expect("pack defines player");
         self.player = self.world.spawn_actor(player, start);
+        if !self.player_elements.is_empty() {
+            let els = self.player_elements.clone();
+            self.world.set_loadout(self.player, &els);
+        }
     }
 
     /// Replace the world (fresh clock, no workload).
@@ -141,6 +148,7 @@ impl Sim {
         };
         self.reset_world(w);
         self.spawn_player();
+        self.world.spawn_sources(); // the sandbox shows the map's environment sources
         true
     }
 
@@ -431,6 +439,8 @@ impl Sim {
             match t.verb {
                 game_core::action::Verb::Vent => "vent",
                 game_core::action::Verb::Draw => "draw",
+                game_core::action::Verb::Fault => "fault",
+                game_core::action::Verb::Carry => "carry",
             },
         );
         let src = t.source.and_then(|s| self.world.fields().get(s));
@@ -447,6 +457,17 @@ impl Sim {
     #[func]
     fn set_manipulate_select(&mut self, mode: i64) {
         self.manipulate_select = mode.clamp(0, 1) as u8;
+    }
+
+    /// Player element pair for the next world start (pack element ids, e.g. ["earth",
+    /// "air"]); unknown names are skipped; empty restores the archetype default.
+    #[func]
+    fn set_player_elements(&mut self, names: PackedStringArray) {
+        self.player_elements = names
+            .as_slice()
+            .iter()
+            .filter_map(|n| self.pack.element(&n.to_string()))
+            .collect();
     }
 
     /// Selection model of the running world.
@@ -683,17 +704,35 @@ impl Sim {
             d.set("damage", h.damage() as i64);
         }
         match hb {
-            Some(game_core::action::Hitbox::Circle { offset, radius, .. }) => {
+            // Progressive fields (R51-C01) default to the static value, so presentation can
+            // always lerp: feedback.gd geometry_at mirrors Hitbox::at.
+            Some(game_core::action::Hitbox::Circle {
+                offset,
+                radius,
+                offset_to,
+                radius_from,
+                ..
+            }) => {
                 d.set("shape", "circle");
                 d.set("offset", offset);
                 d.set("radius", radius);
+                d.set("offset_to", offset_to.unwrap_or(offset));
+                d.set("radius_from", radius_from.unwrap_or(radius));
             }
             Some(game_core::action::Hitbox::Arc {
-                range, angle_deg, ..
+                range,
+                angle_deg,
+                range_from,
+                band,
+                sweep_deg,
+                ..
             }) => {
                 d.set("shape", "arc");
                 d.set("range", range);
                 d.set("angle_deg", angle_deg);
+                d.set("range_from", range_from.unwrap_or(range));
+                d.set("band", band);
+                d.set("sweep_deg", sweep_deg);
             }
             None => {}
         }
@@ -823,14 +862,14 @@ impl Sim {
         self.transforms.clone()
     }
 
-    /// Contract v5 int record per entity (12 ints); see docs/contracts/snapshot-v6.md.
+    /// Contract v5 int record per entity (12 ints); see docs/contracts/snapshot-v7.md.
     #[func]
     fn entity_ints(&mut self) -> PackedInt32Array {
         snapshot::write_entities(&self.world, &mut self.ints, &mut self.floats);
         PackedInt32Array::from(self.ints.as_slice())
     }
 
-    /// Contract v5 float record per entity (11 floats); see docs/contracts/snapshot-v6.md.
+    /// Contract v5 float record per entity (11 floats); see docs/contracts/snapshot-v7.md.
     #[func]
     fn entity_floats(&mut self) -> PackedFloat32Array {
         snapshot::write_entities(&self.world, &mut self.ints, &mut self.floats);

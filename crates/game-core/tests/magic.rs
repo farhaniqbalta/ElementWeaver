@@ -803,3 +803,694 @@ fn repeating_the_route_in_place_is_not_cut_off_by_lineage() {
         steps(&mut w, 30); // vent; the wet residue meets the patch again
     }
 }
+
+// --- M5b: Earth Fault ---
+
+/// Player carrying exactly `elements` (first active).
+fn caster_with(w: &mut World, x: f32, y: f32, elements: &[u16]) -> EntityId {
+    let p = spawn(w, "player", x, y);
+    for &e in elements {
+        cmd(
+            w,
+            p,
+            CommandKind::GrantElement {
+                element: ElementId(e),
+            },
+        );
+    }
+    w.step();
+    p
+}
+
+#[test]
+fn fault_ruptures_along_aim_and_shoves_away_from_its_axis() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[2]); // earth
+                                                     // Rupture runs right from x 320 to 520 along y 800. Two bulwarks on either side
+                                                     // and a light swarm: displacement is perpendicular and scaled by mass.
+    let above = spawn(&mut w, "bulwark", 420.0, 785.0);
+    let below = spawn(&mut w, "bulwark", 440.0, 815.0);
+    let light = spawn(&mut w, "swarm", 480.0, 790.0);
+    let ally = spawn(&mut w, "ally", 360.0, 800.0);
+    let mut ev = Vec::new();
+    w.drain_events(&mut ev);
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
+    let mut vy = (0.0f32, 0.0f32, 0.0f32);
+    for _ in 0..12 {
+        w.step();
+        let g = |id| w.entity(id).map_or(0.0, |e| e.vel.y);
+        vy = (vy.0.min(g(above)), vy.1.max(g(below)), vy.2.min(g(light)));
+    }
+    assert!(vy.0 < -100.0, "above the axis pushed up ({})", vy.0);
+    assert!(vy.1 > 100.0, "below the axis pushed down ({})", vy.1);
+    assert!(
+        w.entity(light).is_none() || vy.2 < 2.0 * vy.0,
+        "light body (mass 1 vs 3) flies further"
+    );
+    assert_eq!(w.entity(ally).unwrap().health, 80, "allies are not hit");
+    let line = w.pack().phenomenon("fault_line").unwrap();
+    let f = w
+        .fields()
+        .iter()
+        .find(|(_, f)| f.def == line)
+        .map(|(_, f)| f.clone())
+        .expect("rupture marked");
+    assert!(
+        f.angle.abs() < 1e-4 && (f.pos - Vec2::new(420.0, 800.0)).length() < 1.0,
+        "{:?} {}",
+        f.pos,
+        f.angle
+    );
+    steps(&mut w, 40);
+    assert!(
+        fields_named(&w, "fault_line").is_empty(),
+        "short-lived rupture expired"
+    );
+}
+
+#[test]
+fn fault_through_heat_becomes_a_damaging_magma_seam_signature() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[2]);
+    let o = origin(&w, p);
+    let patch = put(&mut w, "heat_patch", 450.0, 800.0, o); // on the rupture's path
+    let b = spawn(&mut w, "bulwark", 500.0, 760.0);
+    reactions(&mut w);
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
+    steps(&mut w, 12);
+    assert!(
+        w.fields().get(patch).is_none(),
+        "the heat source was consumed"
+    );
+    let seam = fields_named(&w, "magma_seam");
+    assert_eq!(seam.len(), 1, "signature: the rupture became a magma seam");
+    assert!(fields_named(&w, "fault_line").is_empty());
+    // Area denial, not obstruction: the bulwark walks onto it, burns, and is not blocked.
+    let hp0 = w.entity(b).unwrap().health;
+    steps(&mut w, 120);
+    let e = w.entity(b).unwrap();
+    assert!(e.health < hp0, "standing on the seam burns");
+    assert!(w.map().unwrap().colliders.len() == 2, "no obstacle added");
+}
+
+#[test]
+fn fault_through_wet_wake_becomes_a_slowing_mud_trench() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[2]);
+    let o = origin(&w, p);
+    put(&mut w, "wake", 450.0, 800.0, o);
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
+    steps(&mut w, 12);
+    assert_eq!(fields_named(&w, "mud_trench").len(), 1);
+    assert!(fields_named(&w, "wake").is_empty() && fields_named(&w, "steam").is_empty());
+}
+
+#[test]
+fn vent_erupts_a_magma_seam() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[2, 0]); // earth, fire
+    let o = origin(&w, p);
+    put(&mut w, "heat_patch", 450.0, 800.0, o);
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
+    steps(&mut w, 30); // the Fault (26 ticks) finishes before the next press
+    assert_eq!(fields_named(&w, "magma_seam").len(), 1);
+    cmd(&mut w, p, CommandKind::SelectElement { index: 1 }); // fire
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
+    steps(&mut w, 8);
+    assert!(fields_named(&w, "magma_seam").is_empty(), "vented");
+}
+
+// --- M5b: Air Carry/Turn, projectiles, crosswind ---
+
+#[test]
+fn carry_launches_mobile_fields_with_decaying_momentum() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[3]); // air
+    let enemy_o = Origin {
+        owner: EntityId::NONE,
+        owner_team: Some(game_core::TeamId(1)),
+        credited: EntityId::NONE,
+        lineage: 2,
+    };
+    let steam = put(&mut w, "steam", 380.0, 800.0, enemy_o);
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
+    steps(&mut w, 6);
+    let f = w.fields().get(steam).unwrap().clone();
+    assert!(f.vel.x > 300.0, "launched along the aim ({:?})", f.vel);
+    assert_eq!(
+        (f.owner_team, f.credited, f.lineage),
+        (Some(game_core::TeamId(0)), p, 0),
+        "caster takes over"
+    );
+    steps(&mut w, 150);
+    let g = w.fields().get(steam).unwrap();
+    assert_eq!(g.vel, Vec2::ZERO, "momentum decayed to rest");
+    assert!(
+        g.pos.x > f.pos.x + 80.0,
+        "travelled ({} -> {})",
+        f.pos.x,
+        g.pos.x
+    );
+}
+
+#[test]
+fn turned_hostile_projectile_hits_its_former_allies() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[3]);
+    let foe = spawn(&mut w, "bulwark", 540.0, 800.0);
+    // A hostile bolt flying at the player.
+    let enemy_o = Origin {
+        owner: foe,
+        owner_team: Some(game_core::TeamId(1)),
+        credited: foe,
+        lineage: 0,
+    };
+    put(&mut w, "spit_bolt", 400.0, 800.0, enemy_o);
+    let mut ev = Vec::new();
+    w.drain_events(&mut ev);
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0)); // turn it back
+    let mut foe_hit_by_p = false;
+    let hp0 = w.entity(p).unwrap().health;
+    for _ in 0..90 {
+        w.step();
+        w.drain_events(&mut ev);
+        for e in &ev {
+            if let Event::Damaged {
+                target, credited, ..
+            } = *e
+            {
+                foe_hit_by_p |= target == foe && credited == p;
+            }
+        }
+    }
+    assert!(
+        foe_hit_by_p,
+        "the turned bolt hit the enemy, credited to the player"
+    );
+    assert_eq!(w.entity(p).unwrap().health, hp0, "and never hit the player");
+}
+
+#[test]
+fn spitter_fires_projectiles_that_hit_the_player() {
+    let mut w = test_map_world();
+    let p = spawn(&mut w, "player", 300.0, 800.0);
+    spawn(&mut w, "spitter", 500.0, 800.0);
+    let hp0 = w.entity(p).unwrap().health;
+    steps(&mut w, 120);
+    assert!(w.entity(p).unwrap().health < hp0, "spit bolts landed");
+}
+
+#[test]
+fn crosswind_pushes_bodies_along_its_lane() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[3]);
+    let e = spawn(&mut w, "bulwark", 430.0, 820.0);
+    press(&mut w, p, "control", Vec2::new(1.0, 0.0)); // lane from x 320 to 540 along y 800
+    let x0 = w.entity(e).unwrap().pos.x;
+    steps(&mut w, 40);
+    assert!(
+        w.entity(e).unwrap().pos.x > x0 + 15.0,
+        "carried along the lane"
+    );
+}
+
+// --- M5b: environment source and Gravity data fixture ---
+
+#[test]
+fn pool_is_a_renewable_environment_source() {
+    let mut w = test_map_world();
+    assert_eq!(
+        w.spawn_sources(),
+        1,
+        "the map's water source becomes a pool"
+    );
+    assert_eq!(w.spawn_sources(), 0, "once per world");
+    let p = caster_with(&mut w, 700.0, 850.0, &[0, 1]); // fire, water
+    let o = origin(&w, p);
+    let patch = put(&mut w, "heat_patch", 780.0, 850.0, o); // at the pool's edge
+    let mut made = 0;
+    for _ in 0..200 {
+        w.step();
+        made += reactions(&mut w).len();
+    }
+    assert!(made >= 2, "the pool keeps making Steam ({made})");
+    assert_eq!(fields_named(&w, "pool").len(), 1, "the pool persists");
+    assert!(
+        w.fields().get(patch).is_some(),
+        "and so does the heat source"
+    );
+    // Water Draw pulls a fresh wake out of the pool instead of moving it.
+    w.end_field(patch, true);
+    for (id, f) in w
+        .fields()
+        .iter()
+        .map(|(i, f)| (i, f.def))
+        .collect::<Vec<_>>()
+    {
+        if f == w.pack().phenomenon("steam").unwrap() {
+            w.end_field(id, true);
+        }
+    }
+    cmd(&mut w, p, CommandKind::SelectElement { index: 1 });
+    // Drag past the pool: S1 picks the pool on the ray, the destination is beyond it.
+    let dest = Vec2::new(950.0, 850.0);
+    let d = dest - w.entity(p).unwrap().pos;
+    press(
+        &mut w,
+        p,
+        "manipulate",
+        (d * (1.0 / 260.0)).clamp_length(1.0),
+    );
+    steps(&mut w, 10);
+    assert_eq!(fields_named(&w, "pool").len(), 1, "pool stays");
+    assert!(
+        w.fields()
+            .iter()
+            .any(|(_, f)| f.def == w.pack().phenomenon("wake").unwrap() && f.draw.is_some()),
+        "a drawn wake left the pool"
+    );
+    let pool = w
+        .fields()
+        .iter()
+        .find(|(_, f)| f.def == w.pack().phenomenon("pool").unwrap())
+        .unwrap()
+        .1
+        .clone();
+    steps(&mut w, 1000);
+    assert!(
+        w.fields().iter().any(|(_, f)| f.def == pool.def),
+        "permanent: never expires"
+    );
+}
+
+#[test]
+fn gravity_fixture_interacts_through_existing_properties_with_no_new_rules() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[4]); // gravity (data-only element)
+    let o = origin(&w, p);
+    let steam = put(&mut w, "steam", 600.0, 760.0, o); // movable (on_carry)
+    let b = spawn(&mut w, "bulwark", 580.0, 860.0);
+    press(&mut w, p, "control", Vec2::new(1.0, 0.0)); // well at x 520 (aim point), r 140
+    steps(&mut w, 60);
+    let well = Vec2::new(520.0, 800.0);
+    let s = w.fields().get(steam).unwrap().pos;
+    assert!(
+        (s - well).length() < 20.0,
+        "steam drifted into the well ({s:?})"
+    );
+    let d0 = (Vec2::new(580.0, 860.0) - well).length();
+    let d1 = (w.entity(b).unwrap().pos - well).length();
+    assert!(d1 < d0, "the bulwark was pulled in ({d0} -> {d1})");
+    // No rule mentions gravity: the pack's rules are the same three/four as before.
+    assert!(w
+        .pack()
+        .reactions()
+        .iter()
+        .all(|r| !r.name.contains("gravity")));
+}
+
+// --- M5b: six-pair opportunities (source-free, two equipped) ---
+// Fire/Water: full_l1_l2_l3_route_steam_draw_vent_pressure_burst
+// Fire/Earth: fault_through_heat_becomes_a_damaging_magma_seam_signature
+// Water/Earth: fault_through_wet_wake_becomes_a_slowing_mud_trench
+// Fire/Air, Water/Air, Earth/Air: below.
+
+#[test]
+fn pair_fire_air_carries_a_heat_patch_as_a_moving_fire_front() {
+    let json = game_core::testing::TEST_PACK_JSON.replace(
+        r#""lifetime": 300, "tags": ["hot"],"#,
+        r#""lifetime": 300, "tags": ["hot", "mobile"], "on_carry": { "speed": 300, "drag": 1.6 },"#,
+    );
+    assert_ne!(json, game_core::testing::TEST_PACK_JSON);
+    let pack = std::sync::Arc::new(game_core::Pack::from_json(&json).unwrap());
+    let mut w = World::from_map(pack, "test_arena", 3).unwrap();
+    let p = caster_with(&mut w, 300.0, 800.0, &[0, 3]); // fire, air
+    press(&mut w, p, "control", Vec2::new(0.4, 0.0)); // patch ahead (x ~380)
+    steps(&mut w, 12);
+    let before = fields_named(&w, "heat_patch")[0];
+    cmd(&mut w, p, CommandKind::SelectElement { index: 1 });
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
+    steps(&mut w, 60);
+    let after = fields_named(&w, "heat_patch")[0];
+    assert!(
+        after.x > before.x + 100.0,
+        "the fire front travelled ({} -> {})",
+        before.x,
+        after.x
+    );
+}
+
+#[test]
+fn pair_water_air_carries_a_wake_as_a_shoving_wave() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[1, 3]); // water, air
+    let o = origin(&w, p);
+    put(&mut w, "wake", 380.0, 800.0, o);
+    let b = spawn(&mut w, "bulwark", 400.0, 800.0);
+    cmd(&mut w, p, CommandKind::SelectElement { index: 1 });
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
+    let x0 = w.entity(b).unwrap().pos.x;
+    steps(&mut w, 30);
+    assert!(
+        w.entity(b).unwrap().pos.x > x0 + 30.0,
+        "the travelling wave shoved the bulwark"
+    );
+}
+
+#[test]
+fn pair_earth_air_scatters_then_herds_with_a_crosswind() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[2, 3]); // earth, air
+    let a = spawn(&mut w, "bulwark", 420.0, 785.0);
+    let b = spawn(&mut w, "bulwark", 440.0, 815.0);
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0)); // fault splits them apart
+    steps(&mut w, 30);
+    let gap_split = (w.entity(a).unwrap().pos - w.entity(b).unwrap().pos).length();
+    assert!(gap_split > 50.0, "the fault split the pair ({gap_split})");
+    // Then a crosswind lane herds whichever bodies it touches along one direction.
+    cmd(&mut w, p, CommandKind::SelectElement { index: 1 });
+    let xs0 = (w.entity(a).unwrap().pos.x, w.entity(b).unwrap().pos.x);
+    press(&mut w, p, "control", Vec2::new(1.0, 0.0));
+    steps(&mut w, 40);
+    let moved = (w.entity(a).unwrap().pos.x - xs0.0).max(w.entity(b).unwrap().pos.x - xs0.1);
+    assert!(
+        moved > 10.0,
+        "the crosswind herded a body along the lane ({moved})"
+    );
+}
+
+// --- R51-C01: progressive (bending) Strike geometry ---
+
+fn hp(w: &World, e: EntityId) -> f32 {
+    w.entity(e).map_or(0.0, |e| e.health as f32)
+}
+
+#[test]
+fn earth_strike_rolls_a_rupture_front_out_to_range_hitting_each_once() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[2]); // earth
+    let near = spawn(&mut w, "bulwark", 360.0, 800.0);
+    let far = spawn(&mut w, "bulwark", 500.0, 800.0); // 200 out: beyond any old strike
+    let (h_near, h_far) = (hp(&w, near), hp(&w, far));
+    press(&mut w, p, "strike", Vec2::new(1.0, 0.0));
+    steps(&mut w, 30);
+    assert_eq!(
+        h_near - hp(&w, near),
+        15.0,
+        "near target hit once as the front passed"
+    );
+    assert_eq!(
+        h_far - hp(&w, far),
+        15.0,
+        "far target hit once when the front arrived"
+    );
+}
+
+#[test]
+fn air_strike_sweeps_across_targets_on_both_sides() {
+    let mut w = test_map_world();
+    let p = caster_with(&mut w, 300.0, 800.0, &[3]); // air
+    let right = spawn(
+        &mut w,
+        "bulwark",
+        300.0 + 100.0 * 0.5,
+        800.0 - 100.0 * 0.866,
+    ); // -60 deg
+    let left = spawn(
+        &mut w,
+        "bulwark",
+        300.0 + 100.0 * 0.5,
+        800.0 + 100.0 * 0.866,
+    ); // +60 deg
+    let (hr, hl) = (hp(&w, right), hp(&w, left));
+    press(&mut w, p, "strike", Vec2::new(1.0, 0.0));
+    steps(&mut w, 20);
+    assert!(
+        hr - hp(&w, right) > 0.0 && hl - hp(&w, left) > 0.0,
+        "the sweep covered 110 + 50 deg"
+    );
+}
+
+// Shipped Earth/Air strikes (not test-pack copies): both combo stages, chained.
+const SHIPPED: &str = include_str!("../../../packs/gameplay/elemental/pack.json");
+
+/// Shipped world with a player holding `element`, plus static dummies at the given
+/// distances along +x from the player start. Returns (world, player, start, dummies).
+fn shipped_strike_world(
+    element: &str,
+    dummies: &[(f32, f32)],
+) -> (World, EntityId, Vec2, Vec<EntityId>) {
+    let pack = std::sync::Arc::new(game_core::Pack::from_json(SHIPPED).unwrap());
+    let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
+    let start = w.map().unwrap().player_start;
+    let p = w.spawn_actor(pack.archetype("player").unwrap(), start);
+    w.set_loadout(p, &[pack.element(element).unwrap()]);
+    let dummy = pack.archetype("dummy").unwrap();
+    let ds = dummies
+        .iter()
+        .map(|&(dx, dy)| w.spawn_actor(dummy, start + Vec2::new(dx, dy)))
+        .collect();
+    (w, p, start, ds)
+}
+
+fn current_action_name(w: &World, p: EntityId) -> Option<String> {
+    let id = w.entity(p)?.actions.as_ref()?.current.as_ref()?.action;
+    Some(w.pack().action_def(id)?.name.clone())
+}
+
+/// Stage 1 now; stage 2 pressed inside stage 1's cancel window. Returns the stage-2 name.
+fn two_stage(w: &mut World, p: EntityId, cancel_at: u32) -> Option<String> {
+    let aim = Vec2::new(1.0, 0.0);
+    press(w, p, "strike", aim);
+    steps(w, cancel_at);
+    press(w, p, "strike", aim); // buffered if early; starts at the cancel window
+    steps(w, 8);
+    let name = current_action_name(w, p);
+    steps(w, 40);
+    name
+}
+
+#[test]
+fn shipped_earth_strikes_roll_out_then_erupt_remote() {
+    // On the axis: 40 px (front only) and 170 px (front 15 + eruption 20).
+    let (mut w, p, _, d) = shipped_strike_world("earth", &[(40.0, 0.0), (170.0, 0.0)]);
+    let full = hp(&w, d[0]);
+    let stage2 = two_stage(&mut w, p, 14);
+    assert_eq!(
+        stage2.as_deref(),
+        Some("earth_strike_2"),
+        "stage 2 chains from the cancel window"
+    );
+    assert_eq!(
+        full - hp(&w, d[0]),
+        15.0,
+        "near: rolled over by the front, spared by the remote eruption"
+    );
+    assert_eq!(
+        full - hp(&w, d[1]),
+        35.0,
+        "far: the front reached it and the eruption landed on it"
+    );
+}
+
+#[test]
+fn shipped_air_strikes_sweep_wide_then_send_a_wave_out() {
+    // +-60 deg at 100 px (sweep only); 220 px on the axis (beyond the sweep: wave only).
+    let (mut w, p, _, d) =
+        shipped_strike_world("air", &[(50.0, -86.6), (50.0, 86.6), (220.0, 0.0)]);
+    let full = hp(&w, d[0]);
+    let stage2 = two_stage(&mut w, p, 8);
+    assert_eq!(
+        stage2.as_deref(),
+        Some("air_strike_2"),
+        "stage 2 chains from the cancel window"
+    );
+    assert_eq!(full - hp(&w, d[0]), 9.0, "the sweep reached one side");
+    assert_eq!(full - hp(&w, d[1]), 9.0, "and the other");
+    assert_eq!(
+        full - hp(&w, d[2]),
+        10.0,
+        "the pressure wave travelled to 220 px"
+    );
+}
+
+#[test]
+fn element_variant_combo_continues_inside_the_base_window_after_recovery() {
+    // Variants carry no combo_window of their own; the base's window (10) applies.
+    let (mut w, p, _, _) = shipped_strike_world("earth", &[]);
+    press(&mut w, p, "strike", Vec2::new(1.0, 0.0));
+    steps(&mut w, 25 + 4); // earth_strike_1 is 25 ticks; no target, so no hitstop
+    assert_eq!(current_action_name(&w, p), None, "stage 1 finished");
+    press(&mut w, p, "strike", Vec2::new(1.0, 0.0));
+    steps(&mut w, 1);
+    assert_eq!(
+        current_action_name(&w, p).as_deref(),
+        Some("earth_strike_2")
+    );
+}
+
+// --- R51-C01 owner answers 2, 4, 5: Fire/Water stages, piercing waves, finishers ---
+
+fn shipped_loadout_world(
+    elements: &[&str],
+    dummies: &[(f32, f32)],
+) -> (World, EntityId, Vec<EntityId>) {
+    let (mut w, p, _, d) = shipped_strike_world(elements[0], dummies);
+    let els: Vec<_> = elements
+        .iter()
+        .map(|n| w.pack().element(n).unwrap())
+        .collect();
+    w.set_loadout(p, &els);
+    (w, p, d)
+}
+
+/// Presses Strike every 2 ticks until the third stage starts, then lets it play out.
+/// Returns the action names seen, in order.
+fn chain_to_finisher(w: &mut World, p: EntityId) -> Vec<String> {
+    let mut seen: Vec<String> = Vec::new();
+    for i in 0..120 {
+        let at_finisher = seen.last().is_some_and(|n| n.ends_with("_3"));
+        if !at_finisher && i % 2 == 0 {
+            press(w, p, "strike", Vec2::new(1.0, 0.0));
+        }
+        w.step();
+        if let Some(n) = current_action_name(w, p) {
+            if seen.last() != Some(&n) {
+                seen.push(n);
+            }
+        }
+    }
+    seen
+}
+
+#[test]
+fn shipped_fire_and_water_stage_one_extend_as_narrow_streams() {
+    for (el, reach) in [("fire", 150.0), ("water", 170.0)] {
+        // On the axis at `reach` (hit); 60 px out at 40 deg (outside the narrow stream).
+        let side = Vec2::from_angle(40f32.to_radians()) * 60.0;
+        let (mut w, p, d) = shipped_loadout_world(&[el], &[(reach, 0.0), (side.x, side.y)]);
+        let full = hp(&w, d[0]);
+        press(&mut w, p, "strike", Vec2::new(1.0, 0.0));
+        steps(&mut w, 30);
+        assert_eq!(
+            full - hp(&w, d[0]),
+            12.0,
+            "{el}: the stream extended to {reach}"
+        );
+        assert_eq!(
+            hp(&w, d[1]),
+            full,
+            "{el}: narrow, misses 40 deg off the aim"
+        );
+    }
+}
+
+#[test]
+fn shipped_fire_and_water_stage_two_sweep_both_sides() {
+    for el in ["fire", "water"] {
+        // +-70 deg at 100 px: outside stage 1's narrow stream, inside stage 2's sweep.
+        let a = Vec2::from_angle(70f32.to_radians()) * 100.0;
+        let (mut w, p, d) = shipped_loadout_world(&[el], &[(a.x, a.y), (a.x, -a.y)]);
+        let full = hp(&w, d[0]);
+        let stage2 = two_stage(&mut w, p, 9);
+        assert_eq!(stage2, Some(format!("{el}_strike_2")));
+        assert_eq!(full - hp(&w, d[0]), 14.0, "{el}: swept one side");
+        assert_eq!(full - hp(&w, d[1]), 14.0, "{el}: and the other");
+    }
+}
+
+#[test]
+fn shipped_finishers_send_waves_out_and_earth_ring_spreads() {
+    // A target 330 px out on the axis is beyond every stage-1/2 shape and the finisher's
+    // close hitbox: only the travelling wave reaches it, once.
+    for (el, wave_dmg) in [("fire", 18.0), ("water", 14.0), ("air", 12.0)] {
+        let (mut w, p, d) = shipped_loadout_world(&[el], &[(330.0, 0.0)]);
+        let full = hp(&w, d[0]);
+        let seen = chain_to_finisher(&mut w, p);
+        assert!(
+            seen.contains(&format!("{el}_strike_3")),
+            "{el}: reached the finisher ({seen:?})"
+        );
+        assert_eq!(
+            full - hp(&w, d[0]),
+            wave_dmg,
+            "{el}: the wave travelled out and hit once"
+        );
+    }
+    // Earth: a ring spreading all round; 180 px to the side is beyond stages 1 and 2.
+    let (mut w, p, d) = shipped_loadout_world(&["earth"], &[(0.0, 180.0)]);
+    let full = hp(&w, d[0]);
+    let seen = chain_to_finisher(&mut w, p);
+    assert!(seen.contains(&"earth_strike_3".to_string()), "{seen:?}");
+    assert_eq!(
+        full - hp(&w, d[0]),
+        22.0,
+        "the seismic ring reached the side"
+    );
+}
+
+#[test]
+fn finisher_residue_leaves_heat_and_wake_to_manipulate() {
+    for (el, residue) in [("fire", "heat_patch"), ("water", "wake")] {
+        let (mut w, p, _) = shipped_loadout_world(&[el], &[]);
+        chain_to_finisher(&mut w, p);
+        assert_eq!(
+            fields_named(&w, residue).len(),
+            1,
+            "{el} finisher left a {residue}"
+        );
+    }
+}
+
+#[test]
+fn piercing_wave_hits_each_body_once_and_spends_itself_after_the_cap() {
+    // Three in a line: each takes exactly one wave hit.
+    let (mut w, p, d) =
+        shipped_loadout_world(&["fire"], &[(300.0, 0.0), (340.0, 0.0), (380.0, 0.0)]);
+    let full = hp(&w, d[0]);
+    chain_to_finisher(&mut w, p);
+    for (i, &t) in d.iter().enumerate() {
+        assert_eq!(full - hp(&w, t), 18.0, "body {i} hit exactly once");
+    }
+    // Seventeen packed in its path: sixteen are hit, then the wave ends.
+    let pack: Vec<(f32, f32)> = (0..17)
+        .map(|k| {
+            (
+                280.0 + 6.0 * k as f32,
+                if k % 2 == 0 { 12.0 } else { -12.0 },
+            )
+        })
+        .collect();
+    let (mut w, p, d) = shipped_loadout_world(&["fire"], &pack);
+    chain_to_finisher(&mut w, p);
+    let hit = d.iter().filter(|&&t| hp(&w, t) < full).count();
+    assert_eq!(
+        hit,
+        game_core::field::MAX_PIERCE_HITS,
+        "the wave spends itself after the cap"
+    );
+}
+
+#[test]
+fn finisher_still_lands_its_close_hit_when_the_field_store_is_full() {
+    let (mut w, p, d) = shipped_loadout_world(&["fire"], &[(40.0, 0.0), (330.0, 0.0)]);
+    let cap = w.pack().rules().max_phenomena as usize;
+    let full = hp(&w, d[0]);
+    let start = w.entity(p).unwrap().pos;
+    let far = start + Vec2::new(-600.0, -600.0);
+    while w.fields().iter().count() < cap {
+        put(&mut w, "crosswind", far.x, far.y, Origin::ENVIRONMENT);
+    }
+    chain_to_finisher(&mut w, p);
+    assert!(
+        fields_named(&w, "fire_wave").is_empty(),
+        "no room for the wave"
+    );
+    // Stream 12 + sweep 14 + finisher close hit 10.
+    assert_eq!(
+        full - hp(&w, d[0]),
+        36.0,
+        "the finisher's close hit still landed"
+    );
+    assert_eq!(hp(&w, d[1]), full, "and no wave reached far");
+}

@@ -191,6 +191,8 @@ pub struct World {
     /// Field spawns refused by `rules.max_phenomena` (hashed).
     pub(crate) refused_fields: u64,
     pub(crate) reactions: crate::reaction::ReactionState,
+    /// Environment sources already spawned in this world (hashed).
+    pub(crate) sources_spawned: bool,
 }
 
 impl World {
@@ -239,6 +241,7 @@ impl World {
             fields: crate::field::Fields::default(),
             refused_fields: 0,
             reactions: crate::reaction::ReactionState::default(),
+            sources_spawned: false,
         }
     }
 
@@ -248,6 +251,26 @@ impl World {
         debug_assert_eq!(self.tick, 0, "configuration is fixed once the world runs");
         self.cfg.manipulate_select = mode.min(1);
         self
+    }
+
+    /// Replace an actor's carried elements on a fresh world (setup only, before the
+    /// first tick; e.g. a sandbox pair choice). Capacity still applies; the first is
+    /// active. Runtime acquisition and swap rules arrive in M6.
+    pub fn set_loadout(&mut self, actor: EntityId, elements: &[ElementId]) {
+        debug_assert_eq!(self.tick, 0, "loadout setup happens before the world runs");
+        if let Some(l) = self
+            .entities
+            .get_mut(actor)
+            .and_then(|e| e.loadout.as_mut())
+        {
+            let mut fresh = crate::loadout::Loadout::new(l.capacity());
+            for &el in elements {
+                if (el.0 as usize) < self.pack.elements().len() {
+                    fresh.grant(el);
+                }
+            }
+            *l = fresh;
+        }
     }
 
     /// The map this world was built from.
@@ -540,13 +563,15 @@ impl World {
                 if cur.t >= def.total() {
                     let cur = st.current.take().expect("checked");
                     // The chain continues from the base action (element-agnostic combos).
-                    let base_next = pack.action_def(cur.base).and_then(|b| b.combo_next);
-                    if let Some(next) = base_next {
+                    // Next stage and window both come from the base: a variant (e.g. an
+                    // element strike) doesn't carry its own combo window.
+                    let base = pack.action_def(cur.base);
+                    if let Some(next) = base.and_then(|b| b.combo_next) {
                         st.combo = Some(Combo {
                             slot: cur.slot,
                             next,
                             target: cur.target,
-                            until: tick + def.combo_window as u64,
+                            until: tick + base.map_or(0, |b| b.combo_window) as u64,
                         });
                     }
                     events.push(Event::ActionEnded {
@@ -660,8 +685,14 @@ impl World {
         }
 
         // C2) outputs: spawn phenomena once, when the action reaches its active phase.
-        let mut spawns: Vec<(crate::phenomena::PhenomenonId, Vec2, crate::field::Origin)> =
-            Vec::new();
+        // (phenomenon, position, origin, aim, launch speed)
+        let mut spawns: Vec<(
+            crate::phenomena::PhenomenonId,
+            Vec2,
+            crate::field::Origin,
+            Vec2,
+            f32,
+        )> = Vec::new();
         let mut manips: Vec<(EntityId, ActionId, ResolvedAim)> = Vec::new();
         for idx in 0..self.entities.capacity() as u32 {
             let Some(actor) = self.entities.id_at(idx) else {
@@ -706,12 +737,25 @@ impl World {
                     crate::action::OutputWhere::Actor => pos,
                 } + c.aim * o.offset;
                 for k in 0..o.count {
-                    spawns.push((o.phenomenon, base + c.aim * (o.spacing * k as f32), origin));
+                    spawns.push((
+                        o.phenomenon,
+                        base + c.aim * (o.spacing * k as f32),
+                        origin,
+                        c.aim,
+                        o.speed,
+                    ));
                 }
             }
         }
-        for (def, pos, origin) in spawns {
-            self.spawn_field(def, pos, origin);
+        for (def, pos, origin, aim, speed) in spawns {
+            let angle = aim.y.atan2(aim.x);
+            if let Some(id) = self.spawn_field_oriented(def, pos, angle, origin) {
+                if speed > 0.0 {
+                    if let Some(f) = self.fields.get_mut(id) {
+                        f.vel = aim * speed;
+                    }
+                }
+            }
         }
         for (actor, action, aim) in manips {
             self.execute_manipulate(actor, action, aim);
@@ -749,6 +793,7 @@ impl World {
                     continue;
                 };
                 cands.clear();
+                let p = crate::action::Hitbox::progress(c.t - def.windup, def.active);
                 let origin = e.pos + c.aim * c.reach; // point-mode actions hit at their target
                 self.grid.query(origin, hb.reach() + max_r, |j| {
                     if j == aid.index {
@@ -760,7 +805,7 @@ impl World {
                     if (!ff && o.team == e.team) || c.hit.contains(&tid) {
                         return;
                     }
-                    if hb.hits(origin, c.aim, o.pos, o.radius()) {
+                    if hb.hits_at(p, origin, c.aim, o.pos, o.radius()) {
                         cands.push((j, tid));
                     }
                 });
@@ -1228,6 +1273,7 @@ impl World {
         mix(self.refused_fields);
         self.fields.hash_into(&mut mix);
         self.reactions.hash_into(&mut mix);
+        mix(self.sources_spawned as u64);
         mix(self.entities.len() as u64);
         for (id, e) in self.entities.iter() {
             mix(((id.index as u64) << 32) | id.generation as u64);

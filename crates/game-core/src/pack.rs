@@ -101,6 +101,8 @@ pub struct Pack {
     statuses: Vec<StatusDef>,
     phenomena: Vec<PhenomenonDef>,
     reactions: Vec<crate::reaction::Rule>,
+    /// Map source kind -> environment phenomenon (e.g. "water" -> "pool").
+    environment: Vec<(String, PhenomenonId)>,
     slots: Vec<String>,
     actions: Vec<Action>,
     archetypes: Vec<Archetype>,
@@ -142,6 +144,8 @@ struct RawPack {
     #[serde(default)]
     reactions: Vec<crate::reaction::RawRule>,
     #[serde(default)]
+    environment: Vec<RawEnvironment>,
+    #[serde(default)]
     slots: Vec<String>,
     #[serde(default)]
     actions: Vec<RawAction>,
@@ -154,6 +158,13 @@ struct RawPack {
     pressure: Vec<RawPressure>,
     #[serde(default)]
     encounters: Vec<RawEncounter>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawEnvironment {
+    kind: String,
+    phenomenon: String,
 }
 
 /// Element: opaque id plus property tags (v4). Core code never matches element names.
@@ -221,12 +232,30 @@ impl Pack {
         let pheno_names: Vec<String> = raw.phenomena.iter().map(|p| p.id.clone()).collect();
         check_names("phenomena", &pheno_names, u16::MAX as usize, &mut errors);
         let phenomena = build_phenomena(&raw.phenomena, &raw.tags, &statuses, &mut errors);
+        let mut environment = Vec::new();
+        for (i, e) in raw.environment.iter().enumerate() {
+            match pheno_names.iter().position(|n| *n == e.phenomenon) {
+                Some(p)
+                    if !environment
+                        .iter()
+                        .any(|(k, _): &(String, PhenomenonId)| *k == e.kind) =>
+                {
+                    environment.push((e.kind.clone(), PhenomenonId(p as u16)))
+                }
+                Some(_) => errors.push(format!("environment[{i}]: duplicate kind {:?}", e.kind)),
+                None => errors.push(format!(
+                    "environment[{i}]: unknown phenomenon {:?}",
+                    e.phenomenon
+                )),
+            }
+        }
         let rule_names: Vec<String> = raw.reactions.iter().map(|r| r.id.clone()).collect();
         check_names("reactions", &rule_names, u16::MAX as usize, &mut errors);
         let reactions = crate::reaction::build_rules(
             &raw.reactions,
             &raw.tags,
             &pheno_names,
+            &phenomena.iter().map(|p| p.tags).collect::<Vec<_>>(),
             &status_names,
             &mut errors,
         );
@@ -433,6 +462,7 @@ impl Pack {
             statuses,
             phenomena,
             reactions,
+            environment,
             slots: raw.slots,
             actions,
             archetypes,
@@ -481,6 +511,13 @@ impl Pack {
             .iter()
             .position(|s| s.name == name)
             .map(|i| StatusId(i as u16))
+    }
+    /// Environment phenomenon for a map source kind.
+    pub fn environment_for(&self, kind: &str) -> Option<PhenomenonId> {
+        self.environment
+            .iter()
+            .find(|(k, _)| k == kind)
+            .map(|&(_, p)| p)
     }
     pub fn reactions(&self) -> &[crate::reaction::Rule] {
         &self.reactions

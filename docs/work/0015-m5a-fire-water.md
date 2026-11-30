@@ -3,7 +3,7 @@
 **Status:** implemented on branch `m5a-fire-water`. **Checkpoint held on 2026-11-30:** the owner found the interaction good and decided to proceed to M5b. Visuals were not judged (placeholders), and the experiment was partial. See the [record](../playtests/M5a-checkpoint-2026-11-30.md).
 - **Authorization:** owner, 2026-11-30.
 - **Plan:** [M5 implementation plan](../milestones/M5-implementation-plan.md); the review answers were all A.
-- **Decisions:** [R51-D01–D07](../design-decisions.md#r51-workshop-review-2026-11-30) and [ADR 0011 (proposed)](../decisions/0011-phenomena-reactions-manipulate.md).
+- **Decisions:** [R51-D01–D07](../design-decisions.md#r51-workshop-review-2026-11-30) and [ADR 0011 (adopted 2026-11-30)](../decisions/0011-phenomena-reactions-manipulate.md).
 
 ## Steps
 | Step | Delivered | Commit |
@@ -51,10 +51,13 @@ Mutation-checked: lineage limit, reaction budget, burst impulse, flow mass, dedu
 
 ## Open, deferred and known limits
 - **Not done:** the checkpoint has not run. No discovery, identity or experience result is claimed.
-- **Proposed:** ADR 0011 awaits owner adoption.
+- **ADR 0011:** adopted 2026-11-30 (see later change).
 - **Tap semantics:** plan §2.6 was aligned to ADR 0007's point-aim tap rule; the checkpoint reviews it.
 - **S1 near-on-ray pick:** with a Steam lane, S1 may select the nearest Steam on the ray (noted in the protocol).
 - **Candidate gathering is all pairs.** It is affordable at ~200 fields; switch to the grid if device tails demand it.
 - **Placeholder visuals only;** R11.1 is not authorized.
 - **`overlap` tick p50 varied between device runs** (0.17 vs 0.51 ms). Probably CPU frequency scaling; not verified.
 - **Out of scope:** M5b (Earth, Air, Magma seam, projectiles, Gravity, `pool_east`) waits for the owner's decision. M4 balancing is deferred to M6.5. All values are provisional.
+
+## Later change (2026-11-30, R51-C01)
+After the checkpoint, the owner applied the elemental bending refinement. Fire/Water strikes are now streams, sweeps and finisher waves, and a combo-window defect was fixed ([work/0016](0016-m5b-earth-air.md#elemental-bending-refinement-r51-c01)). The [checkpoint record](../playtests/M5a-checkpoint-2026-11-30.md) stands as written; its evidence covers the earlier strikes.

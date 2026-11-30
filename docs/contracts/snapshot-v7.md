@@ -1,6 +1,12 @@
-# Snapshot / event contract v6
+# Snapshot / event contract v7
 
-**Source of truth:** `crates/game-core/src/snapshot.rs`. `CONTRACT_VERSION = 6`, exposed to GDScript as `Sim.CONTRACT_VERSION`. Bump it on any layout change.
+**Source of truth:** `crates/game-core/src/snapshot.rs`. `CONTRACT_VERSION = 7`, exposed to GDScript as `Sim.CONTRACT_VERSION`. Bump it on any layout change.
+
+**Changes from v6 (M5b):**
+- **Phenomena record:** stride **14**: `index, generation, def, team, x, y, prev_x, prev_y, extent, remaining, age, drawing, angle, width`. `extent` is the circle radius or the line half-length; `width` is the line width (0 for circles); `angle` is the orientation in radians.
+- **The manipulate event `verb`** adds 2 = fault and 3 = carry. A fault and a carry with nothing captured report no source (`b` = -1, -1).
+- **Bridge:** `set_player_elements(names)` (pair for the next world start, testing until M6); the sandbox spawns environment sources.
+- **Field MultiMesh (bridge-only):** line quads are oriented (length along the angle, width across); shader kind 3 draws ground lines.
 
 **Changes from v5 (M5a):**
 - **New phenomena buffer** `phenomena_buffer()`: `FIELD_STRIDE` 12 floats per live field, in stable slot order: `index, generation, def, team (-1 none), x, y, prev_x, prev_y, radius, remaining, age, drawing (0/1)`. Ids are exact below 2^24.

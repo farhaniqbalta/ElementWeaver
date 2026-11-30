@@ -6,7 +6,7 @@ extends Node2D
 
 const SAMPLE_FRAMES := 600
 const JOY_RADIUS := 120.0
-# Contract v5 strides (docs/contracts/snapshot-v6.md); MultiMesh 2D transform + colour.
+# Contract v5 strides (docs/contracts/snapshot-v7.md); MultiMesh 2D transform + colour.
 const INT_STRIDE := 12
 const FLOAT_STRIDE := 11
 const EVENT_STRIDE := 8
@@ -23,7 +23,7 @@ const SLOT_KEYS := {"strike": KEY_J, "control": KEY_K, "manipulate": KEY_L, "dod
 # Placeholder visual table (presentation data, not gameplay): archetype name -> colour.
 const ARCHETYPE_COLORS := {
 	"player": Color(0.3, 0.8, 1.0), "bench_player": Color(0.3, 0.8, 1.0),
-	"swarm": Color(1.0, 0.58, 0.2), "rusher": Color(0.95, 0.15, 0.4), "bulwark": Color(0.72, 0.5, 0.3),
+	"swarm": Color(1.0, 0.58, 0.2), "rusher": Color(0.95, 0.15, 0.4), "bulwark": Color(0.72, 0.5, 0.3), "spitter": Color(0.55, 0.9, 0.35),
 	"dummy": Color(0.6, 0.6, 0.6), "bouncer": Color(1.0, 0.45, 0.2)}
 
 
@@ -78,6 +78,10 @@ var end_label := Label.new()
 var pressure_button: Button
 var select_button: Button
 var shake_button: Button
+var pair_button: Button
+# Sandbox/testing pair choice (M5b six-pair check); applies on restart.
+const PAIRS := [["fire", "water"], ["fire", "earth"], ["fire", "air"], ["water", "earth"], ["water", "air"], ["earth", "air"]]
+var pair_index := 0
 # Accessibility: camera shake intensity (motion sensitivity). Saved in user settings.
 const SHAKE_STEPS := [1.0, 0.5, 0.25, 0.0]
 const SETTINGS_PATH := "user://settings.cfg"
@@ -106,7 +110,11 @@ var lat_samples := PackedFloat32Array()
 const BENCH_COUNTS := [300, 1000, 3000, 10000]
 const BENCH_WARMUP := 1.0
 const BENCH_SECONDS := 5.0
-const HORDE_WORKLOADS := ["horde300", "horde500", "concentrated300", "dense", "dense_designed", "overlap"]
+const HORDE_WORKLOADS := ["horde300", "horde500", "concentrated300", "dense", "dense_designed", "overlap", "concentrated_force"]
+# Quick sweep: only workloads whose content changed since the last device run (the M4
+# workloads are unchanged and already measured), one health-bar mode. ~50 s.
+const QUICK_WORKLOADS := ["overlap", "concentrated_force"]
+var bench_quick := false
 const HORDE_WARMUP := 3.0
 const HORDE_SECONDS := 20.0
 var bench_mode := "legacy"
@@ -210,6 +218,9 @@ func _ready() -> void:
 			bench_run_id = arg.trim_prefix("--bench-id=")
 		elif arg.begins_with("--bench-mode="):
 			bench_mode = arg.trim_prefix("--bench-mode=")
+			if bench_mode == "quick":
+				bench_mode = "horde"
+				bench_quick = true
 	if "--bench" in args:
 		_start_bench()
 	else:
@@ -235,6 +246,7 @@ func _build_ui() -> void:
 	_button(box, "Spawns", func() -> void: show_spawns = not show_spawns)
 	select_button = _button(box, "Select: S1", _cycle_select)
 	shake_button = _button(box, "Shake", _cycle_shake)
+	pair_button = _button(box, "Pair: Fire/Water", _cycle_pair)
 	_button(box, "Bench", _start_bench)
 	for spec in [["Dummy", _spawn_dummy], ["Pulse", _pulse]]:
 		var b := _button(box, spec[0], spec[1])
@@ -283,20 +295,39 @@ func _set_field_styles() -> void:
 		var tags: PackedStringArray = info.tags
 		var hot := tags.has("hot")
 		var wet := tags.has("wet")
-		if hot and wet:
+		# Strike waves carry no element tags (no reactions); colour them by element name.
+		var wave: Dictionary = {"fire_wave": [Color(1.0, 0.45, 0.1), 0.0], "tide_wave": [Color(0.25, 0.55, 1.0), 1.0], "gale": [Color(0.85, 1.0, 0.95), 1.0]}
+		if wave.has(info.get("name", "")):
+			colors.append(wave[info.name][0])
+			kinds.append(wave[info.name][1])
+		elif tags.has("ground"):
+			# Ground lines (ruptures, seams): band pattern; hot ground glows orange.
+			colors.append(Color(1.0, 0.42, 0.1) if hot else Color(0.72, 0.6, 0.45))
+			kinds.append(3.0)
+		elif hot and wet:
 			colors.append(Color(0.88, 0.92, 1.0))
 			kinds.append(2.0)
 		elif hot:
 			colors.append(Color(1.0, 0.5, 0.15))
 			kinds.append(0.0)
 		else:
-			colors.append(Color(0.3, 0.6, 1.0) if wet else Color(0.7, 0.7, 0.7))
+			# wet = blue ripple; mobile-only / untagged (crosswind, bolts) = pale cyan.
+			colors.append(Color(0.3, 0.6, 1.0) if wet else Color(0.75, 0.95, 1.0))
 			kinds.append(1.0)
 		def += 1
 	sim.set_field_styles(colors, kinds)
 
 
 ## Manipulate source selection comparison (applies by restarting the current setup).
+## Element pair for testing all six pairs (sandbox/testing; loadout rules arrive in M6).
+func _cycle_pair() -> void:
+	pair_index = (pair_index + 1) % PAIRS.size()
+	var pair: Array = PAIRS[pair_index]
+	sim.set_player_elements(PackedStringArray(pair))
+	pair_button.text = "Pair: %s/%s" % [String(pair[0]).capitalize(), String(pair[1]).capitalize()]
+	_restart()
+
+
 ## Camera shake: 100% -> 50% -> 25% -> off -> 100%. Presentation only; saved.
 func _cycle_shake() -> void:
 	var i := SHAKE_STEPS.find(feedback.shake_scale)
@@ -400,8 +431,8 @@ func _end_run(outcome: String) -> void:
 	if player_action_hits >= 0:
 		_close_player_action()
 	var rs: Dictionary = sim.run_stats() # tick-sampled maxima (core state after every tick)
-	var line := "run select=S%d fixture=%s pressure=%s seed=%d outcome=%s secs=%.1f kills=%d damage_taken=%d player_actions=%d hits=%d max_hits=%d multi_hit_actions=%d multi_kill_actions=%d rusher_lunges=%d rusher_hits=%d dodges=%d max_near60=%d max_enclosure=%d/8 max_committed=%d reactions=%d" % [
-		sim.manipulate_select() + 1, fixture, pressure, seed, outcome, secs, tele.kills, tele.damage_taken, tele.player_actions, tele.hits,
+	var line := "run pair=%s select=S%d fixture=%s pressure=%s seed=%d outcome=%s secs=%.1f kills=%d damage_taken=%d player_actions=%d hits=%d max_hits=%d multi_hit_actions=%d multi_kill_actions=%d rusher_lunges=%d rusher_hits=%d dodges=%d max_near60=%d max_enclosure=%d/8 max_committed=%d reactions=%d" % [
+		"/".join(sim.player_elements()), sim.manipulate_select() + 1, fixture, pressure, seed, outcome, secs, tele.kills, tele.damage_taken, tele.player_actions, tele.hits,
 		tele.max_hits, tele.multi_hit_actions, tele.multi_kill_actions, tele.rusher_lunges, tele.rusher_hits, tele.dodges,
 		rs.max_near60, rs.max_enclosure, rs.max_committed, sim.reaction_stats().executed]
 	print(line)
@@ -596,14 +627,14 @@ func _start_bench() -> void:
 	var v := Engine.get_version_info()
 	bench_phases.clear()
 	if bench_mode == "horde":
-		for w in HORDE_WORKLOADS:
-			for bars in ["damaged", "off", "all"]: # all = worst case, a bar per actor
+		for w in (QUICK_WORKLOADS if bench_quick else HORDE_WORKLOADS):
+			for bars in (["damaged"] if bench_quick else ["damaged", "off", "all"]): # all = worst case, a bar per actor
 				bench_phases.append([w, bars])
 	else:
 		bench_phases = BENCH_COUNTS.duplicate()
 	# Header makes every result file self-describing (device, engine, build type, contract).
 	bench_lines.append("BENCH-HEADER run_id=%s mode=%s model=%s os=%s godot=%s build=%s contract=v%d renderer=%s screen_hz=%.0f warmup=%.1fs window=%.1fs seed=%d overlay=hud" % [
-		bench_run_id, bench_mode, OS.get_model_name(), OS.get_name(), v.string, "debug" if OS.is_debug_build() else "release",
+		bench_run_id, bench_mode + ("-quick" if bench_quick else ""), OS.get_model_name(), OS.get_name(), v.string, "debug" if OS.is_debug_build() else "release",
 		sim.CONTRACT_VERSION, ProjectSettings.get_setting("rendering/renderer/rendering_method"),
 		DisplayServer.screen_get_refresh_rate(), HORDE_WARMUP if bench_mode == "horde" else BENCH_WARMUP,
 		HORDE_SECONDS if bench_mode == "horde" else BENCH_SECONDS, seed])

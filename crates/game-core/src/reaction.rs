@@ -39,6 +39,8 @@ pub struct Matcher {
     pub any: Tags,
     pub none: Tags,
     pub def: Option<PhenomenonId>,
+    /// Tags of the pinned phenomenon (with `def`), for exact ambiguity checks.
+    pub def_tags: Option<Tags>,
 }
 
 impl Matcher {
@@ -49,14 +51,19 @@ impl Matcher {
             && self.def.is_none_or(|d| d == def)
     }
 
-    /// Conservative: could some phenomenon satisfy both matchers?
+    /// Could some phenomenon satisfy both matchers? Exact when either pins a phenomenon
+    /// (its real tags are checked); otherwise conservative on tag constraints.
     fn can_overlap(&self, o: &Matcher) -> bool {
-        !self.all.intersects(o.none)
-            && !o.all.intersects(self.none)
-            && match (self.def, o.def) {
-                (Some(x), Some(y)) => x == y,
-                _ => true,
+        match (self.def.zip(self.def_tags), o.def.zip(o.def_tags)) {
+            (Some((x, _)), Some((y, _))) => {
+                x == y
+                    && self.matches(self.def_tags.unwrap(), x)
+                    && o.matches(o.def_tags.unwrap(), y)
             }
+            (Some((x, t)), None) => self.matches(t, x) && o.matches(t, x),
+            (None, Some((y, t))) => self.matches(t, y) && o.matches(t, y),
+            (None, None) => !self.all.intersects(o.none) && !o.all.intersects(self.none),
+        }
     }
 }
 
@@ -217,6 +224,7 @@ pub(crate) fn build_rules(
     raw: &[RawRule],
     tags: &[String],
     phenomena: &[String],
+    pheno_tags: &[Tags],
     statuses: &[String],
     errors: &mut Vec<String>,
 ) -> Vec<Rule> {
@@ -238,9 +246,16 @@ pub(crate) fn build_rules(
                 .def
                 .as_deref()
                 .map(|d| pheno(d, &format!("{at}.{side}"), errors)),
+            def_tags: None,
         };
-        let a = matcher(&r.a, "a", errors);
-        let b = matcher(&r.b, "b", errors);
+        let with_tags = |mut m: Matcher| {
+            m.def_tags = m
+                .def
+                .map(|d| pheno_tags.get(d.0 as usize).copied().unwrap_or_default());
+            m
+        };
+        let a = with_tags(matcher(&r.a, "a", errors));
+        let b = with_tags(matcher(&r.b, "b", errors));
         let ok_r = |x: f32| x.is_finite() && x > 0.0 && x <= 1024.0;
         let mut outputs = Vec::new();
         if r.outputs.is_empty() || r.outputs.len() > 8 || r.cooldown > 36_000 {
@@ -417,13 +432,14 @@ impl World {
         let (Some(fa), Some(fb)) = (self.fields.get(a), self.fields.get(b)) else {
             return false;
         };
-        let reach = |f: &crate::field::Field| {
-            self.pack
-                .phenomenon_def(f.def)
-                .map_or(0.0, |d| d.shape.reach())
+        let (Some(da), Some(db)) = (
+            self.pack.phenomenon_def(fa.def),
+            self.pack.phenomenon_def(fb.def),
+        ) else {
+            return false;
         };
-        let r = reach(fa) + reach(fb);
-        (fa.pos - fb.pos).length_squared() <= r * r
+        da.shape
+            .overlaps(fa.pos, fa.angle, &db.shape, fb.pos, fb.angle)
     }
 
     fn on_cooldown(&self, sa: u64, sb: u64, rule: u16) -> bool {
@@ -467,7 +483,7 @@ impl World {
             for j in i + 1..ids.len() {
                 let (ia, sa, pa, ra) = ids[i];
                 let (ib, sb, pb, rb) = ids[j];
-                if (pa - pb).length_squared() > (ra + rb) * (ra + rb) {
+                if (pa - pb).length_squared() > (ra + rb) * (ra + rb) || !self.overlapping(ia, ib) {
                     continue;
                 }
                 // Try both role orders; the lower serial plays `a` on equal priority.

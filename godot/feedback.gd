@@ -23,7 +23,7 @@ const EV_DAMAGED := 2
 const EV_DIED := 3
 const EV_REACTION := 9
 const EV_MANIPULATE := 10
-const FIELD_STRIDE := 12 # contract v6 phenomena record
+const FIELD_STRIDE := 14 # contract v7 phenomena record
 const MAX_CUES := 48
 const PHASE_WINDUP := 1
 const PHASE_ACTIVE := 2
@@ -300,20 +300,65 @@ func _draw_action(hb: Dictionary, pos: Vector2, aim: Vector2, reach: float, phas
 	if alpha <= 0.0:
 		return
 	var origin := pos + aim * reach
+	# Authoritative progressive geometry (R51-C01): windup previews the start, the active
+	# phase draws exactly what the core tests this tick; a faint outline shows the path.
+	var p := 0.0
+	if phase == PHASE_ACTIVE:
+		p = progress(t - windup, int(hb.active))
+	var g := geometry_at(hb, p)
 	if hb.shape == "circle":
-		draw_circle(origin + aim * float(hb.offset), float(hb.radius), c)
+		if hb.get("offset_to", hb.offset) != hb.offset:
+			draw_line(origin + aim * float(hb.offset), origin + aim * float(hb.offset_to), Color(col, alpha * 0.6), float(hb.radius) * 0.5)
+		draw_circle(origin + aim * g.offset, g.radius, c)
 		if phase == PHASE_WINDUP:
-			draw_arc(origin + aim * float(hb.offset), float(hb.radius), 0, TAU, 32, Color(col, 0.6), 2.0)
+			draw_arc(origin + aim * g.offset, g.radius, 0, TAU, 32, Color(col, 0.6), 2.0)
+			var end := geometry_at(hb, 1.0) # where it will finish
+			draw_arc(origin + aim * float(end.offset), float(end.radius), 0, TAU, 32, Color(col, 0.35), 1.5)
 	else:
 		var half := deg_to_rad(float(hb.angle_deg)) / 2.0
-		var a := aim.angle()
-		var sweep := 1.0
-		if phase == PHASE_ACTIVE:
-			sweep = clampf(float(t - windup + 1) / maxi(1, hb.active), 0.2, 1.0) # attack trail sweep
-		var pts := PackedVector2Array([origin])
+		var a: float = aim.angle() + g.rot
+		var inner: float = maxf(0.0, g.range - float(hb.get("band", 0.0))) if float(hb.get("band", 0.0)) > 0.0 else 0.0
+		var pts := PackedVector2Array()
 		for k in 17:
-			pts.append(origin + Vector2.from_angle(a - half + 2.0 * half * sweep * k / 16.0) * float(hb.range))
+			pts.append(origin + Vector2.from_angle(a - half + 2.0 * half * k / 16.0) * g.range)
+		if inner > 0.0:
+			for k in 17:
+				pts.append(origin + Vector2.from_angle(a + half - 2.0 * half * k / 16.0) * inner)
+		else:
+			pts.append(origin)
 		draw_colored_polygon(pts, c)
+		if phase == PHASE_WINDUP:
+			# Full swept footprint, so the player can predict reach and sweep.
+			var end := geometry_at(hb, 1.0)
+			var s := deg_to_rad(absf(float(hb.get("sweep_deg", 0.0)))) / 2.0
+			draw_arc(origin, float(end.range), aim.angle() - half - s, aim.angle() + half + s, 24, Color(col, 0.35), 1.5)
+
+
+## Furthest point the hitbox reaches during its active phase (mirrors Hitbox::reach).
+static func reach_of(hb: Dictionary) -> float:
+	if hb.get("shape", "") == "circle":
+		return maxf(absf(float(hb.offset)), absf(float(hb.get("offset_to", hb.offset)))) + maxf(float(hb.radius), float(hb.get("radius_from", hb.radius)))
+	if hb.get("shape", "") == "arc":
+		return maxf(float(hb.range), float(hb.get("range_from", hb.range)))
+	return 140.0
+
+
+## Mirrors game-core Hitbox::progress: 0 on the first active tick, 1 on the last.
+static func progress(k: int, active: int) -> float:
+	return 1.0 if active <= 1 else minf(float(k) / float(active - 1), 1.0)
+
+
+## Mirrors game-core Hitbox::at: {offset, radius, range, rot} at progress p.
+static func geometry_at(hb: Dictionary, p: float) -> Dictionary:
+	if hb.get("shape", "") == "circle":
+		return {
+			"offset": lerpf(float(hb.offset), float(hb.get("offset_to", hb.offset)), p),
+			"radius": lerpf(float(hb.get("radius_from", hb.radius)), float(hb.radius), p),
+		}
+	return {
+		"range": lerpf(float(hb.get("range_from", hb.range)), float(hb.range), p),
+		"rot": deg_to_rad(float(hb.get("sweep_deg", 0.0)) * (p - 0.5)),
+	}
 
 
 static func rad_of(hb: Dictionary) -> float:
@@ -339,7 +384,7 @@ func _draw_targeting() -> void:
 			draw_line(p, spot, Color(1, 1, 1, 0.4), 2.0)
 			draw_arc(spot, float(hb.get("radius", 30.0)), 0, TAU, 32, Color(1, 1, 1, 0.7), 2.0)
 		else:
-			draw_line(p, p + dir * 140.0, Color(1, 1, 1, 0.5), 3.0)
+			draw_line(p, p + dir * maxf(140.0, reach_of(hb)), Color(1, 1, 1, 0.5), 3.0)
 
 
 ## Manipulate preview: the source the same resolver would pick (tap or current drag),

@@ -1,4 +1,4 @@
-//! Horde benchmark workloads, spec v3 (docs/bench/horde-workload.md). Shared by the
+//! Horde benchmark workloads, spec v5 (docs/bench/horde-workload.md). Shared by the
 //! headless Rust runner (`examples/horde_bench.rs`) and the Godot `--bench horde` scene,
 //! so both replay the same deterministic player inputs against the same encounters.
 
@@ -8,13 +8,18 @@ use crate::pack::Pack;
 use crate::world::World;
 use std::sync::Arc;
 
+/// v5 (R51-C01): same schedule; element strikes changed (Fire/Water streams, sweeps and
+/// finisher waves; Earth/Air fronts), so `overlap` and `concentrated_force` content differs
+/// from v4 and earlier device numbers for them predate it.
+/// v4 (M5b): adds `concentrated_force` (Earth/Air force primitives in the packed
+/// crowd); earlier workloads unchanged.
 /// v3 (M5a): adds `overlap` (bench_mage, seeded overlapping fields); earlier workloads
 /// unchanged (their player carries no elements, so no fields spawn).
 /// v2: adds `dense_designed` (the tuned designed Dense fixture); v1 workloads unchanged.
 /// v1 (PR #7 review): same workloads and windows; AI behaviour corrected (reservations,
 /// clear-path attacks, encounter teardown) and device metrics corrected (per-tick samples,
 /// whole-window frame stats). v0 results are historical.
-pub const WORKLOAD_SPEC_VERSION: u32 = 3;
+pub const WORKLOAD_SPEC_VERSION: u32 = 5;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Workload {
@@ -22,38 +27,49 @@ pub struct Workload {
     pub encounter: &'static str,
     /// Player roams in a slow circle (false: stands still, concentrated crowd).
     pub moving: bool,
-    /// M5 magic load: the player is `bench_mage` (Fire + Water, switching every 40 ticks)
-    /// and overlapping heat/wake pairs are seeded to keep ~`OVERLAP_FIELDS` fields live.
+    /// M5 magic load: the player switches its two elements every 40 ticks; with
+    /// `seed_fields`, overlapping heat/wake pairs keep ~`OVERLAP_FIELDS` fields live.
     pub magic: bool,
+    /// Player archetype (`bench_player` carries no elements, so no fields spawn).
+    pub player: &'static str,
+    pub seed_fields: bool,
 }
 
 /// Target live fields for magic workloads (below the default cap of 256).
 pub const OVERLAP_FIELDS: usize = 200;
 
-pub const WORKLOADS: [Workload; 6] = [
+pub const WORKLOADS: [Workload; 7] = [
     Workload {
         name: "horde300",
         encounter: "bench_300",
         moving: true,
         magic: false,
+        player: "bench_player",
+        seed_fields: false,
     },
     Workload {
         name: "horde500",
         encounter: "bench_500",
         moving: true,
         magic: false,
+        player: "bench_player",
+        seed_fields: false,
     },
     Workload {
         name: "concentrated300",
         encounter: "bench_concentrated",
         moving: false,
         magic: false,
+        player: "bench_player",
+        seed_fields: false,
     },
     Workload {
         name: "dense",
         encounter: "bench_dense",
         moving: true,
         magic: false,
+        player: "bench_player",
+        seed_fields: false,
     },
     // The designed Dense fixture as currently tuned (changes with pilot balancing; record
     // the pack commit with each capture).
@@ -62,6 +78,8 @@ pub const WORKLOADS: [Workload; 6] = [
         encounter: "dense",
         moving: true,
         magic: false,
+        player: "bench_player",
+        seed_fields: false,
     },
     // M5 overlap (spec v3): many overlapping fields and reactions around a crowd.
     Workload {
@@ -69,6 +87,18 @@ pub const WORKLOADS: [Workload; 6] = [
         encounter: "bench_overlap",
         moving: true,
         magic: true,
+        player: "bench_mage",
+        seed_fields: true,
+    },
+    // M5b (spec v4): the concentrated crowd with the real force primitives (Earth Fault
+    // and ground shock, Air Carry) cast into it by a stationary Earth/Air player.
+    Workload {
+        name: "concentrated_force",
+        encounter: "bench_concentrated",
+        moving: false,
+        magic: true,
+        player: "bench_earth",
+        seed_fields: false,
     },
 ];
 
@@ -102,7 +132,7 @@ pub fn setup(pack: Arc<Pack>, w: Workload, seed: u32) -> Option<(World, EntityId
 ///
 /// Returns true when the encounter restarted.
 pub fn maintain(world: &mut World, w: Workload) -> bool {
-    if w.magic {
+    if w.seed_fields {
         seed_overlap(world);
     }
     const STRAGGLERS: u32 = 2;

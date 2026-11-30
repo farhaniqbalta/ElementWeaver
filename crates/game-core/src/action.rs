@@ -21,17 +21,32 @@ pub const MAX_PHASE_TICKS: u32 = 600;
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(tag = "shape", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Hitbox {
-    /// Circle centred `offset` along the aim.
+    /// Circle centred `offset` along the aim. Progressive (R51-C01): with `offset_to` the
+    /// circle travels from `offset` to `offset_to` across the active phase (a rolling
+    /// front or remote eruption); with `radius_from` it grows to `radius`.
     Circle {
         offset: f32,
         radius: f32,
         damage: i32,
+        #[serde(default)]
+        offset_to: Option<f32>,
+        #[serde(default)]
+        radius_from: Option<f32>,
     },
-    /// Sector of `range` and total `angle_deg`, centred on the aim.
+    /// Sector of `range` and total `angle_deg`, centred on the aim. Progressive: with
+    /// `range_from` the reach extends to `range` (stream, whip); `band` > 0 hits only the
+    /// outer ring `range - band ..= range` (a travelling wave front); `sweep_deg` turns
+    /// the sector's centre from -sweep/2 to +sweep/2 (a sweeping arc; negative reverses).
     Arc {
         range: f32,
         angle_deg: f32,
         damage: i32,
+        #[serde(default)]
+        range_from: Option<f32>,
+        #[serde(default)]
+        band: f32,
+        #[serde(default)]
+        sweep_deg: f32,
     },
 }
 
@@ -42,12 +57,87 @@ impl Hitbox {
         }
     }
 
-    /// Distance from the actor beyond which nothing can be hit (before target radius).
+    /// Distance from the actor beyond which nothing can be hit at any point of the
+    /// active phase (before target radius).
     pub fn reach(&self) -> f32 {
         match *self {
-            Hitbox::Circle { offset, radius, .. } => offset.abs() + radius,
-            Hitbox::Arc { range, .. } => range,
+            Hitbox::Circle {
+                offset,
+                radius,
+                offset_to,
+                radius_from,
+                ..
+            } => {
+                offset.abs().max(offset_to.unwrap_or(0.0).abs())
+                    + radius.max(radius_from.unwrap_or(0.0))
+            }
+            Hitbox::Arc {
+                range, range_from, ..
+            } => range.max(range_from.unwrap_or(0.0)),
         }
+    }
+
+    /// Active-phase progress for active tick `k` (0-based) of `active`: 0 on the first
+    /// tick, 1 on the last (1 for a single-tick active phase).
+    pub fn progress(k: u32, active: u32) -> f32 {
+        if active <= 1 {
+            1.0
+        } else {
+            (k as f32 / (active - 1) as f32).min(1.0)
+        }
+    }
+
+    /// The static geometry at progress `p` plus the aim rotation in radians (sweep).
+    /// Non-progressive hitboxes return themselves and 0 for every `p`.
+    pub fn at(&self, p: f32) -> (Hitbox, f32) {
+        let lerp = |a: f32, b: f32| a + (b - a) * p;
+        match *self {
+            Hitbox::Circle {
+                offset,
+                radius,
+                damage,
+                offset_to,
+                radius_from,
+            } => (
+                Hitbox::Circle {
+                    offset: offset_to.map_or(offset, |to| lerp(offset, to)),
+                    radius: radius_from.map_or(radius, |from| lerp(from, radius)),
+                    damage,
+                    offset_to: None,
+                    radius_from: None,
+                },
+                0.0,
+            ),
+            Hitbox::Arc {
+                range,
+                angle_deg,
+                damage,
+                range_from,
+                band,
+                sweep_deg,
+            } => (
+                Hitbox::Arc {
+                    range: range_from.map_or(range, |from| lerp(from, range)),
+                    angle_deg,
+                    damage,
+                    range_from: None,
+                    band,
+                    sweep_deg: 0.0,
+                },
+                (sweep_deg * (p - 0.5)).to_radians(),
+            ),
+        }
+    }
+
+    /// Progressive hit test: `hits` on the geometry at progress `p`, aim rotated by the sweep.
+    pub fn hits_at(&self, p: f32, origin: Vec2, aim: Vec2, target: Vec2, target_r: f32) -> bool {
+        let (h, rot) = self.at(p);
+        let aim = if rot == 0.0 {
+            aim
+        } else {
+            Vec2::from_angle(aim.y.atan2(aim.x) + rot)
+        };
+        h.hits(origin, aim, target, target_r)
     }
 
     /// `aim` must be a unit vector.
@@ -58,11 +148,14 @@ impl Hitbox {
                 (target - c).length_squared() <= (radius + target_r) * (radius + target_r)
             }
             Hitbox::Arc {
-                range, angle_deg, ..
+                range,
+                angle_deg,
+                band,
+                ..
             } => {
                 let d = target - origin;
                 let dist = d.length();
-                if dist > range + target_r {
+                if dist > range + target_r || (band > 0.0 && dist < range - band - target_r) {
                     return false;
                 }
                 if dist < 1e-6 {
@@ -147,6 +240,11 @@ pub enum Verb {
     Vent = 0,
     /// Move an eligible field as a wave toward a destination (Water).
     Draw = 1,
+    /// Rupture the ground along the aim line (Earth): no source to select.
+    Fault = 2,
+    /// Capture eligible mobile phenomena in a sector and launch them along the aim (Air);
+    /// hostile projectiles change team.
+    Carry = 3,
 }
 
 impl Verb {
@@ -155,6 +253,8 @@ impl Verb {
         match self {
             Verb::Vent => def.on_vent.is_some(),
             Verb::Draw => def.on_draw.is_some(),
+            Verb::Fault => false,
+            Verb::Carry => def.on_carry.is_some(),
         }
     }
 }
@@ -170,6 +270,38 @@ pub struct Burst {
     pub impulse: f32,
 }
 
+/// Earth Fault rupture: a segment from `offset` to `offset + length` along the aim.
+/// Actors touching it (within `width / 2`) are shoved away from its axis by
+/// `impulse / mass` and damaged; `spawn` (a line phenomenon) marks the rupture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rupture {
+    pub length: f32,
+    pub width: f32,
+    pub offset: f32,
+    pub damage: i32,
+    pub impulse: f32,
+    pub spawn: Option<PhenomenonId>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawRupture {
+    length: f32,
+    width: f32,
+    #[serde(default = "rupture_offset")]
+    offset: f32,
+    #[serde(default)]
+    damage: i32,
+    #[serde(default)]
+    impulse: f32,
+    #[serde(default)]
+    spawn: Option<String>,
+}
+
+fn rupture_offset() -> f32 {
+    20.0
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Manipulate {
     pub verb: Verb,
@@ -177,6 +309,8 @@ pub struct Manipulate {
     pub eligible: crate::phenomena::Tags,
     pub select_range: f32,
     pub standalone: Option<Burst>,
+    /// Fault only.
+    pub rupture: Option<Rupture>,
 }
 
 /// Where an action output is placed.
@@ -198,6 +332,8 @@ pub struct Output {
     pub offset: f32,
     pub count: u32,
     pub spacing: f32,
+    /// Initial speed along the aim (projectiles); 0 = stationary.
+    pub speed: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -319,7 +455,10 @@ pub(crate) struct RawAction {
 #[serde(deny_unknown_fields)]
 pub(crate) struct RawManipulate {
     verb: Verb,
+    #[serde(default)]
     eligible: Vec<String>,
+    #[serde(default)]
+    rupture: Option<RawRupture>,
     #[serde(default = "select_range")]
     select_range: f32,
     #[serde(default)]
@@ -342,6 +481,8 @@ pub(crate) struct RawOutput {
     count: u32,
     #[serde(default)]
     spacing: f32,
+    #[serde(default)]
+    speed: f32,
 }
 
 fn aim_point() -> OutputWhere {
@@ -408,26 +549,72 @@ pub(crate) fn build_actions(
             if a.active == 0 {
                 err("hitbox requires active > 0".into());
             }
+            // Progressive hitboxes must not skip space between ticks: per-tick travel is
+            // bounded by the shape's own extent, so every point along the path is covered.
+            let steps = a.active.saturating_sub(1).max(1) as f32;
             let (geom_ok, dmg) = match *h {
                 Hitbox::Circle {
                     offset,
                     radius,
                     damage,
-                } => (
-                    offset.is_finite() && offset.abs() <= 512.0 && radius > 0.0 && radius <= 512.0,
-                    damage,
-                ),
+                    offset_to,
+                    radius_from,
+                } => {
+                    let r_min = radius.min(radius_from.unwrap_or(radius));
+                    let to = offset_to.unwrap_or(offset);
+                    (
+                        offset.is_finite()
+                            && offset.abs() <= 512.0
+                            && to.is_finite()
+                            && to.abs() <= 1024.0
+                            && radius > 0.0
+                            && radius <= 512.0
+                            && r_min > 0.0
+                            && (to - offset).abs() / steps <= 2.0 * r_min,
+                        damage,
+                    )
+                }
                 Hitbox::Arc {
                     range,
                     angle_deg,
                     damage,
-                } => (
-                    range > 0.0 && range <= 1024.0 && angle_deg > 0.0 && angle_deg <= 360.0,
-                    damage,
-                ),
+                    range_from,
+                    band,
+                    sweep_deg,
+                } => {
+                    let from = range_from.unwrap_or(range);
+                    (
+                        range > 0.0
+                            && range <= 1024.0
+                            && from > 0.0
+                            && from <= 1024.0
+                            && angle_deg > 0.0
+                            && angle_deg <= 360.0
+                            && (0.0..=range.min(from)).contains(&band)
+                            && (band == 0.0 || (range - from).abs() / steps <= band)
+                            && sweep_deg.abs() <= 360.0
+                            && sweep_deg.abs() / steps <= angle_deg,
+                        damage,
+                    )
+                }
             };
             if !geom_ok {
                 err("hitbox geometry out of range".into());
+            }
+            let progressive = match *h {
+                Hitbox::Circle {
+                    offset_to,
+                    radius_from,
+                    ..
+                } => offset_to.is_some() || radius_from.is_some(),
+                Hitbox::Arc {
+                    range_from,
+                    sweep_deg,
+                    ..
+                } => range_from.is_some() || sweep_deg != 0.0,
+            };
+            if progressive && a.active < 2 {
+                err("progressive hitbox needs active >= 2".into());
             }
             if !(0..=1_000_000).contains(&dmg) {
                 err(format!("hitbox damage {dmg} out of range [0, 1000000]"));
@@ -525,6 +712,7 @@ pub(crate) fn build_actions(
             if !(1..=8).contains(&o.count)
                 || !(o.offset.is_finite() && o.offset.abs() <= 1024.0)
                 || !(0.0..=512.0).contains(&o.spacing)
+                || !(0.0..=4000.0).contains(&o.speed)
             {
                 errors.push(format!(
                     "{at}: outputs[{oi}]: count in [1, 8], |offset| <= 1024, spacing in [0, 512]"
@@ -536,15 +724,47 @@ pub(crate) fn build_actions(
                 offset: o.offset,
                 count: o.count,
                 spacing: o.spacing,
+                speed: o.speed,
             });
         }
         let manipulate = a.manipulate.as_ref().map(|m| {
             let eligible = crate::phenomena::tag_mask(&m.eligible, tags, &format!("{at}: manipulate"), errors);
-            if eligible.0 == 0 || !(m.select_range > 0.0 && m.select_range <= 2048.0) || a.active == 0 {
+            let fault = m.verb == Verb::Fault;
+            if (!fault && eligible.0 == 0)
+                || (fault != m.rupture.is_some())
+                || !(m.select_range > 0.0 && m.select_range <= 2048.0)
+                || a.active == 0
+            {
                 errors.push(format!(
-                    "{at}: manipulate needs eligible tags, select_range in (0, 2048] and active > 0"
+                    "{at}: manipulate needs eligible tags (vent/draw) or a rupture (fault only), \
+                     select_range in (0, 2048] and active > 0"
                 ));
             }
+            let rupture = m.rupture.as_ref().map(|r| {
+                let spawn = r.spawn.as_deref().and_then(|n| {
+                    let p = phenomena.iter().position(|x| x.name == n);
+                    if p.is_none() {
+                        errors.push(format!("{at}: rupture.spawn {n:?} unknown"));
+                    }
+                    p.map(|i| PhenomenonId(i as u16))
+                });
+                if !(r.length > 0.0 && r.length <= 2048.0)
+                    || !(r.width > 0.0 && r.width <= 512.0)
+                    || !(0.0..=1024.0).contains(&r.offset)
+                    || !(0..=1_000_000).contains(&r.damage)
+                    || !(0.0..=5000.0).contains(&r.impulse)
+                {
+                    errors.push(format!("{at}: rupture out of range"));
+                }
+                Rupture {
+                    length: r.length,
+                    width: r.width,
+                    offset: r.offset,
+                    damage: r.damage,
+                    impulse: r.impulse,
+                    spawn,
+                }
+            });
             if let Some(b) = m.standalone {
                 if !(b.radius > 0.0 && b.radius <= 1024.0)
                     || !(0..=1_000_000).contains(&b.damage)
@@ -568,6 +788,7 @@ pub(crate) fn build_actions(
                 eligible,
                 select_range: m.select_range,
                 standalone: m.standalone,
+                rupture,
             }
         });
         out.push(Action {
@@ -683,6 +904,9 @@ mod tests {
             range: 50.0,
             angle_deg: 90.0,
             damage: 1,
+            range_from: None,
+            band: 0.0,
+            sweep_deg: 0.0,
         };
         let o = Vec2::ZERO;
         let aim = Vec2::new(1.0, 0.0);
@@ -700,10 +924,71 @@ mod tests {
             offset: 30.0,
             radius: 10.0,
             damage: 1,
+            offset_to: None,
+            radius_from: None,
         };
         let aim = Vec2::new(0.0, 1.0);
         assert!(h.hits(Vec2::ZERO, aim, Vec2::new(0.0, 35.0), 0.0));
         assert!(!h.hits(Vec2::ZERO, aim, Vec2::new(0.0, -30.0), 0.0));
+    }
+
+    #[test]
+    fn progressive_geometry_travels_extends_and_sweeps() {
+        let aim = Vec2::new(1.0, 0.0);
+        let o = Vec2::ZERO;
+        // Rolling front: a circle travelling 40 -> 200.
+        let front = Hitbox::Circle {
+            offset: 40.0,
+            radius: 30.0,
+            damage: 1,
+            offset_to: Some(200.0),
+            radius_from: None,
+        };
+        assert!(front.hits_at(0.0, o, aim, Vec2::new(40.0, 0.0), 0.0));
+        assert!(!front.hits_at(0.0, o, aim, Vec2::new(200.0, 0.0), 0.0));
+        assert!(front.hits_at(1.0, o, aim, Vec2::new(200.0, 0.0), 0.0));
+        assert!(!front.hits_at(1.0, o, aim, Vec2::new(40.0, 0.0), 0.0));
+        assert_eq!(front.reach(), 230.0);
+        // Travelling ring: only the outer band hits.
+        let wave = Hitbox::Arc {
+            range: 240.0,
+            angle_deg: 60.0,
+            damage: 1,
+            range_from: Some(60.0),
+            band: 40.0,
+            sweep_deg: 0.0,
+        };
+        assert!(wave.hits_at(0.0, o, aim, Vec2::new(50.0, 0.0), 0.0));
+        assert!(
+            !wave.hits_at(1.0, o, aim, Vec2::new(50.0, 0.0), 0.0),
+            "the front has passed"
+        );
+        assert!(wave.hits_at(1.0, o, aim, Vec2::new(230.0, 0.0), 0.0));
+        assert_eq!(wave.reach(), 240.0);
+        // Sweep: a 40 deg window turning across 120 deg.
+        let sweep = Hitbox::Arc {
+            range: 100.0,
+            angle_deg: 40.0,
+            damage: 1,
+            range_from: None,
+            band: 0.0,
+            sweep_deg: 120.0,
+        };
+        let up = Vec2::from_angle(55f32.to_radians()) * 80.0;
+        assert!(!sweep.hits_at(0.0, o, aim, up, 0.0));
+        assert!(sweep.hits_at(1.0, o, aim, up, 0.0));
+        // Static hitboxes are unchanged at every progress.
+        let s = Hitbox::Arc {
+            range: 50.0,
+            angle_deg: 90.0,
+            damage: 1,
+            range_from: None,
+            band: 0.0,
+            sweep_deg: 0.0,
+        };
+        assert_eq!(s.at(0.0), (s, 0.0));
+        assert_eq!(Hitbox::progress(0, 1), 1.0);
+        assert_eq!(Hitbox::progress(2, 5), 0.5);
     }
 
     #[test]

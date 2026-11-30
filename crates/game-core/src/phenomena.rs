@@ -5,6 +5,7 @@
 //! reactions and Manipulate verbs (R51-D01); per-phenomenon consequence blocks
 //! (`on_vent`, `on_draw`) decide what happens, through shared primitives.
 
+use crate::vec2::Vec2;
 use serde::Deserialize;
 
 pub const MAX_TAGS: usize = 32;
@@ -42,7 +43,14 @@ pub struct StatusDef {
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase", deny_unknown_fields)]
 pub enum Shape {
-    Circle { radius: f32 },
+    Circle {
+        radius: f32,
+    },
+    /// Oriented segment centred on the field position, along the field's angle (M5b).
+    Line {
+        length: f32,
+        width: f32,
+    },
 }
 
 impl Shape {
@@ -50,8 +58,78 @@ impl Shape {
     pub fn reach(&self) -> f32 {
         match *self {
             Shape::Circle { radius } => radius,
+            Shape::Line { length, width } => length * 0.5 + width * 0.5,
         }
     }
+
+    /// Core segment (circle: a point) and half-thickness, in world space.
+    fn core(&self, center: Vec2, angle: f32) -> (Vec2, Vec2, f32) {
+        match *self {
+            Shape::Circle { radius } => (center, center, radius),
+            Shape::Line { length, width } => {
+                let d = Vec2::from_angle(angle) * (length * 0.5);
+                (center - d, center + d, width * 0.5)
+            }
+        }
+    }
+
+    /// Whether a circle at `p` with radius `r` touches this shape.
+    pub fn touches(&self, center: Vec2, angle: f32, p: Vec2, r: f32) -> bool {
+        let (a, b, t) = self.core(center, angle);
+        dist_point_segment(p, a, b) <= t + r
+    }
+
+    /// Whether two shapes overlap.
+    pub fn overlaps(&self, center: Vec2, angle: f32, other: &Shape, oc: Vec2, oa: f32) -> bool {
+        let (a1, b1, t1) = self.core(center, angle);
+        let (a2, b2, t2) = other.core(oc, oa);
+        dist_segment_segment(a1, b1, a2, b2) <= t1 + t2
+    }
+
+    /// Signed side of `p` relative to the shape's axis (lines), else the direction from
+    /// the centre; returns the unit push direction away from the shape.
+    pub fn away(&self, center: Vec2, angle: f32, p: Vec2) -> Vec2 {
+        match *self {
+            Shape::Circle { .. } => (p - center).normalize_or(Vec2::new(1.0, 0.0)),
+            Shape::Line { .. } => {
+                let n = Vec2::new(-angle.sin(), angle.cos());
+                if (p - center).dot(n) >= 0.0 {
+                    n
+                } else {
+                    n * -1.0
+                }
+            }
+        }
+    }
+}
+
+pub fn dist_point_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+    let ab = b - a;
+    let l2 = ab.length_squared();
+    let t = if l2 > 1e-12 {
+        ((p - a).dot(ab) / l2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (a + ab * t - p).length()
+}
+
+/// Minimum distance between segments ab and cd (zero when they cross).
+pub fn dist_segment_segment(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> f32 {
+    let cross = |o: Vec2, p: Vec2, q: Vec2| (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
+    let (d1, d2, d3, d4) = (
+        cross(c, d, a),
+        cross(c, d, b),
+        cross(a, b, c),
+        cross(a, b, d),
+    );
+    if ((d1 > 0.0) != (d2 > 0.0)) && ((d3 > 0.0) != (d4 > 0.0)) {
+        return 0.0;
+    }
+    dist_point_segment(a, c, d)
+        .min(dist_point_segment(b, c, d))
+        .min(dist_point_segment(c, a, b))
+        .min(dist_point_segment(d, a, b))
 }
 
 /// Effect on actors inside the field every `every` ticks.
@@ -79,6 +157,35 @@ pub struct OnVent {
 pub struct OnDraw {
     pub speed: f32,
     pub push: f32,
+    /// Sources (e.g. a pool): Draw spawns this phenomenon from the source and moves it,
+    /// leaving the source in place.
+    pub spawn: Option<PhenomenonId>,
+}
+
+/// Air Carry consequence: launched along the aim at `speed`; momentum decays by `drag`
+/// per second; bodies inside a moving carried field are pushed along at `push / mass`.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OnCarry {
+    pub speed: f32,
+    #[serde(default)]
+    pub drag: f32,
+    #[serde(default)]
+    pub push: f32,
+}
+
+/// A projectile phenomenon hits the first non-team actor it touches, then is consumed
+/// (or, with `pierce`, hits each actor it passes once).
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Projectile {
+    pub damage: i32,
+    #[serde(default)]
+    pub impulse: f32,
+    /// Travelling wave (R51-C01): passes through, hitting every non-team actor it
+    /// touches once (bounded by `field::MAX_PIERCE_HITS`), instead of being consumed.
+    #[serde(default)]
+    pub pierce: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -90,6 +197,15 @@ pub struct PhenomenonDef {
     pub tick: Option<Tick>,
     pub on_vent: Option<OnVent>,
     pub on_draw: Option<OnDraw>,
+    pub on_carry: Option<OnCarry>,
+    pub projectile: Option<Projectile>,
+    /// Constant push along the field's angle for bodies inside (e.g. a crosswind lane).
+    pub flow: f32,
+    /// Attraction toward the field centre: bodies inside move toward it at least at
+    /// `pull / mass`; movable fields (those with `on_carry`) drift toward it at `pull`.
+    pub pull: f32,
+    /// Never expires (environment sources); `lifetime` is ignored for expiry.
+    pub permanent: bool,
 }
 
 #[derive(Deserialize)]
@@ -141,6 +257,8 @@ pub(crate) struct RawOnDraw {
     speed: f32,
     #[serde(default)]
     push: f32,
+    #[serde(default)]
+    spawn: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -157,6 +275,16 @@ pub(crate) struct RawPhenomenon {
     on_vent: Option<RawOnVent>,
     #[serde(default)]
     on_draw: Option<RawOnDraw>,
+    #[serde(default)]
+    on_carry: Option<OnCarry>,
+    #[serde(default)]
+    projectile: Option<Projectile>,
+    #[serde(default)]
+    flow: f32,
+    #[serde(default)]
+    pull: f32,
+    #[serde(default)]
+    permanent: bool,
 }
 
 /// Resolve tag names to a mask, reporting unknown names.
@@ -220,9 +348,14 @@ pub(crate) fn build_phenomena(
         .enumerate()
         .map(|(i, p)| {
             let at = format!("phenomena[{i}] ({:?})", p.id);
-            let Shape::Circle { radius } = p.shape;
-            if !(radius.is_finite() && radius > 0.0 && radius <= 512.0) {
-                errors.push(format!("{at}: shape radius in (0, 512]"));
+            let shape_ok = match p.shape {
+                Shape::Circle { radius } => radius.is_finite() && radius > 0.0 && radius <= 512.0,
+                Shape::Line { length, width } => {
+                    length.is_finite() && width.is_finite() && length > 0.0 && length <= 2048.0 && width > 0.0 && width <= 512.0
+                }
+            };
+            if !shape_ok {
+                errors.push(format!("{at}: shape radius in (0, 512], or line length in (0, 2048] and width in (0, 512]"));
             }
             if !(1..=MAX_LIFETIME).contains(&p.lifetime) {
                 errors.push(format!("{at}: lifetime in [1, {MAX_LIFETIME}] ticks"));
@@ -278,12 +411,38 @@ pub(crate) fn build_phenomena(
                 if !(d.speed > 0.0 && d.speed <= 2000.0) || !(0.0..=5000.0).contains(&d.push) {
                     errors.push(format!("{at}: on_draw speed in (0, 2000], push in [0, 5000]"));
                 }
+                let spawn = d.spawn.as_deref().and_then(|n| {
+                    let r = pheno_id(n);
+                    if r.is_none() {
+                        errors.push(format!("{at}: on_draw.spawn {n:?} unknown"));
+                    }
+                    r
+                });
                 OnDraw {
                     speed: d.speed,
                     push: d.push,
+                    spawn,
                 }
             });
+            if let Some(c) = p.on_carry {
+                if !(c.speed > 0.0 && c.speed <= 4000.0) || !(0.0..=50.0).contains(&c.drag) || !(0.0..=5000.0).contains(&c.push) {
+                    errors.push(format!("{at}: on_carry speed in (0, 4000], drag in [0, 50], push in [0, 5000]"));
+                }
+            }
+            if let Some(pr) = p.projectile {
+                if !(0..=1_000_000).contains(&pr.damage) || !(0.0..=5000.0).contains(&pr.impulse) {
+                    errors.push(format!("{at}: projectile damage in [0, 1e6], impulse in [0, 5000]"));
+                }
+            }
+            if !(0.0..=5000.0).contains(&p.flow) || !(0.0..=5000.0).contains(&p.pull) {
+                errors.push(format!("{at}: flow and pull in [0, 5000]"));
+            }
             PhenomenonDef {
+                on_carry: p.on_carry,
+                projectile: p.projectile,
+                flow: p.flow,
+                pull: p.pull,
+                permanent: p.permanent,
                 name: p.id.clone(),
                 shape: p.shape,
                 lifetime: p.lifetime,
@@ -294,4 +453,37 @@ pub(crate) fn build_phenomena(
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn line_geometry() {
+        let line = Shape::Line {
+            length: 200.0,
+            width: 20.0,
+        };
+        let c = Vec2::new(100.0, 100.0);
+        // Horizontal line from x 0..200 at y 100, half-thickness 10.
+        assert!(line.touches(c, 0.0, Vec2::new(10.0, 112.0), 3.0));
+        assert!(!line.touches(c, 0.0, Vec2::new(10.0, 120.0), 3.0));
+        assert!(
+            !line.touches(c, 0.0, Vec2::new(-20.0, 100.0), 3.0),
+            "past the end"
+        );
+        // Rotated 90 degrees: now vertical through x 100.
+        assert!(line.touches(c, std::f32::consts::FRAC_PI_2, Vec2::new(100.0, 10.0), 1.0));
+        let circle = Shape::Circle { radius: 30.0 };
+        assert!(line.overlaps(c, 0.0, &circle, Vec2::new(150.0, 135.0), 0.0));
+        assert!(!line.overlaps(c, 0.0, &circle, Vec2::new(150.0, 145.0), 0.0));
+        // Crossing lines overlap.
+        assert!(line.overlaps(c, 0.0, &line, c, 1.0));
+        assert_eq!(
+            line.away(c, 0.0, Vec2::new(50.0, 140.0)),
+            Vec2::new(0.0, 1.0)
+        );
+        assert_eq!(line.away(c, 0.0, Vec2::new(50.0, 60.0)).y, -1.0);
+    }
 }

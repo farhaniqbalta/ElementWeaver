@@ -823,6 +823,20 @@ pub(crate) fn build_actions(
             on_hit: a.on_hit,
         });
     }
+    // Readiness and cost come from the resolved (variant) action, so a variant with a
+    // cheaper cost would be a discounted or free Ultimate (R51-C02).
+    for a in &out {
+        for &(_, v) in &a.variants {
+            if let Some(var) = out.get(v.0 as usize) {
+                if var.meter_cost != a.meter_cost {
+                    errors.push(format!(
+                        "actions ({:?}): variant {:?}: meter_cost must match the base action ({})",
+                        a.name, var.name, a.meter_cost
+                    ));
+                }
+            }
+        }
+    }
     out
 }
 

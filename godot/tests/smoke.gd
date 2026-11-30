@@ -118,6 +118,22 @@ func _check_horde(sim) -> bool:
 	sim.start_sandbox("graybox", 1)
 	ok = _expect(sim.player_elements() == PackedStringArray(["earth", "air"]), "pair selector applies at world start") and ok
 	ok = _expect(sim.reaction_stats().fields >= 1, "sandbox spawns the pool source") and ok
+	# R51-C02: previews follow the element variant and report an output's shape.
+	var slots := {}
+	for i in sim.slot_count():
+		slots[sim.slot_name(i)] = i
+	sim.set_player_elements(PackedStringArray(["water"]))
+	sim.start_sandbox("graybox", 1)
+	var ult: Dictionary = sim.action_hitbox(sim.player_slot_action(slots.ultimate))
+	ok = _expect(ult.get("preview_radius", 0.0) == 300.0 and ult.get("aim_mode", "") == "point" and ult.get("ultimate", false), "water Ultimate preview: storm radius at a point (%s)" % ult) and ok
+	sim.set_player_elements(PackedStringArray(["fire"]))
+	sim.start_sandbox("graybox", 1)
+	var tide: Dictionary = sim.action_hitbox(sim.player_slot_action(slots.ultimate))
+	ok = _expect(tide.get("preview_length", 0.0) == 520.0 and tide.get("preview_width", 0.0) == 70.0 and tide.get("preview_offset", 0.0) == 80.0, "fire Ultimate preview: the front's line (%s)" % tide) and ok
+	sim.set_player_elements(PackedStringArray(["earth"]))
+	sim.start_sandbox("graybox", 1)
+	var strike: Dictionary = sim.action_hitbox(sim.player_slot_action(slots.strike))
+	ok = _expect(strike.get("offset_to", 0.0) == 220.0, "Strike preview uses the element variant") and ok
 	sim.set_player_elements(PackedStringArray())
 	ok = _expect(sim.encounter_names().size() == 5, "five fixtures listed (incl. magic_lab), bench encounters hidden") and ok
 	ok = _expect(sim.start_workload("horde300", 1), "horde workload starts") and ok

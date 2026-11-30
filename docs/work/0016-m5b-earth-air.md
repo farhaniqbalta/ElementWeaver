@@ -152,4 +152,4 @@ These questions were added to the [identity protocol](../playtests/M5-exit-ident
 - **Tuning:** all values provisional; M4 balancing deferred to M6.5.
 
 ## Correction (2026-12-01)
-The R51-C01 follow-up said "the aim line extends to the action's real reach". That is **wrong for element strikes**: the bridge's `player_slot_action` returns the base action, so the drag preview ignores element variants. The wind-up telegraph on the actor is correct. A fix is planned with the [Ultimate refinement](../superpowers/specs/2026-12-01-m5-ultimates-design.md#8-presentation-placeholder).
+The R51-C01 follow-up said "the aim line extends to the action's real reach". That is **wrong for element strikes**: the bridge's `player_slot_action` returns the base action, so the drag preview ignores element variants. The wind-up telegraph on the actor is correct. **Fixed** with the [Ultimate refinement](../superpowers/specs/2026-12-01-m5-ultimates-design.md#8-presentation-placeholder): the preview now uses the element variant.

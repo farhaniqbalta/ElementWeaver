@@ -67,11 +67,10 @@ var draw_usec := 0.0
 
 # M5a: phenomena (fields) and magic cues. Placeholder, presentation-only.
 var fields := PackedFloat32Array()
-var field_info := {} # def -> {name, tags, radius, lifetime}
 var cues: Array = [] # ring buffer of [pos, kind (0 reaction, 1 manipulate), age]
 var next_cue := 0
 var manip_slot := -1
-var field_alpha := 0.0 # animation clock for patterns
+
 
 
 func setup(p_sim, p_camera: Camera2D, p_pad) -> void:
@@ -156,7 +155,6 @@ func update_frame(delta: float, events: PackedInt32Array, p_ints: PackedInt32Arr
 		p[2] += delta
 	for c in cues:
 		c[2] += delta
-	field_alpha += delta
 	fields = sim.phenomena_buffer()
 	trauma = maxf(0.0, trauma - delta * 2.5)
 	if camera:
@@ -176,45 +174,16 @@ func _cue(pos: Vector2, kind: int) -> void:
 		next_cue = (next_cue + 1) % MAX_CUES
 
 
-func _info(def: int) -> Dictionary:
-	if not field_info.has(def):
-		field_info[def] = sim.phenomenon_info(def)
-	return field_info[def]
-
-
-## Fields: low-alpha fill plus a non-colour pattern per tag (hot = jagged flicker edge,
-## wet = inner ripple ring, mobile+hot+wet = drifting puffs), fading with lifetime.
+## Fields are drawn by an instanced MultiMesh (main.gd, field.gdshader). Here only the
+## direction line of fields moving under Water Draw (few at a time).
 func _draw_fields() -> void:
 	for r in fields.size() / FIELD_STRIDE:
 		var o := r * FIELD_STRIDE
+		if fields[o + 11] < 0.5:
+			continue
 		var pos := Vector2(fields[o + 4], fields[o + 5])
-		var rad := fields[o + 8]
-		var info := _info(int(fields[o + 2]))
-		var tags: PackedStringArray = info.get("tags", PackedStringArray())
-		var life: float = maxf(1.0, float(info.get("lifetime", 1)))
-		var fade := clampf(fields[o + 9] / minf(60.0, life), 0.25, 1.0)
-		var hot := tags.has("hot")
-		var wet := tags.has("wet")
-		var col := Color(1.0, 0.5, 0.15) if hot and not wet else (Color(0.85, 0.9, 1.0) if hot and wet else Color(0.3, 0.6, 1.0))
-		draw_circle(pos, rad, Color(col, 0.14 * fade))
-		if hot and not wet:
-			var pts := PackedVector2Array()
-			for k in 25:
-				var a := TAU * k / 24.0
-				var j := 1.0 + 0.06 * sin(a * 7.0 + field_alpha * 9.0)
-				pts.append(pos + Vector2.from_angle(a) * rad * j)
-			draw_polyline(pts, Color(col, 0.75 * fade), 2.0)
-		elif hot and wet:
-			for k in 6:
-				var a := TAU * k / 6.0 + field_alpha * 0.6
-				draw_circle(pos + Vector2.from_angle(a) * rad * 0.55, rad * 0.22, Color(col, 0.22 * fade))
-			draw_arc(pos, rad, 0, TAU, 32, Color(col, 0.6 * fade), 2.0)
-		else:
-			draw_arc(pos, rad, 0, TAU, 32, Color(col, 0.6 * fade), 2.0)
-			draw_arc(pos, rad * (0.4 + 0.3 * fposmod(field_alpha, 1.0)), 0, TAU, 24, Color(col, 0.35 * fade), 1.5)
-		if fields[o + 11] > 0.5:
-			var v := Vector2(fields[o + 4] - fields[o + 6], fields[o + 5] - fields[o + 7])
-			draw_line(pos, pos + v.normalized() * (rad + 18.0), Color(col, 0.8), 3.0)
+		var v := Vector2(fields[o + 4] - fields[o + 6], fields[o + 5] - fields[o + 7])
+		draw_line(pos, pos + v.normalized() * (fields[o + 8] + 18.0), Color(0.75, 0.9, 1.0, 0.8), 3.0)
 
 
 ## Rings at the last rendered position of each defeated actor (previous frame snapshot).

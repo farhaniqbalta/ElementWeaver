@@ -41,6 +41,7 @@ class Joy extends Node2D:
 
 var sim # Sim (Rust); untyped so a missing extension gives a clear error, not a parse failure.
 var mm := MultiMesh.new()
+var field_mm := MultiMesh.new() # phenomena (M5): one instanced draw, below actors
 var event_count := 0
 
 var frame_ms: PackedFloat32Array = []
@@ -150,6 +151,22 @@ func _ready() -> void:
 		elif n == "dodge":
 			dodge_action = a
 
+	# Phenomena first so they draw beneath actors (both draw behind this node's _draw).
+	var fquad := QuadMesh.new()
+	fquad.size = Vector2(1, 1)
+	field_mm.mesh = fquad
+	field_mm.transform_format = MultiMesh.TRANSFORM_2D
+	field_mm.use_colors = true
+	field_mm.use_custom_data = true # pattern kind, fade, drawing (set before instance_count)
+	var fmmi := MultiMeshInstance2D.new()
+	fmmi.multimesh = field_mm
+	fmmi.show_behind_parent = true
+	var fmat := ShaderMaterial.new()
+	fmat.shader = preload("res://field.gdshader")
+	fmmi.material = fmat
+	add_child(fmmi)
+	_set_field_styles()
+
 	var quad := QuadMesh.new()
 	quad.size = Vector2(1, 1) # core transforms scale the unit quad to entity diameter
 	mm.mesh = quad
@@ -253,6 +270,32 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 
 # --- session control ---
 
+## Placeholder field styles from phenomenon tags (presentation data, not gameplay):
+## hot = orange jagged edge, hot + wet = pale puffs, wet = blue ripple.
+func _set_field_styles() -> void:
+	var colors := PackedColorArray()
+	var kinds := PackedFloat32Array()
+	var def := 0
+	while true:
+		var info: Dictionary = sim.phenomenon_info(def)
+		if info.is_empty():
+			break
+		var tags: PackedStringArray = info.tags
+		var hot := tags.has("hot")
+		var wet := tags.has("wet")
+		if hot and wet:
+			colors.append(Color(0.88, 0.92, 1.0))
+			kinds.append(2.0)
+		elif hot:
+			colors.append(Color(1.0, 0.5, 0.15))
+			kinds.append(0.0)
+		else:
+			colors.append(Color(0.3, 0.6, 1.0) if wet else Color(0.7, 0.7, 0.7))
+			kinds.append(1.0)
+		def += 1
+	sim.set_field_styles(colors, kinds)
+
+
 ## Manipulate source selection comparison (applies by restarting the current setup).
 ## Camera shake: 100% -> 50% -> 25% -> off -> 100%. Presentation only; saved.
 func _cycle_shake() -> void:
@@ -323,6 +366,11 @@ func _after_world_change() -> void:
 	colliders = sim.map_colliders()
 	spawn_points = sim.map_spawn_points()
 	var size: Vector2 = sim.world_size()
+	# Buffers are uploaded directly, so the MultiMesh bounds are not recomputed; a field
+	# MultiMesh that starts empty was culled forever. Bound both by the world instead.
+	var bounds := AABB(Vector3(-256, -256, -1), Vector3(size.x + 512, size.y + 512, 2))
+	mm.custom_aabb = bounds
+	field_mm.custom_aabb = bounds
 	camera.limit_left = 0
 	camera.limit_top = 0
 	camera.limit_right = int(size.x)
@@ -428,6 +476,11 @@ func _process(delta: float) -> void:
 	if mm.instance_count != buf.size() / MM_STRIDE:
 		mm.instance_count = buf.size() / MM_STRIDE # reallocates; only on population change
 	mm.buffer = buf
+	var fbuf: PackedFloat32Array = sim.field_transform_buffer()
+	if field_mm.instance_count != fbuf.size() / 16:
+		field_mm.instance_count = fbuf.size() / 16
+	if fbuf.size() > 0:
+		field_mm.buffer = fbuf
 	bridge_usec = Time.get_ticks_usec() - t0
 
 	t0 = Time.get_ticks_usec()

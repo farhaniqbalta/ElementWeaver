@@ -55,6 +55,8 @@ struct Sim {
     /// Manipulate selection model applied at the next world start (0 = S1, 1 = S2).
     manipulate_select: u8,
     field_floats: Vec<f32>,
+    field_styles: Vec<multimesh::FieldStyle>,
+    field_transforms: PackedFloat32Array,
 }
 
 /// Bound on stored tick samples (~68 s at 60 Hz); later samples are not recorded.
@@ -84,6 +86,8 @@ impl IRefCounted for Sim {
             run_max: [0; 3],
             manipulate_select: 0,
             field_floats: Vec::new(),
+            field_styles: Vec::new(),
+            field_transforms: PackedFloat32Array::new(),
         };
         sim.spawn_player();
         sim
@@ -348,6 +352,36 @@ impl Sim {
         out.set("nav_rebuild_us_max", d.nav_rebuild_us_max);
         out.set("nav_rebuild_us_total", d.nav_rebuild_us_total);
         out
+    }
+
+    /// Per-phenomenon presentation styles (index = phenomenon def): colour and shader
+    /// pattern kind. Presentation-only.
+    #[func]
+    fn set_field_styles(&mut self, colors: PackedColorArray, kinds: PackedFloat32Array) {
+        self.field_styles = colors
+            .as_slice()
+            .iter()
+            .zip(kinds.as_slice())
+            .map(|(c, &k)| multimesh::FieldStyle {
+                color: [c.r, c.g, c.b, c.a],
+                kind: k,
+            })
+            .collect();
+    }
+
+    /// Interpolated phenomena MultiMesh buffer (transform + colour + custom, 16 floats per
+    /// field, stable slot order): one instanced draw for all fields.
+    #[func]
+    fn field_transform_buffer(&mut self) -> PackedFloat32Array {
+        let len = self.world.fields().len() * multimesh::FIELD_STRIDE;
+        self.field_transforms.resize(len);
+        multimesh::write_field_transforms(
+            &self.world,
+            self.clock.alpha(),
+            &self.field_styles,
+            self.field_transforms.as_mut_slice(),
+        );
+        self.field_transforms.clone()
     }
 
     /// Phenomena record per live field, contract v6 (FIELD_STRIDE floats each).

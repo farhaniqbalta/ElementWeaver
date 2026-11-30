@@ -56,7 +56,8 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let secs: u64 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(20);
     let pack = Arc::new(Pack::from_json(PACK).expect("shipped pack"));
-    let cap = pack.rules().max_phenomena as usize;
+    // Ordinary spawns stop at the effective cap (reserved slots are for sources).
+    let cap = (pack.rules().max_phenomena - pack.rules().reserved_phenomena) as usize;
     println!("magic_stress window={secs}s max_phenomena={cap} (sim only, relative)");
     for case in ["dense_overlap", "saturation", "full_store", "carry_churn"] {
         if args.first().is_some_and(|a| a != "all" && a != case) {

@@ -1474,7 +1474,7 @@ fn piercing_wave_hits_each_body_once_and_spends_itself_after_the_cap() {
 #[test]
 fn finisher_still_lands_its_close_hit_when_the_field_store_is_full() {
     let (mut w, p, d) = shipped_loadout_world(&["fire"], &[(40.0, 0.0), (330.0, 0.0)]);
-    let cap = w.pack().rules().max_phenomena as usize;
+    let cap = w.field_cap(false);
     let full = hp(&w, d[0]);
     let start = w.entity(p).unwrap().pos;
     let far = start + Vec2::new(-600.0, -600.0);

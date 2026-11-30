@@ -224,6 +224,9 @@ pub struct PhenomenonDef {
     /// Whether this phenomenon's damage charges the credited actor's meter (default
     /// true). False for an Ultimate's source and the phenomena it creates (R51-C02).
     pub meter: bool,
+    /// An Ultimate source: created only by action outputs, one live per (owner,
+    /// definition), may use reserved slots, never consumed or transformed (R51-C02).
+    pub source: bool,
 }
 
 #[derive(Deserialize)]
@@ -308,6 +311,8 @@ pub(crate) struct RawPhenomenon {
     permanent: bool,
     #[serde(default = "yes")]
     meter: bool,
+    #[serde(default)]
+    source: bool,
 }
 
 /// Resolve tag names to a mask, reporting unknown names.
@@ -452,6 +457,17 @@ pub(crate) fn build_phenomena(
                     errors.push(format!("{at}: on_carry speed in (0, 4000], drag in [0, 50], push in [0, 5000]"));
                 }
             }
+            if p.source
+                && (!p.tags.is_empty()
+                    || p.on_vent.is_some()
+                    || p.on_draw.is_some()
+                    || p.on_carry.is_some()
+                    || p.permanent)
+            {
+                errors.push(format!(
+                    "{at}: source: may not have tags, on_vent, on_draw, on_carry or permanent"
+                ));
+            }
             // A no-meter source must not recharge through a status either.
             let damaging = p.tick.as_ref().and_then(|t| t.status.as_deref()).is_some_and(|n| {
                 statuses.iter().any(|d| d.name == n && d.damage > 0)
@@ -478,6 +494,7 @@ pub(crate) fn build_phenomena(
                 pull: p.pull,
                 permanent: p.permanent,
                 meter: p.meter,
+                source: p.source,
                 name: p.id.clone(),
                 shape: p.shape,
                 lifetime: p.lifetime,

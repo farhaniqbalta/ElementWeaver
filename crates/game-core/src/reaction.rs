@@ -521,13 +521,15 @@ impl World {
             self.pack.phenomenon_def(fa.def)?.tags,
             self.pack.phenomenon_def(fb.def)?.tags,
         );
-        let (pa, pb) = (
-            self.pack.phenomenon_def(fa.def)?.permanent,
-            self.pack.phenomenon_def(fb.def)?.permanent,
-        );
+        let fixed = |d: PhenomenonId| {
+            let d = self.pack.phenomenon_def(d)?;
+            Some(d.permanent || d.source)
+        };
+        let (pa, pb) = (fixed(fa.def)?, fixed(fb.def)?);
         let mut best: Option<(u16, i32)> = None;
         for (i, r) in self.pack.reactions().iter().enumerate() {
-            // Permanent environment sources are never consumed or transformed (P2.3).
+            // Permanent environment sources (P2.3) and Ultimate sources (R51-C02) are
+            // never consumed or transformed.
             if (pa && r.ends(Who::A)) || (pb && r.ends(Who::B)) {
                 continue;
             }
@@ -708,7 +710,7 @@ impl World {
                     .iter()
                     .filter(|&&w| rule.outputs.contains(&RuleOutput::Consume { who: w }))
                     .count();
-                let free = (rules.max_phenomena as usize + freed).saturating_sub(self.fields.len());
+                let free = (self.field_cap(false) + freed).saturating_sub(self.fields.len());
                 if spawns > free {
                     self.reactions.capacity_blocked += 1;
                     defer(&mut self.reactions, c);

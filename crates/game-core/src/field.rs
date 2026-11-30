@@ -248,7 +248,20 @@ impl World {
             .pack
             .phenomenon_def(def)
             .expect("phenomenon id from this pack");
-        if self.fields.len() >= self.pack.rules().max_phenomena as usize {
+        let (source, lifetime) = (d.source, d.lifetime);
+        if source && origin.owner != EntityId::NONE {
+            // One live source per (owner, definition): a new cast ends the old one.
+            let old: Vec<FieldId> = self
+                .fields
+                .iter()
+                .filter(|(_, f)| f.def == def && f.owner == origin.owner)
+                .map(|(id, _)| id)
+                .collect();
+            for id in old {
+                self.end_field(id, false);
+            }
+        }
+        if self.fields.len() >= self.field_cap(source) {
             self.refused_fields += 1;
             return None;
         }
@@ -266,7 +279,7 @@ impl World {
             prev_pos: pos,
             vel: Vec2::ZERO,
             angle,
-            remaining: d.lifetime,
+            remaining: lifetime,
             age: 0,
             owner: origin.owner,
             owner_team: origin.owner_team,
@@ -281,6 +294,13 @@ impl World {
         });
         self.events.push(Event::FieldSpawned { field: id, def });
         Some(id)
+    }
+
+    /// Live-field limit: `max_phenomena`, minus the reserved slots for non-sources.
+    pub fn field_cap(&self, source: bool) -> usize {
+        let r = self.pack.rules();
+        let reserved = if source { 0 } else { r.reserved_phenomena };
+        (r.max_phenomena - reserved) as usize
     }
 
     /// Remove a field. `consumed` distinguishes reactions/manipulation from expiry.

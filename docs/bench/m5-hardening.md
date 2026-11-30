@@ -34,4 +34,4 @@
 - **Cost:** the all-pairs discovery around 250 fully overlapping fields is **0.5–1.1 ms per tick on the Mac, before and after**. It's a recorded profiling target (ADR 0011 amendment), not changed without device evidence. Shipped play reaches about 200 fields in `overlap`, which runs at p99 1.26 ms on the iPad.
 
 ## Device
-See the work record ([work/0017](../work/0017-m5-hardening.md)) for whether a quick device run (`overlap`, `concentrated_force`, `horde500_fw`, `horde500_ea`) was made for this branch.
+**Not yet measured.** The quick run (`overlap`, `concentrated_force`, `horde500_fw`, `horde500_ea`) on build `933fe36` failed to launch because the iPad was locked (run `20261130T135423Z-6D63D850`). The hardened build is installed. Rerun: `scripts/bench-ios.sh <udid> 240 quick`, about 2 minutes. That run is also the first device measurement of the real Earth/Air force-primitive crowd case.

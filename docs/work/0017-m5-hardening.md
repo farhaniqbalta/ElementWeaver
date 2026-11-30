@@ -29,6 +29,11 @@ Each was verified against the code before it was changed. "Failed on main" means
 - In the stress cases, signatures survive saturation and the full store blocks instead of losing products.
 - All-pairs discovery around 250 fully overlapping fields costs 0.5–1.1 ms per tick on the Mac, identical before and after (profiling target).
 
+**Device:** not yet measured. The quick run failed to launch because the iPad was locked; see [bench/m5-hardening](../bench/m5-hardening.md#device). The Earth/Air force-primitive crowd case has **never** run on the device; the earlier report ran Fire/Water.
+
+## How the workload bug happened
+In step 14a the edit to `setup` was applied by an **unchecked** text replace that matched nothing, so it silently didn't land. The other edits in that commit were audited and did land. Edits are now made with asserted replacements. The workload test now asserts the declared player.
+
 ## Remaining deferred risks
 - **All-pairs discovery cost** at the field cap: unmeasured on the device for fully overlapping layouts. The first remedy is a reactive-pair filter, then a spatial index.
 - **Capacity-blocked deferral at a permanently full store** keeps re-queuing (bounded by `max_deferred_reactions`, counted).

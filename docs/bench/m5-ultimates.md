@@ -33,4 +33,20 @@
 | **ult_full_store** | 247 | 1117 / 1209–2095 (two runs) | 10 sources cast into a full store; none lost |
 
 ## Device
-Not measured yet.
+- **Run:** `20261130T175605Z-EBA48F04`, reference iPad (iPad13,4), release build of `d1e7ae5`, contract v7, quick mode (health bars: damaged), 3 s warm-up + 20 s window, seed 42. Raw: [raw/m5-ultimates-20261130T175605Z-EBA48F04.txt](raw/m5-ultimates-20261130T175605Z-EBA48F04.txt).
+
+| Workload | live | frame p50 / p99 / max (ms) | frames > 16.7 ms | tick p50 / p99 / max (µs) | ticks > 4 ms | dropped | feedback p99 (µs) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| overlap | 200 | 8.33 / 8.33 / 8.33 | 0 | 692 / 1320 / 1351 | 0 | 0 | 1683 |
+| concentrated_force | 297 | 8.33 / 8.33 / 9.09 | 0 | 397 / 612 / 806 | 0 | 0 | 2234 |
+| horde500_fw | 500 | 8.33 / 8.33 / 13.94 | 0 | 569 / 1314 / 1368 | 0 | 0 | 1729 |
+| horde500_ea | 500 | 8.33 / 8.33 / 13.96 | 0 | 669 / 1295 / 1358 | 0 | 0 | 1850 |
+| **ult500_fw** | 500 | 8.33 / 8.33 / 14.72 | 0 | 577 / 1302 / 1352 | 0 | 0 | 1787 |
+| **ult500_ea** | 500 | 8.33 / 8.33 / 9.09 | 0 | 663 / 1292 / 1328 | 0 | 0 | 1845 |
+
+**Result:** every workload holds 120 Hz, with no frame over 16.7 ms, no tick over 4 ms and no dropped ticks. Tick p99 ≤ 1.32 ms.
+
+**Limits:**
+- Health bars "damaged" only; the five M4 workloads were not rerun (their definitions and headless results are unchanged).
+- The Ultimate workloads cast one caster's two Ultimates in turn (every 6 s). All four at once, and `magic_stress` (including a full store), are headless only.
+- Memory and thermal behaviour were not observed. No M7 sustained or production claim.

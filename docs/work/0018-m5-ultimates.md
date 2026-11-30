@@ -49,10 +49,10 @@ Decision register, game design, requirements, M5 spec and plan, ADR 0006 and 001
 **Presentation:** all four rendered on the Mac (windowed): front and embers, rain streaks and pools, craters with fault line, cyclone spiral. Aim previews now use the element variant (this also fixes Strike previews).
 
 ## 9. Benchmarks
-[bench/m5-ultimates](../bench/m5-ultimates.md). M4 workloads identical; new Ultimate workloads tick p99 ≈ 0.34 ms on the Mac.
+[bench/m5-ultimates](../bench/m5-ultimates.md). M4 workloads identical; new Ultimate workloads tick p99 ≈ 0.34 ms on the Mac and ≤ 1.32 ms on the iPad.
 
 ## 10. Device observations
-None yet.
+Quick benchmark on the reference iPad (build `d1e7ae5`): all six changed and new workloads hold 120 Hz, no frame over 16.7 ms, tick p99 ≤ 1.32 ms ([bench](../bench/m5-ultimates.md#device)). No gameplay observations yet.
 
 ## Final review
 One independent whole-branch review. No critical findings; two important:
@@ -77,4 +77,4 @@ Deferred minor findings: live sources count against ordinary capacity (as the de
 - The front looks like a thin lens; presentation polish belongs to R11.1.
 
 ## 12. Before closing M5
-The owner's iPad review of the four Ultimates ([protocol, step 4](../playtests/M5-exit-identity-protocol.md)), also the retest trigger for the M5-X01 exception; designer review; the device benchmark; a decision on the meter loop. No M7 or production claim.
+The owner's iPad review of the four Ultimates ([protocol, step 4](../playtests/M5-exit-identity-protocol.md)), also the retest trigger for the M5-X01 exception; designer review; a decision on the meter routes. No M7 or production claim.

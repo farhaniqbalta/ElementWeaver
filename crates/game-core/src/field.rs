@@ -19,6 +19,11 @@ use std::sync::Arc;
 
 /// Modifier sources at or above this value are reserved for statuses (status id added).
 pub const STATUS_MODIFIER_SOURCE: u32 = 0xFFFF_0000;
+/// Unit vector a quarter turn from the radius `r` (zero at the centre).
+fn tangent(r: Vec2) -> Vec2 {
+    Vec2::new(-r.y, r.x).normalize_or(Vec2::ZERO)
+}
+
 /// One position an emitter produces this tick, applied after motion and expiry.
 struct Emission {
     spawn: Option<PhenomenonId>,
@@ -387,6 +392,7 @@ impl World {
         // Motion and lifetime.
         let mut expired = Vec::new();
         let mut emissions: Vec<Emission> = Vec::new();
+        let mut swirls = Vec::new(); // (centre, angle, shape, swirl, team)
         let ids: Vec<FieldId> = self.fields.iter().map(|(id, _)| id).collect();
         let (w, h) = (self.cfg.width, self.cfg.height);
         // Attraction wells: (centre, angle, shape, pull, team, own id)
@@ -488,6 +494,9 @@ impl World {
                 if f.remaining == 0 {
                     expired.push(id);
                 }
+            }
+            if def.swirl > 0.0 {
+                swirls.push((f.pos, f.angle, def.shape, def.swirl, f.owner_team));
             }
             if def.pull > 0.0 {
                 wells.push((f.pos, f.angle, def.shape, def.pull, f.owner_team, id));
@@ -643,6 +652,25 @@ impl World {
                 let along = e.vel.dot(dir);
                 if along < target {
                     e.vel += dir * (target - along);
+                }
+            }
+        }
+
+        // Swirl: bodies inside circle the centre at least at `swirl / mass` (fields are
+        // never swirled, so nothing orbits forever).
+        for (c, angle, shape, swirl, team) in swirls {
+            for e in self.entities.iter_mut() {
+                if e.motion == crate::entity::Motion::Static
+                    || Some(e.team) == team
+                    || !shape.touches(c, angle, e.pos, e.radius())
+                {
+                    continue;
+                }
+                let tangent = tangent(e.pos - c);
+                let target = swirl / e.stats.get(StatId::Mass);
+                let along = e.vel.dot(tangent);
+                if along < target {
+                    e.vel += tangent * (target - along);
                 }
             }
         }

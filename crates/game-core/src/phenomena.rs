@@ -284,6 +284,9 @@ pub struct PhenomenonDef {
     /// definition), may use reserved slots, never consumed or transformed (R51-C02).
     pub source: bool,
     pub emit: Vec<Emit>,
+    /// Tangential force: bodies inside (not on the field's team) circle its centre at
+    /// least at `swirl / mass`. Fields are not swirled.
+    pub swirl: f32,
 }
 
 #[derive(Deserialize)]
@@ -372,6 +375,8 @@ pub(crate) struct RawPhenomenon {
     source: bool,
     #[serde(default)]
     emit: Vec<RawEmit>,
+    #[serde(default)]
+    swirl: f32,
 }
 
 /// Resolve tag names to a mask, reporting unknown names.
@@ -527,6 +532,9 @@ pub(crate) fn build_phenomena(
                     "{at}: source: may not have tags, on_vent, on_draw, on_carry or permanent"
                 ));
             }
+            if !(0.0..=5000.0).contains(&p.swirl) {
+                errors.push(format!("{at}: swirl in [0, 5000]"));
+            }
             if p.emit.len() > MAX_EMIT_RULES {
                 errors.push(format!("{at}: emit: at most {MAX_EMIT_RULES} rules"));
             }
@@ -560,6 +568,7 @@ pub(crate) fn build_phenomena(
                 permanent: p.permanent,
                 meter: p.meter,
                 source: p.source,
+                swirl: p.swirl,
                 emit: p
                     .emit
                     .iter()

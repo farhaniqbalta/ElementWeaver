@@ -930,3 +930,35 @@ fn a_second_infernal_tide_replaces_the_first() {
     assert_eq!(fronts.len(), 1);
     assert_ne!(fronts[0].0, first);
 }
+
+// --- Task 8: swirl ---
+
+fn whirl(swirl: f32) -> Value {
+    json!({ "id": "whirl", "shape": { "circle": { "radius": 200 } }, "lifetime": 100, "source": true, "swirl": swirl })
+}
+
+#[test]
+fn swirl_moves_other_bodies_around_the_centre_by_mass_and_leaves_fields_alone() {
+    let mut w = world(pack_with(|v| push(v, "phenomena", whirl(200.0))).unwrap());
+    let p = spawn(&mut w, "player", 100.0, 100.0);
+    let o = origin(&w, p);
+    let s = spawn(&mut w, "swarm", 600.0, 300.0);
+    let b = spawn(&mut w, "bulwark", 400.0, 300.0);
+    let ally = spawn(&mut w, "ally", 500.0, 400.0);
+    let d = spawn(&mut w, "dummy", 500.0, 200.0);
+    let wake = put(&mut w, "wake", 500.0, 360.0, o);
+    put(&mut w, "whirl", 500.0, 300.0, o);
+    w.step();
+    let vy = |w: &World, e| w.entity(e).unwrap().vel.y;
+    assert!(vy(&w, s) >= 180.0, "{}", vy(&w, s));
+    assert!((-70.0..=-50.0).contains(&vy(&w, b)), "{}", vy(&w, b));
+    assert_eq!(w.entity(ally).unwrap().vel, Vec2::ZERO);
+    assert_eq!(w.entity(d).unwrap().vel, Vec2::ZERO);
+    assert_eq!(w.fields().get(wake).unwrap().pos, Vec2::new(500.0, 360.0));
+}
+
+#[test]
+fn swirl_out_of_range_is_rejected() {
+    let err = pack_with(|v| push(v, "phenomena", whirl(6000.0))).expect_err("rejected");
+    assert!(format!("{err:?}").contains("swirl in [0, 5000]"), "{err:?}");
+}

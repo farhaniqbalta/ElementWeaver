@@ -27,25 +27,24 @@ Sources carry no tags and react with nothing; their products do, through existin
 Effects keep element, owner, captured team and credit after a swap or death. Recasting the same element replaces your own source; its products remain. Children outside the arena are skipped. At a full store children are skipped and counted; the source itself uses reserved slots.
 
 ## 6. Meter and attribution findings
-- Each Ultimate alone returns **0 meter** (tested over its full lifetime with 100 targets), including against the old self-refund.
+- Each Ultimate's **own damage returns 0 meter** (tested over its full lifetime with 100 targets), which ends the old self-refund.
 - Vent bursts and ruptures on Ultimate products charge; turned enemy bolts charge; moved Ultimate patches don't.
-- **⚠ Open finding: Fire + Water together refill the meter completely.** Steam created by rain × embers is a reaction product, so its damage charges. Measured on static targets, casting both about 2 s apart:
+- **⚠ Open finding: reaction damage can refill the meter completely** (policy A charges reactions). Three routes were measured on static targets; all other single casts beside the pool and all other pairs returned **0**.
 
-| Targets | Meter afterwards |
-| --- | --- |
-| 3 | 80–84 |
-| 10 | 100 (about 2–3 s after the second cast's effect) |
-| 25 | 100 (1.5–2 s) |
-| 80 | 100 (1–1.2 s) |
+| Route | Mechanism | Targets → meter |
+| --- | --- | --- |
+| **Fire alone, beside the pool** | ember patches on the permanent pool keep making Steam (`pool_steam`, every 90 ticks per patch) | 3 → 100 (about 3 s), 6 → 100, 12 → 100 (about 1.5 s) |
+| **Water + Fire** (either order) | rain × embers → Steam | 3 → 72–100; 10 and 25 → 100 |
+| **Fire then Earth** | embers × fault lines → magma seams (Earth then Fire returns 0) | 3 → 94; 10 and 25 → 100 |
 
-  With two equipped elements this allows alternating casts indefinitely in a crowd. The approved design reports it and adds no safeguard without the owner's decision. Static targets overstate a moving fight; the play review should judge it.
+  So a crowd near water, or Fire paired with Water or Earth, can sustain repeated casts. The approved design reports this and adds no safeguard without the owner's decision. Static targets overstate a moving fight. The pool is in the sandbox and Magic Lab. Tests `known_*` in `tests/ultimates.rs` pin two of these routes.
 - The base Ultimate (reachable only with no element) still refunds itself, by decision, so M4 baselines stay comparable.
 
 ## 7. Documentation
 Decision register, game design, requirements, M5 spec and plan, ADR 0006 and 0011 amendments, pack contract, R11.1 brief, identity protocol, this record, [bench](../bench/m5-ultimates.md), worklog; correction in [0016](0016-m5b-earth-air.md) (aim previews).
 
 ## 8. Automated validation
-`scripts/check.sh` passes: 472 tests across both feature sets (48 in `tests/ultimates.rs`), production and dev smoke tests, feedback test, main scene. Tests for each primitive were watched failing first. Mutation checks: meter flag removed from each persistent source, source flag removed from the front, reservation set to 0, turn guard removed.
+`scripts/check.sh` passes: 480 tests across both feature sets (52 in `tests/ultimates.rs`), production and dev smoke tests, feedback test, main scene. Tests for each primitive were watched failing first. Mutation checks: meter flag removed from each persistent source, source flag removed from the front, reservation set to 0, turn guard removed.
 
 **Presentation:** all four rendered on the Mac (windowed): front and embers, rain streaks and pools, craters with fault line, cyclone spiral. Aim previews now use the element variant (this also fixes Strike previews).
 
@@ -54,6 +53,13 @@ Decision register, game design, requirements, M5 spec and plan, ADR 0006 and 001
 
 ## 10. Device observations
 None yet.
+
+## Final review
+One independent whole-branch review. No critical findings; two important:
+- **Fixed:** Infernal Tide stayed pinned to the arena wall and stacked its embers there. A travelling source now ends at the edge (test watched failing first).
+- **Recorded, not changed:** the pool refill route (§6).
+
+Deferred minor findings: live sources count against ordinary capacity (as the design words it); Tempest's pull can drag a turned bolt back inward; turning and swirl still act on a source's final tick; validation doesn't force a source's damaging children to be `meter: false`; two stale code comments; the line preview ignores a turn other than 90°.
 
 ## Deviations from the plan (decisions taken during the build)
 - `torrent` and `tempest` lifetimes are 721 and 601: a field expires before its final tick (existing behaviour), and this delivers the designed 96 and 120 damage. One extra rain pool appears on the storm's last tick.
@@ -64,7 +70,7 @@ None yet.
 - One lint exemption on the shared radial effect.
 
 ## 11. Remaining tuning and design decisions
-- The Fire + Water meter loop (above): accept, cap, or exclude reaction damage while an Ultimate is live.
+- The meter refill routes (above): accept, cap the gain while an Ultimate is live, or give no meter from reaction damage while one is live.
 - All numbers; relative reward between the four; meter gain rate.
 - Opposing-team cyclones would flip a shot every tick (unreachable: only players cast Ultimates).
 - Waves, bolts and eruptions ignore walls (unchanged).

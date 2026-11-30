@@ -458,11 +458,16 @@ impl World {
                     f.owner_team,
                 ));
             }
-            f.pos += f.vel * crate::clock::DT;
-            f.pos.x = f.pos.x.clamp(0.0, w);
-            f.pos.y = f.pos.y.clamp(0.0, h);
+            let to = f.pos + f.vel * crate::clock::DT;
+            f.pos = Vec2::new(to.x.clamp(0.0, w), to.y.clamp(0.0, h));
+            // A travelling source that reaches the arena edge is over: it stops emitting
+            // and lives one more tick, so this tick's hits still land.
+            let walled = def.source && def.projectile.is_some() && f.pos != to;
+            if walled {
+                f.remaining = f.remaining.min(2);
+            }
             f.age += 1;
-            for rule in &def.emit {
+            for rule in def.emit.iter().filter(|_| !walled) {
                 if f.age < rule.start || !(f.age - rule.start).is_multiple_of(rule.every) {
                     continue;
                 }
@@ -471,7 +476,7 @@ impl World {
                 for i in 0..rule.count as usize {
                     let p = rule.at[(k * rule.count as usize + i) % rule.at.len()];
                     let pos = f.pos + Vec2::new(p.x * cos - p.y * sin, p.x * sin + p.y * cos);
-                    if !(0.0..=w).contains(&pos.x) || !(0.0..=h).contains(&pos.y) {
+                    if pos.x <= 0.0 || pos.x >= w || pos.y <= 0.0 || pos.y >= h {
                         continue; // never pile children onto the arena edge
                     }
                     let origin = Origin {

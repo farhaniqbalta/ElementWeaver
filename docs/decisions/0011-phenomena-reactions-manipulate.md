@@ -89,7 +89,7 @@ The first cheap step, if device tails need it, is to skip pairs where neither ph
 ## Amendment 2026-12-01 (implemented on `m5-ultimates`): element Ultimate primitives
 For [R51-C02](../design-decisions.md#r51-c02); details in the [design §5](../superpowers/specs/2026-12-01-m5-ultimates-design.md#5-mechanism). All default to previous behaviour.
 
-27. **Repeating emitter:** a phenomenon may periodically create child phenomena and one-shot bursts at preset positions in its own frame (≤ 4 rules, ≤ 64 live children per rule, validated). No randomness or new runtime state. Children outside the arena are skipped; a full store skips and counts them.
+27. **Repeating emitter:** a phenomenon may periodically create child phenomena and one-shot bursts at preset positions in its own frame (≤ 4 rules, ≤ 64 live children per rule, validated). No randomness or new runtime state. Children on or outside the arena edge are skipped, a travelling source ends there, and a full store skips and counts children.
 28. **Pierce limit and orientation:** `projectile.max_hits` (default 16, ≤ 1024); action outputs may turn the spawned field relative to the aim.
 29. **Swirl and turning:** `swirl` moves non-team bodies around a field's centre (mass-scaled; fields are not swirled). `turns_projectiles` changes a non-team projectile's side once and sends it along the tangent, keeping hit history and the tunnelling cap.
 30. **Sources:** `source` phenomena are created only by action outputs, one live per (owner, definition), cannot be consumed or transformed, carry no tags or Manipulate consequences, and may use `reserved_phenomena` slots. Every other spawn, **including the capacity preflight of item 24**, sees `max_phenomena − reserved_phenomena`.

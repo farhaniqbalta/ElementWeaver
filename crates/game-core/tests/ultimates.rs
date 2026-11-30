@@ -809,6 +809,8 @@ fn storm_fire_steam_vent_sequence() {
     assert_eq!(n(&w, "torrent"), 1, "the storm rains on");
 }
 
+/// Each Ultimate's own damage returns nothing. Reactions do charge (policy A): see the
+/// pool and Fire + Earth routes below.
 #[test]
 fn ultimates_do_not_refill_the_meter() {
     for element in ["fire", "water", "earth", "air"] {
@@ -1349,4 +1351,88 @@ fn saturated_store_keeps_reactions_whole() {
         "pool Steam waits instead of vanishing"
     );
     assert!(w.fields().len() <= w.field_cap(true));
+}
+
+// --- Final review: the front at the arena edge, and the meter near the pool ---
+
+#[test]
+fn infernal_tide_ends_at_the_wall_without_piling_embers() {
+    // Cast south from (1200, 1000): the wall at y 1600 is closer than the front's reach.
+    let (mut w, p, _, t) = shipped(&["fire"], &[("dummy", 0.0, 585.0)]);
+    cast(&mut w, p, Vec2::new(0.0, 1.0));
+    let mut embers: Vec<Vec2> = Vec::new();
+    for _ in 0..140 {
+        w.step();
+        embers.extend(born(&mut w, "ember_patch"));
+    }
+    assert_eq!(n(&w, "inferno_front"), 0, "the front ends at the wall");
+    assert!(!embers.is_empty());
+    assert!(
+        embers.iter().all(|e| e.y < 1599.0),
+        "none on the wall: {embers:?}"
+    );
+    for (i, a) in embers.iter().enumerate() {
+        assert!(
+            embers[i + 1..].iter().all(|b| (*a - *b).length() > 1.0),
+            "stacked at {a:?}"
+        );
+    }
+    assert!(
+        200 - health(&w, t[0]) >= 60,
+        "a body by the wall is still hit"
+    );
+}
+
+#[test]
+fn a_front_cast_into_a_nearby_wall_still_hits_what_is_between() {
+    let (mut w, _, _, _) = shipped(&["fire"], &[]);
+    let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
+    let p = w.spawn_actor(pack.archetype("player").unwrap(), Vec2::new(1200.0, 1550.0));
+    w.set_loadout(p, &[pack.element("fire").unwrap()]);
+    let d = w.spawn_actor(pack.archetype("dummy").unwrap(), Vec2::new(1200.0, 1590.0));
+    cast(&mut w, p, Vec2::new(0.0, 1.0));
+    steps(&mut w, 40);
+    assert!(200 - health(&w, d) >= 60, "{}", health(&w, d));
+}
+
+// Known behaviour awaiting the owner's decision (work/0018 §6). These pin the routes by
+// which reaction damage refills the meter; a policy change should update them.
+
+#[test]
+fn known_a_fire_ultimate_beside_the_pool_refills_the_meter_through_steam() {
+    let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
+    let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
+    w.spawn_sources();
+    let pool = fields_of(&w, "pool")[0].1;
+    let p = w.spawn_actor(
+        pack.archetype("player").unwrap(),
+        pool - Vec2::new(250.0, 0.0),
+    );
+    w.set_loadout(p, &[pack.element("fire").unwrap()]);
+    for d in [(-60.0, 0.0), (40.0, 50.0), (40.0, -50.0)] {
+        w.spawn_actor(pack.archetype("dummy").unwrap(), pool + Vec2::new(d.0, d.1));
+    }
+    cast(&mut w, p, EAST * 0.7);
+    steps(&mut w, 1400);
+    assert_eq!(meter(&w, p), 100.0);
+}
+
+#[test]
+fn known_fire_then_earth_refills_the_meter_through_the_magma_seam() {
+    let targets: Vec<(&str, f32, f32)> = (0..10)
+        .map(|i| {
+            (
+                "dummy",
+                260.0 + 60.0 * (i % 5) as f32,
+                -50.0 + 100.0 * (i / 5) as f32,
+            )
+        })
+        .collect();
+    let (mut w, p, _, _) = shipped(&["fire", "earth"], &targets);
+    cast(&mut w, p, EAST);
+    steps(&mut w, 100);
+    cmd(&mut w, p, CommandKind::SelectElement { index: 1 });
+    cast(&mut w, p, EAST);
+    steps(&mut w, 1400);
+    assert_eq!(meter(&w, p), 100.0);
 }

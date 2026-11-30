@@ -22,6 +22,17 @@ Each was verified against the code before it was changed. "Failed on main" means
 | P2.7 | Discovery and cooldown costs | Measured | Recorded as profiling targets (ADR amendment) | `magic_stress` |
 | — | **Additional (found while benchmarking):** `workload::setup` ignored `Workload::player`, so `concentrated_force` always ran Fire/Water | Yes | Fixed; spec v6; the [bench/m5b](../bench/m5b.md#correction-2026-11-30-m5-hardening) device claim is corrected | `shipped_workloads_build_and_replay_identically` now asserts the declared player |
 
+## Final review (PR #12, reviewed at `6cdc08a`)
+The reviewer approved the architecture and left two targeted findings. Both were **confirmed by failing tests**, then fixed:
+
+| Finding | Verified | Fix | Tests |
+| --- | --- | --- | --- |
+| A deferred candidate for a pair suppressed discovery of a *different* rule after a participant transformed in place, costing at least a tick | Yes, on two paths: budget deferral and capacity deferral | Deduplication against deferred suppresses only the **same rule** for the pair. The stale deferral fails revalidation when its turn comes. Pruning stale entries at re-deferral was tried and dropped as redundant. | `deferred_candidate_does_not_suppress…_after_a_transform` (failed before); `capacity_deferred_candidate_does_not_suppress…` (failed before, and fails without the guard) |
+| A transform into a smaller projectile could inherit unsafe speed; attraction (`pull`) could move a projectile faster than its tunnelling limit | Yes: 354 px/s inherited against a 240 limit; 16.7 px per tick against 4 | A transform into a projectile clamps velocity to the product's limit; attraction moves projectiles at most at that limit. Other field motion (Draw, Carry, launch) was already validated at load; crosswind flow moves bodies, not fields | `transform_into_a_small_projectile_caps…`, `attraction_moves_a_projectile_no_faster…` (both failed before) |
+| Verify workloads really cast their elements | Gap | Workload test checks which actions start: Earth/Air only for `concentrated_force` and `horde500_ea`, Fire/Water only for `overlap` and `horde500_fw` | `magic_workloads_execute_their_elements_actions` (fails on the old setup bug) |
+
+**Cost:** same-session `dense_overlap` is p50 ~600 µs both before and after these fixes.
+
 ## Benchmarks
 [bench/m5-hardening](../bench/m5-hardening.md):
 - Unchanged workloads give identical defeats and reactions.
@@ -40,4 +51,5 @@ In step 14a the edit to `setup` was applied by an **unchecked** text replace tha
 - **Transform ownership:** products now answer to the initiator. This is owner-visible once companions own fields (M8/M9). Confirm it then.
 - **No mud trench from the pool:** a fault through the pool now does nothing. A pool-specific signature would be a design decision.
 - **Fields pass through map colliders;** waves and bolts ignore walls (unchanged).
+- **Owner-visible policies** (transform credit to `a`, priority deferral replacing adopted item 3 text, no mud from the pool, the meaning of `truncated`): the reviewer recommends adopting all four. They await the owner's confirmation.
 - **M5 gameplay identity check** is still pending. The M7 sustained gate is not claimed.

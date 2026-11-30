@@ -216,6 +216,6 @@ See [ADR 0011 items 21–26](../decisions/0011-phenomena-reactions-manipulate.md
 
 **Permanent phenomena** can't be consumed or transformed by any rule; such a rule simply doesn't match them.
 
-**Projectiles:** carry, draw and launch speeds must satisfy speed × tick ≤ 2 × the narrowest half-extent (no tunnelling).
+**Projectiles:** carry, draw and launch speeds must satisfy speed × tick ≤ 2 × the narrowest half-extent (no tunnelling). Inherited (transform) and attraction motion are capped to the same limit at runtime.
 
 **Action `outputs`** are best-effort: they're skipped when the store is full, and the action's hitbox still applies.

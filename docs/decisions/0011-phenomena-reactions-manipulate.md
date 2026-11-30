@@ -45,7 +45,7 @@ Corrects the implementation of items 3 and 17 to their stated intent, after a po
     - Discovery keeps the best `max_reaction_candidates` by the total order (priority desc, rule id, serial a, serial b). Discovery (slot) order never decides survival.
     - `truncated` now counts every candidate beyond the bound (it used to count truncation events).
     - Deferred and fresh candidates are merged and **stably sorted by priority**: a fresh signature runs before an older lower-priority deferral, and deferrals keep FIFO order within a priority. Deferral overflow drops the lowest priority.
-    - Deduplication against deferred candidates is by the unordered serial pair.
+    - Deduplication against deferred candidates is by the unordered serial pair **and the same rule**. A deferral whose pair now matches a different rule (after a transform kept the ids) doesn't block that rule, and fails revalidation itself.
 22. **Participant roles:** on a symmetric match, the **lower spawn serial** plays `a`, independent of slot order.
 23. **Transform policy** (`World::transform_field`):
     - **Kept:** field id, serial, position and orientation.
@@ -61,7 +61,7 @@ Corrects the implementation of items 3 and 17 to their stated intent, after a po
     - Load rejects a participant consumed or transformed more than once.
     - **Action outputs** (finisher waves, residue) stay **best-effort**: Strike keeps its close hit when the store is full.
 25. **Permanent sources** (item 17) are never consumed or transformed: a rule that ends a participant can't take a permanent phenomenon in that role. Before, Earth Fault through the pool matched mud trench and destroyed the renewable pool for the rest of the run.
-26. **Projectile tunnelling:** load rejects a projectile whose carry, draw or launch speed exceeds 2 × its narrowest half-extent per tick. Shipped worst case: the spit bolt carried at 520 px/s against a 1,080 limit.
+26. **Projectile tunnelling:** load rejects a projectile whose carry, draw or launch speed exceeds 2 × its narrowest half-extent per tick. At runtime, a transform into a projectile clamps inherited velocity to that limit, and attraction moves projectiles no faster than it. Shipped worst case: the spit bolt carried at 520 px/s against a 1,080 limit.
 
 **Team and attribution semantics** (documented, unchanged):
 

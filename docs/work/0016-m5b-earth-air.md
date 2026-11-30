@@ -118,6 +118,8 @@ Lunges were removed; the casts are planted and reach out.
 - A carried wave keeps its hit list, so it can't re-hit a body. This follows from the code (carry doesn't touch the list) but isn't separately tested.
 - All values are first guesses; residue balance is deferred ("adjust or balance again later").
 
+**Owner impression (informal, 2026-11-30):** "okay the combat is way better now". This is not the identity check ([note](../playtests/M5-bending-impression-2026-11-30.md)).
+
 ### Architecture and performance
 - The piercing field adds one bounded hit list (≤ 16 ids) per wave and one grid query per wave per tick. A finisher adds at most 2 fields (wave and residue).
 - The progressive hitbox adds one interpolation per active hitbox per tick. The candidate query widens to the maximum reach over the phase (≤ 230 px for the new strikes), still through the spatial grid. No new state and no snapshot change.

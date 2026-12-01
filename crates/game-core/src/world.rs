@@ -590,7 +590,8 @@ impl World {
             }
             // Hold upgrade: still holding the slot that started the action.
             if let Some(cur) = &st.current {
-                let def = pack.action_def(cur.action).expect("pack action");
+                // From the base: element variants don't carry their own hold upgrade.
+                let def = pack.action_def(cur.base).expect("pack action");
                 if let Some(h) = def.hold.filter(|h| cur.held && cur.t >= h.ticks) {
                     let action = variant(h.into);
                     if ready(st, &pack, action, tick) {

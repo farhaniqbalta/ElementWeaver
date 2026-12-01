@@ -35,7 +35,7 @@ Larger gesture changes (e.g. an optional "drag-to-fire" mode for Strike) are def
 
 ## Unresolved design questions (research phase; do not implement yet)
 - **Continuous casting ergonomics:** how sustained spellcasting feels on touch over long sessions.
-- **Hold-to-repeat vs hold-to-heavy** for Strike (today: hold = heavy).
+- **Hold-to-repeat vs hold-to-heavy** for Strike (hold = heavy; broken for element players from M5a until M6).
 - **Combat pacing:** action timings, cooldowns and Ultimate charging for a "casual power fantasy" with minimal casting restrictions.
 - **Final ability restrictions:** which cooldowns, costs and meters remain at all.
 - **Ultimate trigger:** press-fire vs release-fire.

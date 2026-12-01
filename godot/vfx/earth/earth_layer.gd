@@ -5,8 +5,18 @@ extends Node2D
 const PX := 64.0 # game pixels per 3D unit, as in the spikes
 const PITCH_DEG := 54.0 # spike camera tilt, below horizontal
 const CAMERA_DISTANCE := 40.0
+const BEAT := preload("res://vfx/earth/seismic_beat.gd")
+# Snapshot strides and codes (docs/contracts/snapshot-v8.md).
+const INT_STRIDE := 12
+const FLOAT_STRIDE := 11
+const EVENT_STRIDE := 8
+const EV_ACTION_STARTED := 4
+const PHASE_RECOVERY := 3
+const TAIL_TICKS := 120.0 # particles outlive a beat's last scripted tick
 
 var stage := Node3D.new() # parent of every effect
+var beats: Array = [] # live strikes: {node, actor, action, windup, tick, seen, attached}
+var _strikes := {} # action id -> beat number
 var _sim
 var _viewport := SubViewport.new()
 var _camera := Camera3D.new()
@@ -30,6 +40,14 @@ func setup(p_sim) -> void:
 	mat.shader = preload("res://vfx/earth/composite.gdshader")
 	_sprite.material = mat
 	add_child(_sprite)
+	for a in 64:
+		var n: String = _sim.action_name(a)
+		if n == "":
+			break
+		for beat in [1, 2, 3]:
+			if n == "earth_strike_%d" % beat:
+				_strikes[a] = beat
+	_show_if_busy()
 
 
 static func to_world(game: Vector2) -> Vector3:
@@ -46,8 +64,86 @@ func canvas_point(world: Vector3) -> Vector2:
 	return _sprite.global_transform * _camera.unproject_position(world)
 
 
-func update_frame(_delta: float, _events: PackedInt32Array, _ints: PackedInt32Array, _floats: PackedFloat32Array, _fields: PackedFloat32Array) -> void:
+func update_frame(delta: float, events: PackedInt32Array, ints: PackedInt32Array, floats: PackedFloat32Array, _fields: PackedFloat32Array) -> void:
 	_follow_view()
+	for i in range(0, events.size(), EVENT_STRIDE):
+		if events[i] == EV_ACTION_STARTED:
+			_action_started(Vector2i(events[i + 1], events[i + 2]), events[i + 7])
+	_update_beats(delta, ints, floats)
+	_show_if_busy()
+
+
+## Drop every live effect (new world).
+func reset() -> void:
+	for effect in stage.get_children():
+		_drop(effect)
+	beats.clear()
+	_show_if_busy()
+
+
+## Whether the layer is drawing: it renders nothing while no effect is alive.
+func rendering() -> bool:
+	return _sprite.visible
+
+
+func _show_if_busy() -> void:
+	var busy := stage.get_child_count() > 0
+	_sprite.visible = busy
+	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if busy else SubViewport.UPDATE_DISABLED
+
+
+func _drop(effect: Node) -> void:
+	stage.remove_child(effect)
+	effect.queue_free()
+
+
+func _action_started(actor: Vector2i, action: int) -> void:
+	for b in beats:
+		if b.actor == actor:
+			b.attached = false # a new action replaces whatever the actor was doing
+	if not _strikes.has(action):
+		return
+	var node := BEAT.new()
+	node.beat = _strikes[action]
+	stage.add_child(node)
+	beats.append({"node": node, "actor": actor, "action": action, "windup": int(_sim.action_hitbox(action).windup),
+		"tick": float(BEAT.spike_tick(node.beat, 0.0)), "seen": -1, "attached": true})
+
+
+## An attached beat runs on its action's tick (so hitstop holds it) and follows the actor
+## until recovery. A detached one finishes on its own clock, unless it never struck.
+func _update_beats(delta: float, ints: PackedInt32Array, floats: PackedFloat32Array) -> void:
+	if beats.is_empty():
+		return
+	var rows := {}
+	for row in ints.size() / INT_STRIDE:
+		rows[Vector2i(ints[row * INT_STRIDE], ints[row * INT_STRIDE + 1])] = row
+	for b in beats.duplicate():
+		var node: Node3D = b.node
+		if b.attached:
+			var row: int = rows.get(b.actor, -1)
+			var o := row * INT_STRIDE
+			if row >= 0 and ints[o + 6] == b.action and ints[o + 8] >= b.seen:
+				b.seen = ints[o + 8]
+				b.tick = BEAT.spike_tick(node.beat, b.seen)
+				if ints[o + 7] != PHASE_RECOVERY:
+					_place(node, floats, row * FLOAT_STRIDE)
+			else:
+				b.attached = false
+		if not b.attached:
+			if b.seen < b.windup or b.tick > BEAT.END[node.beat - 1] + TAIL_TICKS:
+				_drop(node)
+				beats.erase(b)
+				continue
+			b.tick += delta * 60.0
+		node.advance_to(b.tick)
+
+
+func _place(node: Node3D, floats: PackedFloat32Array, f: int) -> void:
+	var aim := Vector2(floats[f + 8], floats[f + 9])
+	node.position = to_world(Vector2(floats[f], floats[f + 1]) + aim * floats[f + 10])
+	if aim != Vector2.ZERO:
+		node.rotation.y = yaw_for(aim)
 
 
 ## The rendered 3D picture, for captures.

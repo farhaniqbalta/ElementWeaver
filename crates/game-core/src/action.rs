@@ -898,6 +898,8 @@ pub struct ActionState {
     pub buffer: Option<Buffered>,
     /// Bitmask of held slots.
     pub held: u32,
+    /// Latest aim given for a slot with a hold upgrade; repeats use it (zero = assisted).
+    pub held_aim: Vec2,
     /// (action, first tick it is ready again), sorted by action id.
     pub cooldowns: Vec<(ActionId, u64)>,
     pub combo: Option<Combo>,

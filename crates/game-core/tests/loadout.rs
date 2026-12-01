@@ -456,3 +456,115 @@ fn orbs_are_hashed_and_replay() {
         "orb position is state"
     );
 }
+
+// --- repeat hold mode ---
+
+/// Player carrying Water in a world with the given hold mode (0 Heavy, 1 Repeat).
+fn hold_setup(mode: u8) -> (World, EntityId) {
+    let mut w = test_world().with_strike_hold(mode);
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    let els = [el(&w, "water"), el(&w, "fire")];
+    w.set_loadout(p, &els);
+    (w, p)
+}
+
+/// (tick, action) starts over 120 ticks, calling `input` before every step.
+fn starts_over(w: &mut World, p: EntityId, input: impl Fn(&mut World)) -> Vec<(u32, String)> {
+    let mut out = Vec::new();
+    for tick in 0..120 {
+        input(w);
+        w.step();
+        out.extend(started(w, p).into_iter().map(|a| (tick, a)));
+    }
+    out
+}
+
+#[test]
+fn repeat_matches_fastest_tapping() {
+    let (mut held, p) = hold_setup(1);
+    hold_press(&mut held, p, "strike");
+    let repeated = starts_over(&mut held, p, |_| {});
+
+    let (mut tapped, q) = hold_setup(0);
+    let tapping = starts_over(&mut tapped, q, |w| press(w, q, "strike"));
+
+    assert_eq!(repeated, tapping);
+    assert!(repeated.len() > 5, "{repeated:?}");
+    assert!(repeated.iter().all(|(_, a)| !a.contains("heavy")));
+}
+
+#[test]
+fn repeat_stops_on_release_and_clear_input() {
+    for clear in [false, true] {
+        let (mut w, p) = hold_setup(1);
+        hold_press(&mut w, p, "strike");
+        steps(&mut w, 3);
+        assert_eq!(started(&mut w, p), ["strike_water"]);
+        if clear {
+            submit(&mut w, p, CommandKind::ClearInput);
+        } else {
+            release(&mut w, p, "strike");
+        }
+        steps(&mut w, 60);
+        assert!(started(&mut w, p).is_empty(), "clear = {clear}");
+    }
+}
+
+#[test]
+fn repeat_keeps_a_buffered_dodge() {
+    let (mut w, p) = hold_setup(1);
+    hold_press(&mut w, p, "strike");
+    steps(&mut w, 3);
+    started(&mut w, p);
+    press(&mut w, p, "dodge");
+    steps(&mut w, 60);
+    let after = started(&mut w, p);
+    assert_eq!(after[0], "dodge");
+    assert!(after[1].starts_with("strike"), "{after:?}");
+}
+
+#[test]
+fn repeat_uses_the_latest_drag_aim() {
+    let (mut w, p) = hold_setup(1);
+    hold_press(&mut w, p, "strike");
+    steps(&mut w, 18); // into strike_2's recovery, which only dodge may cancel
+    assert_eq!(started(&mut w, p), ["strike_water", "strike_2"]);
+    let slot = w.pack().slot("strike").unwrap();
+    submit(
+        &mut w,
+        p,
+        CommandKind::SlotAim {
+            slot,
+            aim_x: 0.0,
+            aim_y: 1.0,
+        },
+    );
+    steps(&mut w, 12);
+    assert_eq!(started(&mut w, p), ["strike_water"]);
+    let cur = w.entity(p).unwrap().actions.as_ref().unwrap();
+    let aim = cur.current.as_ref().unwrap().aim;
+    assert!((aim - Vec2::new(0.0, 1.0)).length() < 1e-5, "{aim:?}");
+}
+
+#[test]
+fn heavy_mode_is_unchanged() {
+    let (mut w, p) = hold_setup(0);
+    hold_press(&mut w, p, "strike");
+    steps(&mut w, 13);
+    assert_eq!(started(&mut w, p), ["strike_water", "heavy_water"]);
+}
+
+#[test]
+fn hold_mode_is_hashed() {
+    assert_ne!(
+        test_world().state_hash(),
+        test_world().with_strike_hold(1).state_hash()
+    );
+    let run = || {
+        let (mut w, p) = hold_setup(1);
+        hold_press(&mut w, p, "strike");
+        steps(&mut w, 40);
+        w.state_hash()
+    };
+    assert_eq!(run(), run());
+}

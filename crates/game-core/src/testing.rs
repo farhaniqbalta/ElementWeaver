@@ -222,6 +222,7 @@ pub fn test_config() -> WorldConfig {
         seed: 3,
         cell_size: 32.0,
         manipulate_select: 0,
+        strike_hold: 0,
     }
 }
 

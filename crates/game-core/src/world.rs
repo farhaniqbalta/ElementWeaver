@@ -26,6 +26,9 @@ pub struct WorldConfig {
     /// Manipulate source selection model (M5 comparison): 0 = S1 ray then point,
     /// 1 = S2 point then point. A world setting, part of the state hash.
     pub manipulate_select: u8,
+    /// Holding a slot with a hold upgrade (M6 comparison): 0 = upgrade to heavy,
+    /// 1 = repeat the combo. A world setting, part of the state hash.
+    pub strike_hold: u8,
 }
 
 impl Default for WorldConfig {
@@ -36,6 +39,7 @@ impl Default for WorldConfig {
             seed: 1,
             cell_size: 32.0,
             manipulate_select: 0,
+            strike_hold: 0,
         }
     }
 }
@@ -274,6 +278,14 @@ impl World {
         self
     }
 
+    /// Set the hold mode (0 = heavy, 1 = repeat) on a fresh world, before its first
+    /// tick. It is part of the configuration and the state hash.
+    pub fn with_strike_hold(mut self, mode: u8) -> Self {
+        debug_assert_eq!(self.tick, 0, "configuration is fixed once the world runs");
+        self.cfg.strike_hold = mode.min(1);
+        self
+    }
+
     /// Replace an actor's carried elements on a fresh world (setup only, before the
     /// first tick; e.g. a sandbox pair choice). Capacity still applies; the first is
     /// active. Runtime acquisition and swap rules arrive in M6.
@@ -302,6 +314,14 @@ impl World {
         let base = arch.slots.get(slot.0 as usize).copied().flatten()?;
         let element = e.loadout.as_ref().and_then(|l| l.active());
         Some(self.pack.action_def(base)?.variant_for(base, element))
+    }
+
+    /// Whether the actor's base action for `slot` has a hold upgrade.
+    fn slot_has_hold(&self, actor: EntityId, slot: SlotId) -> bool {
+        self.entities
+            .get(actor)
+            .and_then(|e| self.pack.archetype_def(e.archetype))
+            .is_some_and(|a| has_hold(&self.pack, &a.slots, slot))
     }
 
     /// Ticks until `slot_variant` is off cooldown (0 = ready or no such slot).
@@ -591,6 +611,7 @@ impl World {
         let pack = Arc::clone(&self.pack);
         let mut events = Vec::new();
         let mut starts: Vec<StartRequest> = Vec::new();
+        let repeat = self.cfg.strike_hold == 1;
 
         // A) own-state transitions only.
         for idx in 0..self.entities.capacity() as u32 {
@@ -641,7 +662,7 @@ impl World {
             if let Some(cur) = &st.current {
                 // From the base: element variants don't carry their own hold upgrade.
                 let def = pack.action_def(cur.base).expect("pack action");
-                if let Some(h) = def.hold.filter(|h| cur.held && cur.t >= h.ticks) {
+                if let Some(h) = def.hold.filter(|h| !repeat && cur.held && cur.t >= h.ticks) {
                     let action = variant(h.into);
                     if ready(st, &pack, action, tick) {
                         starts.push(StartRequest {
@@ -655,6 +676,20 @@ impl World {
                         });
                         continue;
                     }
+                }
+            }
+            // Repeat mode: a held slot presses again as soon as a tap could. One tick of
+            // buffer, so it never displaces or outlives a real press.
+            if repeat && st.buffer.is_none() {
+                let held = (0..archetype.slots.len() as u8)
+                    .map(SlotId)
+                    .find(|&s| st.is_held(s) && has_hold(&pack, &archetype.slots, s));
+                if let Some(slot) = held {
+                    st.buffer = Some(Buffered {
+                        slot,
+                        aim: st.held_aim,
+                        ticks_left: 1,
+                    });
                 }
             }
             if let Some(b) = st.buffer {
@@ -1114,6 +1149,7 @@ impl World {
                     && aim_x.is_finite()
                     && aim_y.is_finite();
                 let buffer_ticks = self.pack.rules().input_buffer_ticks.max(1);
+                let holds = valid && self.slot_has_hold(c.actor, slot);
                 if let Some(st) = self
                     .entities
                     .get_mut(c.actor)
@@ -1121,6 +1157,9 @@ impl World {
                     .filter(|_| valid)
                 {
                     st.held |= 1 << slot.0;
+                    if holds {
+                        st.held_aim = Vec2::new(aim_x, aim_y);
+                    }
                     st.buffer = Some(Buffered {
                         slot,
                         aim: Vec2::new(aim_x, aim_y),
@@ -1146,6 +1185,15 @@ impl World {
                 let raw = Vec2::new(aim_x, aim_y);
                 if !(aim_x.is_finite() && aim_y.is_finite()) || raw.length_squared() <= 1e-12 {
                     return;
+                }
+                if self.slot_has_hold(c.actor, slot) {
+                    if let Some(st) = self
+                        .entities
+                        .get_mut(c.actor)
+                        .and_then(|e| e.actions.as_mut())
+                    {
+                        st.held_aim = raw;
+                    }
                 }
                 let windup = self
                     .entities
@@ -1305,6 +1353,7 @@ impl World {
         }
         mix(c.seed as u64);
         mix(c.manipulate_select as u64);
+        mix(c.strike_hold as u64);
         mix(self.pack.fingerprint());
         mix(self.map.map_or(u64::MAX, |m| m as u64));
         mix(self.obstacles.len() as u64);
@@ -1409,6 +1458,8 @@ impl World {
                 None => mix(u64::MAX - 1),
                 Some(a) => {
                     mix(a.held as u64);
+                    mix(a.held_aim.x.to_bits() as u64);
+                    mix(a.held_aim.y.to_bits() as u64);
                     mix(a.meter.to_bits() as u64);
                     match &a.current {
                         None => mix(u64::MAX),
@@ -1508,6 +1559,15 @@ fn continuity_target(st: &crate::action::ActionState, slot: SlotId, tick: u64) -
                 .filter(|cb| cb.slot == slot && tick <= cb.until)
                 .and_then(|cb| cb.target)
         })
+}
+
+fn has_hold(pack: &Pack, slots: &[Option<ActionId>], slot: SlotId) -> bool {
+    slots
+        .get(slot.0 as usize)
+        .copied()
+        .flatten()
+        .and_then(|a| pack.action_def(a))
+        .is_some_and(|d| d.hold.is_some())
 }
 
 /// Off cooldown and affordable.

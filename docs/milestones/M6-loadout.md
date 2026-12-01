@@ -1,5 +1,7 @@
 # M6 — Element loadout and acquisition
 
+**Status:** implemented on `m6-loadout`; **device checkpoint pending** ([work/0019](../work/0019-m6-loadout.md)). The two-versus-three comparison ([M6-D01](../design-decisions.md#m6-d01)) and the pickup-gesture comparison ([ADR 0012](../decisions/0012-m6-pickup-comparison-exception.md)) are unrun under owner exceptions.
+
 Build on the M3b command and action semantics, M4 combat fixtures and M5 elemental identities. Keep **two equipped elements as the provisional baseline** (R2-D06) and compare three with equivalent combat opportunities and pressure. Maintain viable ordinary combat and creative pair opportunities without requiring environmental sources or a companion. Complete the narrow environmental prototype with M5 before the vertical slice. [Approved decisions](../research/00-approved-decisions.md)
 
 ## Required scope

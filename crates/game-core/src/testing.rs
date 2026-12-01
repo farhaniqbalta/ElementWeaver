@@ -89,6 +89,9 @@ pub const TEST_PACK_JSON: &str = r#"{
       "cancels": [ { "from": 7, "to": 18, "into": ["dodge"] } ] },
     { "id": "strike_heavy", "windup": 8, "active": 4, "recovery": 14,
       "hitbox": { "shape": "circle", "offset": 20, "radius": 40, "damage": 30 },
+      "movement": { "speed_mul": 0.0 }, "variants": { "water": "heavy_water" } },
+    { "id": "heavy_water", "windup": 8, "active": 4, "recovery": 14,
+      "hitbox": { "shape": "circle", "offset": 20, "radius": 40, "damage": 30 },
       "movement": { "speed_mul": 0.0 } },
     { "id": "dodge", "windup": 0, "active": 0, "recovery": 16,
       "movement": { "speed_mul": 0.0, "lunge_speed": 600, "lunge_from": 0, "lunge_ticks": 8 },
@@ -164,7 +167,11 @@ pub const TEST_PACK_JSON: &str = r#"{
     { "id": "spitter", "team": "enemy", "motion": "steered",
       "stats": { "max_health": 40, "max_speed": 60, "accel": 500, "radius": 12 },
       "slots": { "strike": "spit" },
-      "ai": { "nav_class": "large", "role": "spitter", "attack_slot": "strike", "attack_range": 240 } }
+      "ai": { "nav_class": "large", "role": "spitter", "attack_slot": "strike", "attack_range": 240 } },
+    { "id": "carrier_earth", "team": "enemy", "motion": "static", "offers_element": "earth",
+      "stats": { "max_health": 50, "max_speed": 0, "accel": 0, "radius": 16 } },
+    { "id": "carrier_water", "team": "enemy", "motion": "static", "offers_element": "water",
+      "stats": { "max_health": 50, "max_speed": 0, "accel": 0, "radius": 16 } }
   ],
   "nav_classes": [ { "id": "ground", "clearance": 10 }, { "id": "large", "clearance": 16 } ],
   "pressure": [
@@ -215,6 +222,7 @@ pub fn test_config() -> WorldConfig {
         seed: 3,
         cell_size: 32.0,
         manipulate_select: 0,
+        strike_hold: 0,
     }
 }
 

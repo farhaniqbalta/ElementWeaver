@@ -1494,3 +1494,92 @@ fn finisher_still_lands_its_close_hit_when_the_field_store_is_full() {
     );
     assert_eq!(hp(&w, d[1]), full, "and no wave reached far");
 }
+
+#[test]
+fn each_element_heavy_starts_and_hits_its_area() {
+    // Offsets only the heavy reaches: off the light strike's cone, front or facing side.
+    for (element, offset, damage) in [
+        ("fire", (100.0, 84.0), 34.0),
+        ("water", (19.0, 108.0), 26.0),
+        ("earth", (150.0, 60.0), 42.0),
+        ("air", (-90.0, 0.0), 18.0),
+    ] {
+        let (mut w, p, _, d) = shipped_strike_world(element, &[offset]);
+        let full = hp(&w, d[0]);
+        // Press without release: `press` here is a tap.
+        let slot = w.pack().slot("strike").unwrap();
+        cmd(
+            &mut w,
+            p,
+            CommandKind::SlotPress {
+                slot,
+                aim_x: 1.0,
+                aim_y: 0.0,
+            },
+        );
+        let mut started = Vec::new();
+        let mut events = Vec::new();
+        for _ in 0..60 {
+            w.step();
+            w.drain_events(&mut events);
+            started.extend(events.iter().filter_map(|e| match *e {
+                Event::ActionStarted { actor, action, .. } if actor == p => {
+                    Some(w.pack().action_def(action).unwrap().name.clone())
+                }
+                _ => None,
+            }));
+        }
+        assert_eq!(
+            started,
+            [
+                format!("{element}_strike_1"),
+                format!("{element}_strike_heavy")
+            ]
+        );
+        assert_eq!(full - hp(&w, d[0]), damage, "{element}");
+    }
+}
+
+#[test]
+fn shipped_fixtures_have_one_earth_and_one_air_carrier() {
+    let pack = game_core::Pack::from_json(SHIPPED).unwrap();
+    let bulwark = pack
+        .archetype_def(pack.archetype("bulwark").unwrap())
+        .unwrap();
+    for element in ["fire", "water", "earth", "air"] {
+        let id = pack
+            .archetype(&format!("carrier_{element}"))
+            .expect("carrier archetype");
+        let carrier = pack.archetype_def(id).unwrap();
+        assert_eq!(carrier.offers_element, pack.element(element));
+        assert_eq!(carrier.base_stats, bulwark.base_stats);
+    }
+    for encounter in pack.encounters() {
+        let with_carriers =
+            ["small_swarm", "swarm_rusher", "lanes"].contains(&encounter.name.as_str());
+        let count = |name: &str| -> u32 {
+            let id = pack.archetype(name);
+            encounter
+                .groups
+                .iter()
+                .filter(|g| Some(g.archetype) == id)
+                .map(|g| g.count)
+                .sum()
+        };
+        for element in ["earth", "air"] {
+            assert_eq!(
+                count(&format!("carrier_{element}")),
+                u32::from(with_carriers),
+                "{} {element}",
+                encounter.name
+            );
+        }
+        if !with_carriers {
+            assert!(encounter.groups.iter().all(|g| pack
+                .archetype_def(g.archetype)
+                .unwrap()
+                .offers_element
+                .is_none()));
+        }
+    }
+}

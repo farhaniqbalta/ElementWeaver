@@ -1,13 +1,17 @@
-//! Snapshot/event contract v7: flat, batched buffers for presentation consumers.
-//! Layout is documented in docs/contracts/snapshot-v7.md; bump CONTRACT_VERSION on change.
+//! Snapshot/event contract v8: flat, batched buffers for presentation consumers.
+//! Layout is documented in docs/contracts/snapshot-v8.md; bump CONTRACT_VERSION on change.
 //! All per-entity buffers list live entities in the same stable slot order.
 //! Renderer-independent: renderer-specific layouts (e.g. Godot MultiMesh) live in the bridge.
 
 use crate::entity::EntityId;
 use crate::world::{Event, World};
 
-pub const CONTRACT_VERSION: u32 = 7;
-/// Phenomena (fields) record, v7 (all values f32; ids are exact below 2^24):
+pub const CONTRACT_VERSION: u32 = 8;
+/// Element orb record (M6, all values f32): [serial, element, x, y, remaining]
+/// Serials are u32, unique within a world: exact here below 2^24, and in event ints below
+/// 2^31 (one is used per special-enemy defeat, so neither bound is reachable in play).
+pub const OFFER_STRIDE: usize = 5;
+/// Phenomena (fields) record, unchanged since v7 (all values f32; ids are exact below 2^24):
 /// [index, generation, def, team(-1 none), x, y, prev_x, prev_y, extent, remaining,
 ///  age, drawing(0/1), angle, width]
 /// extent = circle radius or line half-length; width = line width (0 for circles).
@@ -41,6 +45,11 @@ pub const EV_STATUS: i32 = 8;
 pub const EV_REACTION: i32 = 9;
 /// a = actor, b = source field (absent = standalone), c = (x, y), value = verb
 pub const EV_MANIPULATE: i32 = 10;
+/// b = (orb serial, -1), c = (x, y) rounded, value = element
+pub const EV_OFFER_DROPPED: i32 = 11;
+/// a = taking actor (else absent), b = (orb serial, reason: 0 expired, 1 taken,
+/// 2 evicted), c = (replaced element or -1, -1), value = element
+pub const EV_OFFER_ENDED: i32 = 12;
 
 pub fn write_entities(world: &World, ints: &mut Vec<i32>, floats: &mut Vec<f32>) {
     ints.clear();
@@ -112,6 +121,20 @@ pub fn write_fields(world: &World, out: &mut Vec<f32>) {
     }
 }
 
+/// Live element orbs in serial order.
+pub fn write_offers(world: &World, out: &mut Vec<f32>) {
+    out.clear();
+    for o in world.offers() {
+        out.extend_from_slice(&[
+            o.serial as f32,
+            o.element.0 as f32,
+            o.pos.x,
+            o.pos.y,
+            o.remaining as f32,
+        ]);
+    }
+}
+
 fn id_pair(id: EntityId) -> [i32; 2] {
     if id == EntityId::NONE {
         [-1, -1]
@@ -132,6 +155,8 @@ pub fn encode_events(events: &[Event], out: &mut Vec<i32>) {
             Event::ActionEnded { interrupted, .. } => Some([interrupted as i32, -1]),
             Event::FieldEnded { consumed, .. } => Some([consumed as i32, -1]),
             Event::StatusChanged { on, .. } => Some([on as i32, -1]),
+            Event::OfferDropped { serial, .. } => Some([serial as i32, -1]),
+            Event::OfferEnded { serial, reason, .. } => Some([serial as i32, reason as i32]),
             _ => None,
         };
         let (t, a, b, c, value) = match *ev {
@@ -173,6 +198,12 @@ pub fn encode_events(events: &[Event], out: &mut Vec<i32>) {
                 none,
                 def.0 as i32,
             ),
+            Event::OfferDropped { element, .. } => {
+                (EV_OFFER_DROPPED, none, none, none, element.0 as i32)
+            }
+            Event::OfferEnded { actor, element, .. } => {
+                (EV_OFFER_ENDED, actor, none, none, element.0 as i32)
+            }
             Event::StatusChanged { actor, status, .. } => {
                 (EV_STATUS, actor, none, none, status.0 as i32)
             }
@@ -207,9 +238,10 @@ pub fn encode_events(events: &[Event], out: &mut Vec<i32>) {
         };
         // Reaction events carry their position in the `c` pair.
         let raw_c = match *ev {
-            Event::Reaction { pos, .. } | Event::Manipulate { pos, .. } => {
-                Some([pos.x.round() as i32, pos.y.round() as i32])
-            }
+            Event::Reaction { pos, .. }
+            | Event::Manipulate { pos, .. }
+            | Event::OfferDropped { pos, .. } => Some([pos.x.round() as i32, pos.y.round() as i32]),
+            Event::OfferEnded { replaced, .. } => Some([replaced.map_or(-1, |e| e.0 as i32), -1]),
             _ => None,
         };
         out.push(t);
@@ -287,5 +319,55 @@ mod tests {
         assert_eq!(&out[0..8], &[EV_DAMAGED, di, dg, -1, -1, pi, pg, 50]);
         assert_eq!(&out[8..16], &[EV_DIED, di, dg, pi, pg, -1, -1, 0]);
         assert_eq!(out[16], EV_DESPAWNED);
+    }
+
+    #[test]
+    fn offer_buffer_and_events_encode() {
+        let mut w = test_world();
+        let p = w.spawn_actor(archetype(&w, "player"), Vec2::new(100.0, 100.0));
+        let [fire, water, earth] = ["fire", "water", "earth"].map(|n| w.pack().element(n).unwrap());
+        w.set_loadout(p, &[water, fire]);
+        let c = w.spawn_actor(archetype(&w, "carrier_earth"), Vec2::new(140.4, 99.6));
+        let (mut events, mut ints, mut offers) = (Vec::new(), Vec::new(), Vec::new());
+        w.drain_events(&mut events);
+        let team = w.entity(p).map(|e| e.team);
+        w.deal_damage(Hit {
+            target: c,
+            amount: 1000,
+            owner: p,
+            owner_team: team,
+            credited: p,
+            meter: false,
+        });
+        write_offers(&w, &mut offers);
+        assert_eq!(offers.len(), OFFER_STRIDE);
+        assert_eq!(offers, [0.0, earth.0 as f32, 140.4, 99.6, 1800.0]);
+        w.drain_events(&mut events);
+        encode_events(&events, &mut ints);
+        let e = earth.0 as i32;
+        assert_eq!(
+            &ints[ints.len() - EVENT_STRIDE..],
+            &[EV_OFFER_DROPPED, -1, -1, 0, -1, 140, 100, e]
+        );
+        w.submit(crate::command::Command {
+            tick: w.tick(),
+            actor: p,
+            kind: crate::command::CommandKind::AcceptOffer {
+                serial: 0,
+                replace: 1,
+            },
+        });
+        w.step();
+        w.drain_events(&mut events);
+        encode_events(&events, &mut ints);
+        let row = ints
+            .chunks(EVENT_STRIDE)
+            .find(|r| r[0] == EV_OFFER_ENDED)
+            .unwrap();
+        let (i, g) = (p.index as i32, p.generation as i32);
+        assert_eq!(row, &[EV_OFFER_ENDED, i, g, 0, 1, fire.0 as i32, -1, e]);
+        write_offers(&w, &mut offers);
+        assert!(offers.is_empty());
+        assert_eq!(CONTRACT_VERSION, 8);
     }
 }

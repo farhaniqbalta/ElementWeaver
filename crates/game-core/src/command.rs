@@ -39,9 +39,12 @@ pub enum CommandKind {
         aim_x: f32,
         aim_y: f32,
     },
-    /// Prototype element switch (M3b touch ergonomics): select loadout index. Swap rules,
-    /// costs and timing arrive in M6.
+    /// Swap to loadout index `index`.
     SelectElement { index: u8 },
+    /// Swap to the next carried element. The core computes it, so two taps are two swaps.
+    CycleElement,
+    /// Take orb `serial`, giving up the element at loadout index `replace`.
+    AcceptOffer { serial: u32, replace: u8 },
     /// Release all held slots, drop the input buffer and zero the move intent
     /// (app pause/resume, focus loss).
     ClearInput,
@@ -113,6 +116,12 @@ impl CommandKind {
                 mix(11);
                 mix(index as u64);
                 mix(enabled as u64);
+            }
+            CommandKind::CycleElement => mix(12),
+            CommandKind::AcceptOffer { serial, replace } => {
+                mix(13);
+                mix(serial as u64);
+                mix(replace as u64);
             }
         }
     }

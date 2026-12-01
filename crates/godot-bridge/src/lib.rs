@@ -1,5 +1,5 @@
 //! Godot integration layer (GDExtension). Thin, batched wrapper over game-core.
-//! Snapshot layout: docs/contracts/snapshot-v7.md. Pack schema: docs/contracts/gameplay-pack-v4.md.
+//! Snapshot layout: docs/contracts/snapshot-v8.md. Pack schema: docs/contracts/gameplay-pack-v4.md.
 
 mod multimesh;
 
@@ -7,7 +7,8 @@ use game_core::map::Collider;
 use game_core::snapshot;
 use game_core::workload::{self, Workload};
 use game_core::{
-    Clock, Command, CommandKind, EntityId, Event, Pack, SlotId, TeamId, Vec2, World, WorldConfig,
+    ArchetypeId, Clock, Command, CommandKind, EntityId, Event, Pack, SlotId, TeamId, Vec2, World,
+    WorldConfig,
 };
 use godot::prelude::*;
 use std::sync::Arc;
@@ -54,6 +55,9 @@ struct Sim {
     run_max: [u32; 3],
     /// Manipulate selection model applied at the next world start (0 = S1, 1 = S2).
     manipulate_select: u8,
+    /// Hold mode for the next world start (M6): 0 heavy, 1 repeat.
+    strike_hold: u8,
+    offer_floats: Vec<f32>,
     field_floats: Vec<f32>,
     field_styles: Vec<multimesh::FieldStyle>,
     field_transforms: PackedFloat32Array,
@@ -87,6 +91,8 @@ impl IRefCounted for Sim {
             tick_us: Vec::with_capacity(MAX_TICK_SAMPLES),
             run_max: [0; 3],
             manipulate_select: 0,
+            strike_hold: 0,
+            offer_floats: Vec::new(),
             field_floats: Vec::new(),
             field_styles: Vec::new(),
             field_transforms: PackedFloat32Array::new(),
@@ -115,7 +121,9 @@ impl Sim {
 
     /// Replace the world (fresh clock, no workload).
     fn reset_world(&mut self, world: World) {
-        self.world = world.with_manipulate_select(self.manipulate_select);
+        self.world = world
+            .with_manipulate_select(self.manipulate_select)
+            .with_strike_hold(self.strike_hold);
         self.clock = Clock::default();
         self.bouncers.clear();
         self.workload = None;
@@ -359,6 +367,7 @@ impl Sim {
         out.set("nav_rebuild_us_last", d.nav_rebuild_us_last);
         out.set("nav_rebuild_us_max", d.nav_rebuild_us_max);
         out.set("nav_rebuild_us_total", d.nav_rebuild_us_total);
+        out.set("swaps", d.swaps as i64);
         out
     }
 
@@ -392,7 +401,7 @@ impl Sim {
         self.field_transforms.clone()
     }
 
-    /// Phenomena record per live field, contract v6 (FIELD_STRIDE floats each).
+    /// Phenomena record per live field (FIELD_STRIDE floats each); see snapshot-v8.md.
     #[func]
     fn phenomena_buffer(&mut self) -> PackedFloat32Array {
         snapshot::write_fields(&self.world, &mut self.field_floats);
@@ -571,13 +580,68 @@ impl Sim {
         );
     }
 
-    /// Prototype element switch for touch ergonomics (M6 adds swap rules and costs).
+    /// Swap to the next carried element.
     #[func]
-    fn submit_select_element(&mut self, index: i64) {
-        let Ok(index) = u8::try_from(index) else {
+    fn submit_cycle_element(&mut self) {
+        self.submit(self.player, CommandKind::CycleElement);
+    }
+
+    /// Claim orb `serial`, giving up the element at loadout index `replace`. The core
+    /// refuses anything the player may not do.
+    #[func]
+    fn submit_accept_offer(&mut self, serial: i64, replace: i64) {
+        let (Ok(serial), Ok(replace)) = (u32::try_from(serial), u8::try_from(replace)) else {
             return;
         };
-        self.submit(self.player, CommandKind::SelectElement { index });
+        self.submit(self.player, CommandKind::AcceptOffer { serial, replace });
+    }
+
+    /// Live element orbs, `OFFER_STRIDE` floats each; see docs/contracts/snapshot-v8.md.
+    #[func]
+    fn offers_buffer(&mut self) -> PackedFloat32Array {
+        snapshot::write_offers(&self.world, &mut self.offer_floats);
+        PackedFloat32Array::from(self.offer_floats.as_slice())
+    }
+
+    /// The orb the player may claim now: {serial, element}; empty if none.
+    #[func]
+    fn player_offer(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        if let Some(o) = self.world.eligible_offer(self.player) {
+            d.set("serial", o.serial as i64);
+            d.set("element", &self.element_name(o.element.0 as i64));
+        }
+        d
+    }
+
+    /// Element id (pack index) -> name; empty if unknown.
+    #[func]
+    fn element_name(&self, i: i64) -> GString {
+        usize::try_from(i)
+            .ok()
+            .and_then(|i| self.pack.elements().get(i))
+            .map_or_else(GString::new, |s| GString::from(s.as_str()))
+    }
+
+    /// The element a special enemy of this archetype drops; empty for everyone else.
+    #[func]
+    fn archetype_offer(&self, i: i64) -> GString {
+        let element = u16::try_from(i)
+            .ok()
+            .and_then(|i| self.pack.archetype_def(ArchetypeId(i)))
+            .and_then(|a| a.offers_element);
+        element.map_or_else(GString::new, |e| self.element_name(e.0 as i64))
+    }
+
+    /// Hold mode for the next world start: 0 = heavy, 1 = repeat.
+    #[func]
+    fn set_strike_hold(&mut self, mode: i64) {
+        self.strike_hold = mode.clamp(0, 1) as u8;
+    }
+
+    #[func]
+    fn strike_hold(&self) -> i64 {
+        self.world.config().strike_hold as i64
     }
 
     /// Targeting indicator: what a tap on `slot` would aim at now (same resolver as real
@@ -601,23 +665,14 @@ impl Sim {
         d
     }
 
-    /// The player's base action id for `slot` (-1 = none), for slot-level indicators.
+    /// The player's action id for `slot` (-1 = none), for slot-level indicators.
     #[func]
     fn player_slot_action(&self, slot: i64) -> i64 {
-        let Some(e) = self.world.entity(self.player) else {
-            return -1;
-        };
         // The active element's variant, so aim previews match what a press would start.
-        let element = e.loadout.as_ref().and_then(|l| l.active());
-        self.pack
-            .archetype_def(e.archetype)
-            .and_then(|a| a.slots.get(slot as usize).copied().flatten())
-            .map_or(-1, |base| {
-                self.pack
-                    .action_def(base)
-                    .map_or(base, |d| d.variant_for(base, element))
-                    .0 as i64
-            })
+        u8::try_from(slot)
+            .ok()
+            .and_then(|s| self.world.slot_variant(self.player, SlotId(s)))
+            .map_or(-1, |a| a.0 as i64)
     }
 
     /// Player's carried element names (loadout order) and active index (-1 = none).
@@ -775,20 +830,12 @@ impl Sim {
         d
     }
 
-    /// UI: ticks until the player's base action for `slot` is off cooldown (0 = ready).
+    /// UI: ticks until the player's action for `slot` is off cooldown (0 = ready).
     #[func]
     fn player_slot_cooldown(&self, slot: i64) -> i64 {
-        let Some(e) = self.world.entity(self.player) else {
-            return 0;
-        };
-        let base = self
-            .pack
-            .archetype_def(e.archetype)
-            .and_then(|a| a.slots.get(slot as usize).copied().flatten());
-        match (base, e.actions.as_ref()) {
-            (Some(a), Some(st)) => st.ready_at(a).saturating_sub(self.world.tick()) as i64,
-            _ => 0,
-        }
+        u8::try_from(slot).map_or(0, |s| {
+            self.world.slot_cooldown(self.player, SlotId(s)) as i64
+        })
     }
 
     /// UI: player's ultimate meter fraction (0..1).
@@ -898,21 +945,21 @@ impl Sim {
         self.transforms.clone()
     }
 
-    /// Contract v5 int record per entity (12 ints); see docs/contracts/snapshot-v7.md.
+    /// Int record per entity (12 ints); see docs/contracts/snapshot-v8.md.
     #[func]
     fn entity_ints(&mut self) -> PackedInt32Array {
         snapshot::write_entities(&self.world, &mut self.ints, &mut self.floats);
         PackedInt32Array::from(self.ints.as_slice())
     }
 
-    /// Contract v5 float record per entity (11 floats); see docs/contracts/snapshot-v7.md.
+    /// Float record per entity (11 floats); see docs/contracts/snapshot-v8.md.
     #[func]
     fn entity_floats(&mut self) -> PackedFloat32Array {
         snapshot::write_entities(&self.world, &mut self.ints, &mut self.floats);
         PackedFloat32Array::from(self.floats.as_slice())
     }
 
-    /// Events since the last call, contract v5: 8 ints per event.
+    /// Events since the last call: 8 ints per event; see docs/contracts/snapshot-v8.md.
     #[func]
     fn drain_events(&mut self) -> PackedInt32Array {
         self.world.drain_events(&mut self.events);

@@ -1,5 +1,5 @@
 extends Node2D
-## Presentation-only combat feedback (ADR 0008). Reads contract v5 snapshots/events and
+## Presentation-only combat feedback (ADR 0008). Reads snapshots/events (snapshot-v8.md) and
 ## never changes gameplay: hitstop and knockback are core-owned (they arrive via the
 ## snapshot as frozen/moved entities); everything here is visual/audio decoration.
 ##
@@ -24,7 +24,7 @@ const EV_DIED := 3
 const EV_ACTION_STARTED := 4
 const EV_REACTION := 9
 const EV_MANIPULATE := 10
-const FIELD_STRIDE := 14 # contract v7 phenomena record
+const FIELD_STRIDE := 14 # phenomena record, unchanged since contract v7
 const MAX_CUES := 48
 const PHASE_WINDUP := 1
 const PHASE_ACTIVE := 2
@@ -150,7 +150,7 @@ func update_frame(delta: float, events: PackedInt32Array, p_ints: PackedInt32Arr
 			if _hitbox(events[i + 7]).get("ultimate", false):
 				_ultimate_cue()
 		elif t == EV_REACTION or t == EV_MANIPULATE:
-			# Position travels in the event's c pair (contract v6).
+			# Position travels in the event's c pair.
 			_cue(Vector2(events[i + 5], events[i + 6]), 0 if t == EV_REACTION else 1)
 	if not dead.is_empty():
 		_spawn_pops(dead)

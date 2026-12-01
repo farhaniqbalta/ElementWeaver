@@ -898,6 +898,10 @@ pub struct ActionState {
     pub buffer: Option<Buffered>,
     /// Bitmask of held slots.
     pub held: u32,
+    /// Latest aim given for the slot with a hold upgrade; repeats use it (zero = assisted).
+    /// Pack validation allows an archetype one such slot, so it needs no owner. A press of
+    /// that slot resets it, so aim never carries from one hold into the next.
+    pub held_aim: Vec2,
     /// (action, first tick it is ready again), sorted by action id.
     pub cooldowns: Vec<(ActionId, u64)>,
     pub combo: Option<Combo>,

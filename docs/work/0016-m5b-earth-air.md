@@ -153,3 +153,5 @@ These questions were added to the [identity protocol](../playtests/M5-exit-ident
 
 ## Correction (2026-12-01)
 The R51-C01 follow-up said "the aim line extends to the action's real reach". That is **wrong for element strikes**: the bridge's `player_slot_action` returns the base action, so the drag preview ignores element variants. The wind-up telegraph on the actor is correct. **Fixed** with the [Ultimate refinement](../superpowers/specs/2026-12-01-m5-ultimates-design.md#8-presentation-placeholder): the preview now uses the element variant.
+
+From `51e4084` (M5a step 5) until the [M6](../superpowers/specs/2026-12-01-m6-loadout-design.md) fix, a player with an element got **no held heavy**: the upgrade read `hold` from the element variant, which has none. The M5 owner verdicts were therefore given without a heavy.

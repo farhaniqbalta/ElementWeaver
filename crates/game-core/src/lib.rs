@@ -12,6 +12,7 @@ pub mod loadout;
 pub mod manipulate;
 pub mod map;
 pub mod nav;
+pub mod offer;
 pub mod pack;
 pub mod phenomena;
 pub mod reaction;

@@ -5,6 +5,7 @@ use crate::action::{ActionId, ActionInstance, AimMode, Buffered, Combo, Phase, S
 use crate::clock::DT;
 use crate::command::{Command, CommandKind, CommandQueue};
 use crate::entity::{Entities, Entity, EntityId, Motion};
+use crate::loadout::Loadout;
 use crate::map::Collider;
 use crate::pack::{ArchetypeId, ElementId, Pack, TeamId};
 use crate::rng::Rng;
@@ -26,6 +27,9 @@ pub struct WorldConfig {
     /// Manipulate source selection model (M5 comparison): 0 = S1 ray then point,
     /// 1 = S2 point then point. A world setting, part of the state hash.
     pub manipulate_select: u8,
+    /// Holding a slot with a hold upgrade (M6 comparison): 0 = upgrade to heavy,
+    /// 1 = repeat the combo. A world setting, part of the state hash.
+    pub strike_hold: u8,
 }
 
 impl Default for WorldConfig {
@@ -36,17 +40,20 @@ impl Default for WorldConfig {
             seed: 1,
             cell_size: 32.0,
             manipulate_select: 0,
+            strike_hold: 0,
         }
     }
 }
 
-/// Benchmark diagnostics (wall-clock; never affects simulation).
+/// Diagnostics for benchmarks and telemetry; never affects simulation.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Diagnostics {
     pub nav_rebuilds: u64,
     pub nav_rebuild_us_last: f32,
     pub nav_rebuild_us_max: f32,
     pub nav_rebuild_us_total: f64,
+    /// Swap commands that changed an actor's active element (refused or no-op ones don't).
+    pub swaps: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -101,6 +108,20 @@ pub enum Event {
         verb: u8,
         source: Option<crate::field::FieldId>,
         pos: Vec2,
+    },
+    /// A special enemy died and left an element orb (M6).
+    OfferDropped {
+        serial: u32,
+        element: ElementId,
+        pos: Vec2,
+    },
+    /// An orb left the world. `actor` and `replaced` are set only when it was taken.
+    OfferEnded {
+        serial: u32,
+        element: ElementId,
+        reason: crate::offer::OfferEnd,
+        actor: EntityId,
+        replaced: Option<ElementId>,
     },
     /// A status started or ended on an actor.
     StatusChanged {
@@ -195,6 +216,9 @@ pub struct World {
     pub(crate) reactions: crate::reaction::ReactionState,
     /// Environment sources already spawned in this world (hashed).
     pub(crate) sources_spawned: bool,
+    /// Element orbs in serial order, and the next serial (M6, hashed).
+    pub(crate) offers: Vec<crate::offer::Offer>,
+    pub(crate) next_offer: u32,
 }
 
 impl World {
@@ -244,6 +268,8 @@ impl World {
             refused_fields: 0,
             reactions: crate::reaction::ReactionState::default(),
             sources_spawned: false,
+            offers: Vec::new(),
+            next_offer: 0,
         }
     }
 
@@ -255,9 +281,17 @@ impl World {
         self
     }
 
+    /// Set the hold mode (0 = heavy, 1 = repeat) on a fresh world, before its first
+    /// tick. It is part of the configuration and the state hash.
+    pub fn with_strike_hold(mut self, mode: u8) -> Self {
+        debug_assert_eq!(self.tick, 0, "configuration is fixed once the world runs");
+        self.cfg.strike_hold = mode.min(1);
+        self
+    }
+
     /// Replace an actor's carried elements on a fresh world (setup only, before the
     /// first tick; e.g. a sandbox pair choice). Capacity still applies; the first is
-    /// active. Runtime acquisition and swap rules arrive in M6.
+    /// active. During play the loadout changes only by swap commands and orb claims.
     pub fn set_loadout(&mut self, actor: EntityId, elements: &[ElementId]) {
         debug_assert_eq!(self.tick, 0, "loadout setup happens before the world runs");
         if let Some(l) = self
@@ -272,6 +306,34 @@ impl World {
                 }
             }
             *l = fresh;
+        }
+    }
+
+    /// The action a press on `slot` starts for the active element: the slot's base action,
+    /// or its element variant (combo links aside). UI previews and cooldowns read this.
+    pub fn slot_variant(&self, actor: EntityId, slot: SlotId) -> Option<ActionId> {
+        let e = self.entities.get(actor)?;
+        let arch = self.pack.archetype_def(e.archetype)?;
+        let base = arch.slots.get(slot.0 as usize).copied().flatten()?;
+        let element = e.loadout.as_ref().and_then(|l| l.active());
+        Some(self.pack.action_def(base)?.variant_for(base, element))
+    }
+
+    /// Whether the actor's base action for `slot` has a hold upgrade.
+    fn slot_has_hold(&self, actor: EntityId, slot: SlotId) -> bool {
+        self.entities
+            .get(actor)
+            .and_then(|e| self.pack.archetype_def(e.archetype))
+            .is_some_and(|a| has_hold(&self.pack, &a.slots, slot))
+    }
+
+    /// Ticks until `slot_variant` is off cooldown (0 = ready or no such slot).
+    pub fn slot_cooldown(&self, actor: EntityId, slot: SlotId) -> u64 {
+        let action = self.slot_variant(actor, slot);
+        let st = self.entities.get(actor).and_then(|e| e.actions.as_ref());
+        match (action, st) {
+            (Some(a), Some(st)) => st.ready_at(a).saturating_sub(self.tick),
+            _ => 0,
         }
     }
 
@@ -405,6 +467,11 @@ impl World {
         let amount = hit.amount.min(t.health);
         t.health -= amount;
         let dead = t.health == 0;
+        let orb = pack
+            .archetype_def(t.archetype)
+            .and_then(|a| a.offers_element)
+            .filter(|_| dead)
+            .map(|element| (element, t.pos));
         self.events.push(Event::Damaged {
             target: hit.target,
             owner: hit.owner,
@@ -417,6 +484,9 @@ impl World {
                 credited: hit.credited,
             });
             self.despawn(hit.target);
+        }
+        if let Some((element, pos)) = orb {
+            self.drop_offer(element, pos);
         }
         // Ultimate meter: the credited actor gains per point of damage actually dealt.
         let (rate, cap) = (
@@ -461,6 +531,9 @@ impl World {
             self.apply(*c);
         }
         self.cmd_buf = cmds;
+        // After commands (a claim on an orb's last tick succeeds) and before systems drop
+        // new ones. Only a command-applied kill (debug) drops one early enough to age now.
+        self.age_offers();
 
         self.run_spawner();
         self.think();
@@ -542,6 +615,7 @@ impl World {
         let pack = Arc::clone(&self.pack);
         let mut events = Vec::new();
         let mut starts: Vec<StartRequest> = Vec::new();
+        let repeat = self.cfg.strike_hold == 1;
 
         // A) own-state transitions only.
         for idx in 0..self.entities.capacity() as u32 {
@@ -590,8 +664,9 @@ impl World {
             }
             // Hold upgrade: still holding the slot that started the action.
             if let Some(cur) = &st.current {
-                let def = pack.action_def(cur.action).expect("pack action");
-                if let Some(h) = def.hold.filter(|h| cur.held && cur.t >= h.ticks) {
+                // From the base: element variants don't carry their own hold upgrade.
+                let def = pack.action_def(cur.base).expect("pack action");
+                if let Some(h) = def.hold.filter(|h| !repeat && cur.held && cur.t >= h.ticks) {
                     let action = variant(h.into);
                     if ready(st, &pack, action, tick) {
                         starts.push(StartRequest {
@@ -605,6 +680,20 @@ impl World {
                         });
                         continue;
                     }
+                }
+            }
+            // Repeat mode: a held slot presses again as soon as a tap could. One tick of
+            // buffer, so it never displaces or outlives a real press.
+            if repeat && st.buffer.is_none() {
+                let held = (0..archetype.slots.len() as u8)
+                    .map(SlotId)
+                    .find(|&s| st.is_held(s) && has_hold(&pack, &archetype.slots, s));
+                if let Some(slot) = held {
+                    st.buffer = Some(Buffered {
+                        slot,
+                        aim: st.held_aim,
+                        ticks_left: 1,
+                    });
                 }
             }
             if let Some(b) = st.buffer {
@@ -1064,6 +1153,7 @@ impl World {
                     && aim_x.is_finite()
                     && aim_y.is_finite();
                 let buffer_ticks = self.pack.rules().input_buffer_ticks.max(1);
+                let holds = valid && self.slot_has_hold(c.actor, slot);
                 if let Some(st) = self
                     .entities
                     .get_mut(c.actor)
@@ -1071,6 +1161,9 @@ impl World {
                     .filter(|_| valid)
                 {
                     st.held |= 1 << slot.0;
+                    if holds {
+                        st.held_aim = Vec2::new(aim_x, aim_y);
+                    }
                     st.buffer = Some(Buffered {
                         slot,
                         aim: Vec2::new(aim_x, aim_y),
@@ -1096,6 +1189,15 @@ impl World {
                 let raw = Vec2::new(aim_x, aim_y);
                 if !(aim_x.is_finite() && aim_y.is_finite()) || raw.length_squared() <= 1e-12 {
                     return;
+                }
+                if self.slot_has_hold(c.actor, slot) {
+                    if let Some(st) = self
+                        .entities
+                        .get_mut(c.actor)
+                        .and_then(|e| e.actions.as_mut())
+                    {
+                        st.held_aim = raw;
+                    }
                 }
                 let windup = self
                     .entities
@@ -1125,13 +1227,11 @@ impl World {
                 }
             }
             CommandKind::SelectElement { index } => {
-                if let Some(l) = self
-                    .entities
-                    .get_mut(c.actor)
-                    .and_then(|e| e.loadout.as_mut())
-                {
-                    l.select(index as usize);
-                }
+                self.swap(c.actor, |l| l.select(index as usize));
+            }
+            CommandKind::CycleElement => self.swap(c.actor, Loadout::cycle),
+            CommandKind::AcceptOffer { serial, replace } => {
+                self.take_offer(c.actor, serial, replace as usize);
             }
             CommandKind::ClearInput => {
                 if let Some(e) = self.entities.get_mut(c.actor) {
@@ -1165,6 +1265,22 @@ impl World {
                     }
                 }
             }
+        }
+    }
+
+    /// Apply a swap to `actor`'s loadout, counting it only if the active element moved.
+    fn swap(&mut self, actor: EntityId, change: impl FnOnce(&mut Loadout) -> bool) {
+        let Some(l) = self
+            .entities
+            .get_mut(actor)
+            .and_then(|e| e.loadout.as_mut())
+        else {
+            return;
+        };
+        let before = l.active_index();
+        change(l);
+        if l.active_index() != before {
+            self.diagnostics.swaps += 1;
         }
     }
 
@@ -1243,6 +1359,7 @@ impl World {
         }
         mix(c.seed as u64);
         mix(c.manipulate_select as u64);
+        mix(c.strike_hold as u64);
         mix(self.pack.fingerprint());
         mix(self.map.map_or(u64::MAX, |m| m as u64));
         mix(self.obstacles.len() as u64);
@@ -1282,6 +1399,15 @@ impl World {
         self.fields.hash_into(&mut mix);
         self.reactions.hash_into(&mut mix);
         mix(self.sources_spawned as u64);
+        mix(self.next_offer as u64);
+        mix(self.offers.len() as u64);
+        for o in &self.offers {
+            mix(o.serial as u64);
+            mix(o.element.0 as u64);
+            mix(o.pos.x.to_bits() as u64);
+            mix(o.pos.y.to_bits() as u64);
+            mix(o.remaining as u64);
+        }
         mix(self.entities.len() as u64);
         for (id, e) in self.entities.iter() {
             mix(((id.index as u64) << 32) | id.generation as u64);
@@ -1338,6 +1464,8 @@ impl World {
                 None => mix(u64::MAX - 1),
                 Some(a) => {
                     mix(a.held as u64);
+                    mix(a.held_aim.x.to_bits() as u64);
+                    mix(a.held_aim.y.to_bits() as u64);
                     mix(a.meter.to_bits() as u64);
                     match &a.current {
                         None => mix(u64::MAX),
@@ -1437,6 +1565,15 @@ fn continuity_target(st: &crate::action::ActionState, slot: SlotId, tick: u64) -
                 .filter(|cb| cb.slot == slot && tick <= cb.until)
                 .and_then(|cb| cb.target)
         })
+}
+
+fn has_hold(pack: &Pack, slots: &[Option<ActionId>], slot: SlotId) -> bool {
+    slots
+        .get(slot.0 as usize)
+        .copied()
+        .flatten()
+        .and_then(|a| pack.action_def(a))
+        .is_some_and(|d| d.hold.is_some())
 }
 
 /// Off cooldown and affordable.
@@ -1886,7 +2023,7 @@ mod tests {
                 .element
         };
         assert_eq!(bound(&w), Some(fire));
-        // Stub swap mid-action (M6 adds swap commands and rules).
+        // Swap mid-action, written directly to the loadout.
         w.entities
             .get_mut(p)
             .unwrap()

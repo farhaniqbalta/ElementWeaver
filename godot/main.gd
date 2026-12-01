@@ -6,7 +6,7 @@ extends Node2D
 
 const SAMPLE_FRAMES := 600
 const JOY_RADIUS := 120.0
-# Contract v5 strides (docs/contracts/snapshot-v7.md); MultiMesh 2D transform + colour.
+# Snapshot strides (docs/contracts/snapshot-v8.md); MultiMesh 2D transform + colour.
 const INT_STRIDE := 12
 const FLOAT_STRIDE := 11
 const EVENT_STRIDE := 8
@@ -18,12 +18,17 @@ const EV_DESPAWNED := 1
 const EV_DAMAGED := 2
 const EV_DIED := 3
 const EV_ACTION_STARTED := 4
+const EV_OFFER_ENDED := 12
+const TOOLBAR_BOTTOM := 148.0 # two rows of dev buttons
+const OFFER_STRIDE := 5
+const OFFER_BLINK_TICKS := 300 # an orb blinks during its last 5 s
 const MAP := "graybox"
 const SLOT_KEYS := {"strike": KEY_J, "control": KEY_K, "manipulate": KEY_L, "dodge": KEY_SPACE, "ultimate": KEY_U}
 # Placeholder visual table (presentation data, not gameplay): archetype name -> colour.
 const ARCHETYPE_COLORS := {
 	"player": Color(0.3, 0.8, 1.0), "bench_player": Color(0.3, 0.8, 1.0),
 	"swarm": Color(1.0, 0.58, 0.2), "rusher": Color(0.95, 0.15, 0.4), "bulwark": Color(0.72, 0.5, 0.3), "spitter": Color(0.55, 0.9, 0.35),
+	"carrier_fire": Color(0.72, 0.5, 0.3), "carrier_water": Color(0.72, 0.5, 0.3), "carrier_earth": Color(0.72, 0.5, 0.3), "carrier_air": Color(0.72, 0.5, 0.3),
 	"dummy": Color(0.6, 0.6, 0.6), "bouncer": Color(1.0, 0.45, 0.2)}
 
 
@@ -77,6 +82,13 @@ var end_panel := PanelContainer.new()
 var end_label := Label.new()
 var pressure_button: Button
 var select_button: Button
+var hold_button: Button
+var strike_hold := 0 # M6 comparison: 0 = hold for heavy, 1 = hold to repeat
+const HOLD_NAMES := ["heavy", "repeat"]
+var carrier_elements := {} # archetype index -> element its orb carries
+# Latest snapshot, for the world overlays in _draw.
+var last_ints := PackedInt32Array()
+var last_floats := PackedFloat32Array()
 var shake_button: Button
 var pair_button: Button
 # Sandbox/testing pair choice (M5b six-pair check); applies on restart.
@@ -147,6 +159,9 @@ func _ready() -> void:
 	var colors := PackedColorArray()
 	for i in sim.archetype_count():
 		colors.append(ARCHETYPE_COLORS.get(sim.archetype_name(i), Color.WHITE))
+		var drops: String = sim.archetype_offer(i)
+		if drops != "":
+			carrier_elements[i] = drops
 		if sim.archetype_name(i) == "rusher":
 			rusher_arch = i
 	sim.set_archetype_colors(colors)
@@ -200,7 +215,8 @@ func _ready() -> void:
 	pad.slot_pressed.connect(_on_slot_pressed)
 	pad.slot_aimed.connect(func(slot: int, aim: Vector2) -> void: sim.submit_slot_aim(slot, aim))
 	pad.slot_released.connect(_on_slot_released)
-	pad.element_selected.connect(func(i: int) -> void: sim.submit_select_element(i))
+	pad.swap_pressed.connect(_swap)
+	pad.offer_chosen.connect(func(serial: int, index: int) -> void: sim.submit_accept_offer(serial, index))
 	$UI.add_child(pad)
 	$UI.add_child(joy)
 	add_child(camera)
@@ -231,11 +247,12 @@ func _build_ui() -> void:
 	var ui := CanvasLayer.new()
 	ui.name = "UI"
 	add_child(ui)
-	label.position = Vector2(16, 96)
+	label.position = Vector2(16, TOOLBAR_BOTTOM + 8)
 	label.add_theme_font_size_override("font_size", 18)
 	ui.add_child(label)
-	var box := HBoxContainer.new()
+	var box := HFlowContainer.new() # wraps: the dev toolbar is wider than the screen
 	box.position = Vector2(16, 12)
+	box.custom_minimum_size.x = get_viewport_rect().size.x - 32.0
 	ui.add_child(box)
 	for f in fixtures:
 		_button(box, f.capitalize(), _start_fixture.bind(f))
@@ -245,6 +262,7 @@ func _build_ui() -> void:
 	_button(box, "Nav", func() -> void: show_nav = not show_nav)
 	_button(box, "Spawns", func() -> void: show_spawns = not show_spawns)
 	select_button = _button(box, "Select: S1", _cycle_select)
+	hold_button = _button(box, "Hold: Heavy", _cycle_hold)
 	shake_button = _button(box, "Shake", _cycle_shake)
 	pair_button = _button(box, "Pair: Fire/Water", _cycle_pair)
 	_button(box, "Bench", _start_bench)
@@ -323,7 +341,7 @@ func _set_field_styles() -> void:
 
 
 ## Manipulate source selection comparison (applies by restarting the current setup).
-## Element pair for testing all six pairs (sandbox/testing; loadout rules arrive in M6).
+## Starting element pair, for testing all six pairs (sandbox/testing).
 func _cycle_pair() -> void:
 	pair_index = (pair_index + 1) % PAIRS.size()
 	var pair: Array = PAIRS[pair_index]
@@ -365,6 +383,18 @@ func _cycle_select() -> void:
 	sim.set_manipulate_select(manipulate_select)
 	select_button.text = "Select: S%d" % (manipulate_select + 1)
 	_restart()
+
+
+func _cycle_hold() -> void:
+	strike_hold = 1 - strike_hold
+	sim.set_strike_hold(strike_hold)
+	hold_button.text = "Hold: %s" % String(HOLD_NAMES[strike_hold]).capitalize()
+	_restart()
+
+
+func _swap() -> void:
+	sim.submit_cycle_element()
+	tele.swap_presses += 1 # successful swaps are counted by the core (diagnostics)
 
 
 func _start_fixture(name: String) -> void:
@@ -419,12 +449,8 @@ func _after_world_change() -> void:
 	player_action_kills = 0
 	rusher_keys.clear()
 	tele = {"kills": 0, "damage_taken": 0, "player_actions": 0, "hits": 0, "max_hits": 0,
-		"multi_hit_actions": 0, "multi_kill_actions": 0, "rusher_lunges": 0, "rusher_hits": 0, "dodges": 0}
+		"multi_hit_actions": 0, "multi_kill_actions": 0, "rusher_lunges": 0, "rusher_hits": 0, "dodges": 0, "swap_presses": 0, "offers_taken": 0, "offers_expired": 0}
 	_clear_local_input()
-	# Dev builds start with two stub elements to switch between (M3b prototype).
-	if sim.has_debug_commands():
-		sim.call("debug_grant_element", "fire")
-		sim.call("debug_grant_element", "water")
 
 
 func _end_run(outcome: String) -> void:
@@ -435,10 +461,11 @@ func _end_run(outcome: String) -> void:
 	if player_action_hits >= 0:
 		_close_player_action()
 	var rs: Dictionary = sim.run_stats() # tick-sampled maxima (core state after every tick)
-	var line := "run pair=%s select=S%d fixture=%s pressure=%s seed=%d outcome=%s secs=%.1f kills=%d damage_taken=%d player_actions=%d hits=%d max_hits=%d multi_hit_actions=%d multi_kill_actions=%d rusher_lunges=%d rusher_hits=%d dodges=%d max_near60=%d max_enclosure=%d/8 max_committed=%d reactions=%d" % [
+	var line := "run pair=%s select=S%d fixture=%s pressure=%s seed=%d outcome=%s secs=%.1f kills=%d damage_taken=%d player_actions=%d hits=%d max_hits=%d multi_hit_actions=%d multi_kill_actions=%d rusher_lunges=%d rusher_hits=%d dodges=%d max_near60=%d max_enclosure=%d/8 max_committed=%d reactions=%d hold=%s swap_presses=%d swaps=%d offers_taken=%d offers_expired=%d" % [
 		"/".join(sim.player_elements()), sim.manipulate_select() + 1, fixture, pressure, seed, outcome, secs, tele.kills, tele.damage_taken, tele.player_actions, tele.hits,
 		tele.max_hits, tele.multi_hit_actions, tele.multi_kill_actions, tele.rusher_lunges, tele.rusher_hits, tele.dodges,
-		rs.max_near60, rs.max_enclosure, rs.max_committed, sim.reaction_stats().executed]
+		rs.max_near60, rs.max_enclosure, rs.max_committed, sim.reaction_stats().executed,
+		HOLD_NAMES[sim.strike_hold()], tele.swap_presses, sim.diagnostics().swaps, tele.offers_taken, tele.offers_expired]
 	print(line)
 	var path := "user://playtest_runs.txt"
 	var f := FileAccess.open(path, FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE)
@@ -505,6 +532,7 @@ func _process(delta: float) -> void:
 		cooldowns.append(sim.player_slot_cooldown(i))
 	pad.update_state(cooldowns, sim.player_meter_fraction())
 	pad.set_elements(sim.player_elements(), sim.player_active_element())
+	pad.set_offer(sim.player_offer() if mode != "bench" else {})
 
 	var t0 := Time.get_ticks_usec()
 	var buf: PackedFloat32Array = sim.transform_buffer()
@@ -522,6 +550,8 @@ func _process(delta: float) -> void:
 	var ints: PackedInt32Array = sim.entity_ints()
 	var floats: PackedFloat32Array = sim.entity_floats()
 	snapshot_usec = Time.get_ticks_usec() - t0
+	last_ints = ints
+	last_floats = floats
 	_sample_latency(ints)
 	feedback.update_frame(delta, events, ints, floats, player_key)
 	if mode == "encounter":
@@ -550,8 +580,8 @@ func _update_label() -> void:
 	var els: PackedStringArray = sim.player_elements()
 	var active: int = sim.player_active_element()
 	var el := els[active] if active >= 0 and active < els.size() else "-"
-	label.text = "%s | element %s | select S%d | fields %d reactions %d\nFPS %d | frame p50 %.2f p99 %.2f ms | sim %.0f us | buffer %.0f us | snapshot %.0f us | feedback %.0f us\nnav rebuilds %d (last %.0f us, max %.0f us) | near %d enclosure %d/8 | events %d\ntouches %d (peak %d) | press->active %s" % [
-		enc, el, sim.manipulate_select() + 1, rx.fields, rx.executed, Engine.get_frames_per_second(), p50, p99, sim_usec, bridge_usec, snapshot_usec,
+	label.text = "%s | element %s | select S%d hold %s | fields %d reactions %d\nFPS %d | frame p50 %.2f p99 %.2f ms | sim %.0f us | buffer %.0f us | snapshot %.0f us | feedback %.0f us\nnav rebuilds %d (last %.0f us, max %.0f us) | near %d enclosure %d/8 | events %d\ntouches %d (peak %d) | press->active %s" % [
+		enc, el, sim.manipulate_select() + 1, HOLD_NAMES[sim.strike_hold()], rx.fields, rx.executed, Engine.get_frames_per_second(), p50, p99, sim_usec, bridge_usec, snapshot_usec,
 		feedback.update_usec + feedback.draw_usec, d.nav_rebuilds, d.nav_rebuild_us_last, d.nav_rebuild_us_max,
 		pr.x, pr.y, event_count, touches.size(), touch_peak, _latency_text()]
 
@@ -570,6 +600,12 @@ func _track_run(events: PackedInt32Array, _ints: PackedInt32Array) -> void:
 			rusher_keys[a] = true
 		elif t == EV_DESPAWNED:
 			rusher_keys.erase(a)
+		elif t == EV_OFFER_ENDED:
+			var reason := events[i + 4] # 0 expired, 1 taken, 2 evicted
+			if reason == 1 and a == player_key:
+				tele.offers_taken += 1
+			elif reason == 0:
+				tele.offers_expired += 1
 		elif t == EV_DIED and b == player_key:
 			tele.kills += 1
 			if player_action_hits >= 0:
@@ -779,7 +815,18 @@ func _sample_latency(ints: PackedInt32Array) -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
-	if k == null or k.echo or not key_slots.has(k.keycode) or mode == "bench":
+	if k == null or k.echo or mode == "bench":
+		return
+	if k.keycode == KEY_Q:
+		if k.pressed:
+			_swap()
+		return
+	if k.keycode == KEY_1 or k.keycode == KEY_2:
+		var offer: Dictionary = sim.player_offer()
+		if k.pressed and not offer.is_empty():
+			sim.submit_accept_offer(offer.serial, 0 if k.keycode == KEY_1 else 1)
+		return
+	if not key_slots.has(k.keycode):
 		return
 	if k.pressed:
 		_on_slot_pressed(key_slots[k.keycode])
@@ -798,7 +845,7 @@ func _input(event: InputEvent) -> void:
 		return # the pad owns this finger
 	# Virtual joystick: first touch on the left half of the screen.
 	if event is InputEventScreenTouch:
-		if event.pressed and joy_touch == -1 and event.position.x < get_viewport_rect().size.x * 0.5 and event.position.y > 90:
+		if event.pressed and joy_touch == -1 and event.position.x < get_viewport_rect().size.x * 0.5 and event.position.y > TOOLBAR_BOTTOM:
 			joy_touch = event.index
 			joy_origin = event.position
 			joy_vec = Vector2.ZERO
@@ -828,8 +875,57 @@ func _draw() -> void:
 		for n in spawn_points:
 			draw_arc(spawn_points[n], 26.0, 0, TAU, 24, Color(0.5, 1.0, 0.5, 0.8), 3.0)
 			draw_string(font, spawn_points[n] + Vector2(-24, -32), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.5, 1.0, 0.5))
+	_draw_orbs()
+	_draw_carrier_rings()
 	if sim.player_alive():
 		draw_arc(sim.player_position(), 18.0, 0, TAU, 32, Color(0.3, 0.8, 1.0), 3.0)
+		_draw_old_element_ring()
+
+
+## Element orbs: a coloured disc with the initial, blinking shortly before it expires.
+func _draw_orbs() -> void:
+	var orbs: PackedFloat32Array = sim.offers_buffer()
+	var font := ThemeDB.fallback_font
+	for i in range(0, orbs.size(), OFFER_STRIDE):
+		var left := int(orbs[i + 4])
+		if left < OFFER_BLINK_TICKS and (left / 8) % 2 != 0:
+			continue
+		var element: String = sim.element_name(int(orbs[i + 1]))
+		var at := Vector2(orbs[i + 2], orbs[i + 3])
+		draw_circle(at, 12.0, pad.ELEMENT_COLORS.get(element, Color.WHITE))
+		draw_arc(at, 12.0, 0, TAU, 24, Color.WHITE, 2.0)
+		draw_string(font, at + Vector2(-5, 6), element.substr(0, 1).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.BLACK)
+
+
+## Special enemies wear a ring in the colour of the orb they drop.
+## shortcut: current-tick position, not interpolated like the bodies; interpolate if the
+## ring visibly trails them on the device.
+func _draw_carrier_rings() -> void:
+	for i in last_ints.size() / INT_STRIDE:
+		var archetype := last_ints[i * INT_STRIDE + 2]
+		if not carrier_elements.has(archetype):
+			continue
+		var f := i * FLOAT_STRIDE
+		var at := Vector2(last_floats[f], last_floats[f + 1])
+		draw_arc(at, 24.0, 0, TAU, 32, pad.ELEMENT_COLORS.get(carrier_elements[archetype], Color.WHITE), 3.0)
+
+
+## An attack keeps the element it started with: ring the player in it while it differs
+## from the one in hand (M6-D02).
+func _draw_old_element_ring() -> void:
+	var els: PackedStringArray = sim.player_elements()
+	var active: int = sim.player_active_element()
+	if active < 0 or active >= els.size():
+		return
+	for i in last_ints.size() / INT_STRIDE:
+		var o := i * INT_STRIDE
+		if Vector2i(last_ints[o], last_ints[o + 1]) != player_key:
+			continue
+		var bound: String = sim.element_name(last_ints[o + 9])
+		if last_ints[o + 6] >= 0 and bound != "" and bound != els[active]:
+			var f := i * FLOAT_STRIDE
+			draw_arc(Vector2(last_floats[f], last_floats[f + 1]), 24.0, 0, TAU, 32, pad.ELEMENT_COLORS.get(bound, Color.WHITE), 4.0)
+		return
 
 
 ## Flow-field debug view (small class): arrows per walkable cell, dark unwalkable cells.

@@ -68,7 +68,7 @@ The player carries two elements, switches between them deliberately, and can occ
 - Restarting restores the starting pair (the sandbox pair selector still sets it).
 
 ### Offer buttons
-- Bottom centre, only while an offer is eligible: the offered element's name with **Replace <A>** and **Replace <B>**. Keys **1** and **2**.
+- Bottom centre, stacked just right of the midline so a left thumb reaching for the joystick can't land on them (found in planning), only while an offer is eligible: the offered element's name with **Replace <A>** and **Replace <B>**. Keys **1** and **2**.
 - They fire on release inside the same button, and only for a touch that began on it, so a finger already on screen can't accept (builder's call).
 - Fingers on them never drive the joystick. Pause and focus loss clear them with other input.
 - The orb blinks during its last 5 s.

@@ -1,8 +1,9 @@
 //! M6 loadout tests: swapping, element orbs and the repeat hold mode.
 //! Uses only the public command/event API, like the bridge.
 
-use game_core::testing::test_world;
-use game_core::{Command, CommandKind, ElementId, EntityId, Event, Vec2, World};
+use game_core::offer::OfferEnd;
+use game_core::testing::{test_map_world, test_world};
+use game_core::{Command, CommandKind, ElementId, EntityId, Event, Hit, Vec2, World};
 
 fn spawn(w: &mut World, name: &str, x: f32, y: f32) -> EntityId {
     let a = w.pack().archetype(name).unwrap();
@@ -198,4 +199,260 @@ fn cycle_needs_two_elements() {
     assert!(l.grant(ElementId(1)));
     assert!(l.cycle());
     assert_eq!(l.active(), Some(ElementId(1)));
+}
+
+// --- element orbs ---
+
+fn kill(w: &mut World, by: EntityId, target: EntityId) {
+    let team = w.entity(by).map(|e| e.team);
+    w.deal_damage(Hit {
+        target,
+        amount: 1000,
+        owner: by,
+        owner_team: team,
+        credited: by,
+        meter: false,
+    });
+}
+
+/// Kill a carrier at (x, y) and return its orb's serial.
+fn drop_orb(w: &mut World, p: EntityId, name: &str, x: f32, y: f32) -> u32 {
+    let c = spawn(w, name, x, y);
+    kill(w, p, c);
+    w.offers().last().unwrap().serial
+}
+
+fn carried(w: &World, p: EntityId) -> Vec<ElementId> {
+    w.entity(p)
+        .unwrap()
+        .loadout
+        .as_ref()
+        .unwrap()
+        .elements()
+        .to_vec()
+}
+
+fn accept(w: &mut World, p: EntityId, serial: u32, replace: u8) {
+    submit(w, p, CommandKind::AcceptOffer { serial, replace });
+}
+
+fn events(w: &mut World) -> Vec<Event> {
+    let mut ev = Vec::new();
+    w.drain_events(&mut ev);
+    ev
+}
+
+#[test]
+fn death_drops_an_orb() {
+    let (mut w, p) = setup();
+    let serial = drop_orb(&mut w, p, "carrier_earth", 540.0, 500.0);
+    let earth = el(&w, "earth");
+    let pos = Vec2::new(540.0, 500.0);
+    assert_eq!(w.offers().len(), 1);
+    let o = w.offers()[0];
+    assert_eq!((o.element, o.pos, o.remaining), (earth, pos, 1800));
+    assert!(events(&mut w).contains(&Event::OfferDropped {
+        serial,
+        element: earth,
+        pos
+    }));
+}
+
+#[test]
+fn non_damage_despawn_drops_nothing() {
+    let (mut w, _) = setup();
+    let c = spawn(&mut w, "carrier_earth", 540.0, 500.0);
+    w.despawn(c);
+    assert!(w.offers().is_empty());
+}
+
+#[test]
+fn accept_replaces_in_place_and_keeps_the_active_index() {
+    for (index, expected, in_hand) in [
+        (0, ["earth", "fire"], "earth"),
+        (1, ["water", "earth"], "water"),
+    ] {
+        let (mut w, p) = setup();
+        let old = carried(&w, p)[index as usize];
+        let serial = drop_orb(&mut w, p, "carrier_earth", 540.0, 500.0);
+        accept(&mut w, p, serial, index);
+        w.step();
+        assert_eq!(carried(&w, p), expected.map(|n| el(&w, n)));
+        assert_eq!(active(&w, p), el(&w, in_hand));
+        assert!(w.offers().is_empty());
+        let element = el(&w, "earth");
+        assert!(events(&mut w).contains(&Event::OfferEnded {
+            serial,
+            element,
+            reason: OfferEnd::Taken,
+            actor: p,
+            replaced: Some(old),
+        }));
+    }
+}
+
+#[test]
+fn ignored_offer_changes_nothing() {
+    let (mut w, p) = setup();
+    let before = carried(&w, p);
+    drop_orb(&mut w, p, "carrier_earth", 540.0, 500.0);
+    steps(&mut w, 10);
+    assert_eq!(carried(&w, p), before);
+    assert_eq!(w.offers().len(), 1);
+}
+
+#[test]
+fn refused_claims_change_nothing() {
+    let (mut w, p) = setup();
+    let before = carried(&w, p);
+    let far = drop_orb(&mut w, p, "carrier_earth", 700.0, 500.0);
+    let held = drop_orb(&mut w, p, "carrier_water", 530.0, 500.0);
+    let near = drop_orb(&mut w, p, "carrier_earth", 540.0, 500.0);
+    for (serial, index) in [(far, 0), (held, 1), (near, 2), (999, 0)] {
+        accept(&mut w, p, serial, index);
+        w.step();
+        assert_eq!(carried(&w, p), before, "claim ({serial}, {index})");
+        assert_eq!(w.offers().len(), 3);
+    }
+    w.despawn(p);
+    assert_eq!(w.eligible_offer(p), None);
+    accept(&mut w, p, near, 0);
+    w.step();
+    assert_eq!(w.offers().len(), 3);
+}
+
+#[test]
+fn one_element_loadout_only_replaces_index_zero() {
+    let mut w = test_world();
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    let water = el(&w, "water");
+    w.set_loadout(p, &[water]);
+    let serial = drop_orb(&mut w, p, "carrier_earth", 540.0, 500.0);
+    accept(&mut w, p, serial, 1);
+    w.step();
+    assert_eq!(carried(&w, p), [water]);
+    accept(&mut w, p, serial, 0);
+    w.step();
+    assert_eq!(carried(&w, p), [el(&w, "earth")]);
+}
+
+#[test]
+fn first_claim_wins() {
+    let (mut w, a) = setup();
+    let b = spawn(&mut w, "player", 580.0, 500.0);
+    let els = [el(&w, "water"), el(&w, "fire")];
+    w.set_loadout(b, &els);
+    let serial = drop_orb(&mut w, a, "carrier_earth", 540.0, 500.0);
+    accept(&mut w, b, serial, 0);
+    accept(&mut w, a, serial, 0);
+    w.step();
+    assert_eq!(carried(&w, b), [el(&w, "earth"), el(&w, "fire")]);
+    assert_eq!(carried(&w, a), els);
+}
+
+#[test]
+fn expires_on_the_exact_tick() {
+    let (mut w, p) = setup();
+    let serial = drop_orb(&mut w, p, "carrier_earth", 540.0, 500.0);
+    steps(&mut w, 1799);
+    assert_eq!(w.offers()[0].remaining, 1);
+    events(&mut w);
+    w.step();
+    assert!(w.offers().is_empty());
+    let element = el(&w, "earth");
+    assert!(events(&mut w).contains(&Event::OfferEnded {
+        serial,
+        element,
+        reason: OfferEnd::Expired,
+        actor: EntityId::NONE,
+        replaced: None,
+    }));
+}
+
+#[test]
+fn claim_on_the_last_tick_succeeds() {
+    let (mut w, p) = setup();
+    let serial = drop_orb(&mut w, p, "carrier_earth", 540.0, 500.0);
+    steps(&mut w, 1799);
+    accept(&mut w, p, serial, 0);
+    w.step();
+    assert_eq!(carried(&w, p)[0], el(&w, "earth"));
+}
+
+#[test]
+fn cap_evicts_the_oldest() {
+    let (mut w, p) = setup();
+    let first = drop_orb(&mut w, p, "carrier_earth", 100.0, 100.0);
+    for i in 1..9 {
+        drop_orb(&mut w, p, "carrier_earth", 100.0 + 40.0 * i as f32, 100.0);
+    }
+    assert_eq!(w.offers().len(), 8);
+    assert!(w.offers().iter().all(|o| o.serial != first));
+    assert!(events(&mut w).iter().any(|e| matches!(
+        *e,
+        Event::OfferEnded { serial, reason: OfferEnd::Evicted, .. } if serial == first
+    )));
+}
+
+#[test]
+fn nearest_eligible_orb_wins_then_lowest_serial() {
+    let (mut w, p) = setup();
+    drop_orb(&mut w, p, "carrier_water", 505.0, 500.0); // carried: not eligible
+    drop_orb(&mut w, p, "carrier_earth", 550.0, 500.0);
+    let left = drop_orb(&mut w, p, "carrier_earth", 470.0, 500.0);
+    drop_orb(&mut w, p, "carrier_earth", 530.0, 500.0); // same distance, newer
+    assert_eq!(w.eligible_offer(p).map(|o| o.serial), Some(left));
+}
+
+#[test]
+fn starting_an_encounter_clears_orbs() {
+    let mut w = test_map_world();
+    let p = spawn(&mut w, "player", 500.0, 800.0);
+    drop_orb(&mut w, p, "carrier_earth", 540.0, 800.0);
+    let enc = w.pack().encounter("test_single").unwrap();
+    assert!(w.start_encounter(enc, None));
+    assert!(w.offers().is_empty());
+}
+
+#[test]
+fn effects_survive_replacement() {
+    let (mut w, p) = setup();
+    cycle(&mut w, p);
+    press(&mut w, p, "control");
+    steps(&mut w, 10);
+    let placed = |w: &World| -> Vec<_> {
+        w.fields()
+            .iter()
+            .map(|(_, f)| (f.def, f.owner, f.owner_team, f.credited))
+            .collect()
+    };
+    let before = placed(&w);
+    assert_eq!(before.len(), 1);
+    let at = w.entity(p).unwrap().pos;
+    let serial = drop_orb(&mut w, p, "carrier_earth", at.x + 40.0, at.y);
+    accept(&mut w, p, serial, 1);
+    w.step();
+    assert_eq!(carried(&w, p), [el(&w, "water"), el(&w, "earth")]);
+    assert_eq!(placed(&w), before);
+}
+
+#[test]
+fn orbs_are_hashed_and_replay() {
+    let run = |x: f32, claim: bool| {
+        let (mut w, p) = setup();
+        let serial = drop_orb(&mut w, p, "carrier_earth", x, 500.0);
+        cycle(&mut w, p);
+        if claim {
+            accept(&mut w, p, serial, 0);
+        }
+        steps(&mut w, 5);
+        w.state_hash()
+    };
+    assert_eq!(run(540.0, true), run(540.0, true));
+    assert_ne!(run(540.0, true), run(540.0, false));
+    assert_ne!(
+        run(540.0, false),
+        run(541.0, false),
+        "orb position is state"
+    );
 }

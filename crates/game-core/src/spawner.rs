@@ -101,6 +101,7 @@ impl World {
         for id in leftovers {
             self.despawn(id);
         }
+        self.offers.clear();
         self.pressure = pressure;
         if def.sources {
             self.spawn_sources();

@@ -49,6 +49,16 @@ impl Loadout {
         n > 1 && self.select((self.active + 1) % n)
     }
 
+    /// Put `e` at `index`, keeping the active index; false for a bad index or an element
+    /// already carried.
+    pub fn replace(&mut self, index: usize, e: ElementId) -> bool {
+        let ok = index < self.elements.len() && !self.elements.contains(&e);
+        if ok {
+            self.elements[index] = e;
+        }
+        ok
+    }
+
     pub fn active_index(&self) -> usize {
         self.active
     }

@@ -54,6 +54,10 @@ pub struct Rules {
     pub max_lineage_depth: u32,
     /// Slots of `max_phenomena` only `source` phenomena may use (R51-C02).
     pub reserved_phenomena: u32,
+    /// Element orbs (M6): lifetime, claim distance and how many can exist at once.
+    pub offer_lifetime_ticks: u32,
+    pub offer_radius: f32,
+    pub max_offers: u32,
 }
 
 impl Default for Rules {
@@ -73,6 +77,9 @@ impl Default for Rules {
             max_deferred_reactions: 64,
             max_lineage_depth: 4,
             reserved_phenomena: 0,
+            offer_lifetime_ticks: 1800,
+            offer_radius: 60.0,
+            max_offers: 8,
         }
     }
 }
@@ -88,6 +95,8 @@ pub struct Archetype {
     pub elements: Vec<ElementId>,
     /// Base action per slot (index = SlotId); None = slot unused by this archetype.
     pub slots: Vec<Option<ActionId>>,
+    /// A special enemy: dying from damage leaves an orb of this element (M6).
+    pub offers_element: Option<ElementId>,
     /// Present for AI-driven archetypes.
     pub ai: Option<AiDef>,
 }
@@ -262,6 +271,8 @@ struct RawArchetype {
     loadout_capacity: u8,
     #[serde(default)]
     elements: Vec<String>,
+    #[serde(default)]
+    offers_element: Option<String>,
     /// slot name -> base action id
     #[serde(default)]
     slots: BTreeMap<String, String>,
@@ -358,6 +369,16 @@ impl Pack {
                  max_phenomena in [1, 4096], max_reaction_candidates in [1, 4096], \
                  max_reactions_per_tick in [1, 1024], max_deferred_reactions <= 1024, \
                  max_lineage_depth in [1, 16]"
+                    .into(),
+            );
+        }
+        if r.offer_lifetime_ticks == 0
+            || !(r.offer_radius > 0.0 && r.offer_radius <= 1024.0)
+            || !(1..=64).contains(&r.max_offers)
+        {
+            errors.push(
+                "rules: offer_lifetime_ticks >= 1, offer_radius in (0, 1024], \
+                 max_offers in [1, 64]"
                     .into(),
             );
         }
@@ -494,7 +515,15 @@ impl Pack {
                     a.loadout_capacity
                 ));
             }
+            let offers_element = a.offers_element.as_ref().and_then(|el| {
+                let i = element_names.iter().position(|e| e == el);
+                if i.is_none() {
+                    errors.push(format!("{at}: offers_element: unknown element {el:?}"));
+                }
+                i.map(|i| ElementId(i as u16))
+            });
             archetypes.push(Archetype {
+                offers_element,
                 elements: start,
                 name: a.id.clone(),
                 ai,
@@ -916,5 +945,34 @@ mod tests {
             TEST_PACK_JSON.replace(r#""auto_aim_cone_deg": 120"#, r#""auto_aim_cone_deg": 0"#);
         assert_ne!(bad, TEST_PACK_JSON);
         assert!(errors_for(&bad)[0].contains("rules:"));
+    }
+
+    #[test]
+    fn offer_pack_fields_are_validated() {
+        let bad = TEST_PACK_JSON.replacen(
+            "\"offers_element\": \"earth\"",
+            "\"offers_element\": \"void\"",
+            1,
+        );
+        assert!(errors_for(&bad)
+            .iter()
+            .any(|e| e.contains("offers_element")));
+        for field in [
+            "\"offer_lifetime_ticks\": 0",
+            "\"offer_radius\": 0",
+            "\"offer_radius\": 1025",
+            "\"max_offers\": 0",
+            "\"max_offers\": 65",
+        ] {
+            let bad = TEST_PACK_JSON.replacen(
+                "\"friendly_fire\": false,",
+                &format!("\"friendly_fire\": false, {field},"),
+                1,
+            );
+            assert!(
+                errors_for(&bad).iter().any(|e| e.contains("max_offers")),
+                "{field}"
+            );
+        }
     }
 }

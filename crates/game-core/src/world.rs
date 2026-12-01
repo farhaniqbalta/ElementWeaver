@@ -102,6 +102,20 @@ pub enum Event {
         source: Option<crate::field::FieldId>,
         pos: Vec2,
     },
+    /// A special enemy died and left an element orb (M6).
+    OfferDropped {
+        serial: u32,
+        element: ElementId,
+        pos: Vec2,
+    },
+    /// An orb left the world. `actor` and `replaced` are set only when it was taken.
+    OfferEnded {
+        serial: u32,
+        element: ElementId,
+        reason: crate::offer::OfferEnd,
+        actor: EntityId,
+        replaced: Option<ElementId>,
+    },
     /// A status started or ended on an actor.
     StatusChanged {
         actor: EntityId,
@@ -195,6 +209,9 @@ pub struct World {
     pub(crate) reactions: crate::reaction::ReactionState,
     /// Environment sources already spawned in this world (hashed).
     pub(crate) sources_spawned: bool,
+    /// Element orbs in serial order, and the next serial (M6, hashed).
+    pub(crate) offers: Vec<crate::offer::Offer>,
+    pub(crate) next_offer: u32,
 }
 
 impl World {
@@ -244,6 +261,8 @@ impl World {
             refused_fields: 0,
             reactions: crate::reaction::ReactionState::default(),
             sources_spawned: false,
+            offers: Vec::new(),
+            next_offer: 0,
         }
     }
 
@@ -425,6 +444,11 @@ impl World {
         let amount = hit.amount.min(t.health);
         t.health -= amount;
         let dead = t.health == 0;
+        let orb = pack
+            .archetype_def(t.archetype)
+            .and_then(|a| a.offers_element)
+            .filter(|_| dead)
+            .map(|element| (element, t.pos));
         self.events.push(Event::Damaged {
             target: hit.target,
             owner: hit.owner,
@@ -437,6 +461,9 @@ impl World {
                 credited: hit.credited,
             });
             self.despawn(hit.target);
+        }
+        if let Some((element, pos)) = orb {
+            self.drop_offer(element, pos);
         }
         // Ultimate meter: the credited actor gains per point of damage actually dealt.
         let (rate, cap) = (
@@ -481,6 +508,8 @@ impl World {
             self.apply(*c);
         }
         self.cmd_buf = cmds;
+        // Before anything can drop one, so a new orb is first aged next tick.
+        self.age_offers();
 
         self.run_spawner();
         self.think();
@@ -1163,6 +1192,9 @@ impl World {
                     l.cycle();
                 }
             }
+            CommandKind::AcceptOffer { serial, replace } => {
+                self.take_offer(c.actor, serial, replace as usize);
+            }
             CommandKind::ClearInput => {
                 if let Some(e) = self.entities.get_mut(c.actor) {
                     e.move_intent = Vec2::ZERO;
@@ -1312,6 +1344,15 @@ impl World {
         self.fields.hash_into(&mut mix);
         self.reactions.hash_into(&mut mix);
         mix(self.sources_spawned as u64);
+        mix(self.next_offer as u64);
+        mix(self.offers.len() as u64);
+        for o in &self.offers {
+            mix(o.serial as u64);
+            mix(o.element.0 as u64);
+            mix(o.pos.x.to_bits() as u64);
+            mix(o.pos.y.to_bits() as u64);
+            mix(o.remaining as u64);
+        }
         mix(self.entities.len() as u64);
         for (id, e) in self.entities.iter() {
             mix(((id.index as u64) << 32) | id.generation as u64);

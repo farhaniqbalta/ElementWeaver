@@ -235,3 +235,11 @@ All optional; absent means previous behaviour. See [ADR 0011 items 27–31](../d
 | action `outputs[].turn_deg` | Field orientation relative to the aim (velocity follows the aim). |
 | action `variants` | A variant's `meter_cost` must equal the base action's. |
 
+## M6 additions (optional fields; schema stays 4)
+
+| Field | Meaning |
+| --- | --- |
+| `archetypes[].offers_element` | A special enemy: dying from damage leaves an orb of this element. Unknown elements are rejected. |
+| `rules.offer_lifetime_ticks` | Orb lifetime. Default 1800 (≥ 1). |
+| `rules.offer_radius` | How close an actor must be to claim an orb. Default 60, in (0, 1024]. |
+| `rules.max_offers` | Orbs that can exist at once; a further drop removes the oldest. Default 8, in [1, 64]. |

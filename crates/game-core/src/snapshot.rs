@@ -41,6 +41,11 @@ pub const EV_STATUS: i32 = 8;
 pub const EV_REACTION: i32 = 9;
 /// a = actor, b = source field (absent = standalone), c = (x, y), value = verb
 pub const EV_MANIPULATE: i32 = 10;
+/// b = (orb serial, -1), c = (x, y) rounded, value = element
+pub const EV_OFFER_DROPPED: i32 = 11;
+/// a = taking actor (else absent), b = (orb serial, reason: 0 expired, 1 taken,
+/// 2 evicted), c = (replaced element or -1, -1), value = element
+pub const EV_OFFER_ENDED: i32 = 12;
 
 pub fn write_entities(world: &World, ints: &mut Vec<i32>, floats: &mut Vec<f32>) {
     ints.clear();
@@ -132,6 +137,8 @@ pub fn encode_events(events: &[Event], out: &mut Vec<i32>) {
             Event::ActionEnded { interrupted, .. } => Some([interrupted as i32, -1]),
             Event::FieldEnded { consumed, .. } => Some([consumed as i32, -1]),
             Event::StatusChanged { on, .. } => Some([on as i32, -1]),
+            Event::OfferDropped { serial, .. } => Some([serial as i32, -1]),
+            Event::OfferEnded { serial, reason, .. } => Some([serial as i32, reason as i32]),
             _ => None,
         };
         let (t, a, b, c, value) = match *ev {
@@ -173,6 +180,12 @@ pub fn encode_events(events: &[Event], out: &mut Vec<i32>) {
                 none,
                 def.0 as i32,
             ),
+            Event::OfferDropped { element, .. } => {
+                (EV_OFFER_DROPPED, none, none, none, element.0 as i32)
+            }
+            Event::OfferEnded { actor, element, .. } => {
+                (EV_OFFER_ENDED, actor, none, none, element.0 as i32)
+            }
             Event::StatusChanged { actor, status, .. } => {
                 (EV_STATUS, actor, none, none, status.0 as i32)
             }
@@ -207,9 +220,10 @@ pub fn encode_events(events: &[Event], out: &mut Vec<i32>) {
         };
         // Reaction events carry their position in the `c` pair.
         let raw_c = match *ev {
-            Event::Reaction { pos, .. } | Event::Manipulate { pos, .. } => {
-                Some([pos.x.round() as i32, pos.y.round() as i32])
-            }
+            Event::Reaction { pos, .. }
+            | Event::Manipulate { pos, .. }
+            | Event::OfferDropped { pos, .. } => Some([pos.x.round() as i32, pos.y.round() as i32]),
+            Event::OfferEnded { replaced, .. } => Some([replaced.map_or(-1, |e| e.0 as i32), -1]),
             _ => None,
         };
         out.push(t);

@@ -6,17 +6,25 @@ const PX := 64.0 # game pixels per 3D unit, as in the spikes
 const PITCH_DEG := 54.0 # spike camera tilt, below horizontal
 const CAMERA_DISTANCE := 40.0
 const BEAT := preload("res://vfx/earth/seismic_beat.gd")
+const ERUPTION := preload("res://vfx/earth/cataclysm_strike.gd")
 # Snapshot strides and codes (docs/contracts/snapshot-v8.md).
 const INT_STRIDE := 12
 const FLOAT_STRIDE := 11
 const EVENT_STRIDE := 8
+const FIELD_STRIDE := 14
 const EV_ACTION_STARTED := 4
+const EV_FIELD_SPAWNED := 6
+const MAX_CASTS := 8 # remembered Cataclysm origins, newest last
 const PHASE_RECOVERY := 3
 const TAIL_TICKS := 120.0 # particles outlive a beat's last scripted tick
 
 var stage := Node3D.new() # parent of every effect
 var beats: Array = [] # live strikes: {node, actor, action, windup, tick, seen, attached}
+var eruptions: Array = [] # live Cataclysm eruption nodes
 var _strikes := {} # action id -> beat number
+var _casts: Array = [] # [origin, angle] of recent Cataclysms
+var _crater := -1 # phenomenon ids
+var _cataclysm := -1
 var _sim
 var _viewport := SubViewport.new()
 var _camera := Camera3D.new()
@@ -47,6 +55,14 @@ func setup(p_sim) -> void:
 		for beat in [1, 2, 3]:
 			if n == "earth_strike_%d" % beat:
 				_strikes[a] = beat
+	var d := 0
+	while not _sim.phenomenon_info(d).is_empty():
+		match _sim.phenomenon_info(d).name:
+			"crater":
+				_crater = d
+			"cataclysm":
+				_cataclysm = d
+		d += 1
 	_show_if_busy()
 
 
@@ -64,11 +80,13 @@ func canvas_point(world: Vector3) -> Vector2:
 	return _sprite.global_transform * _camera.unproject_position(world)
 
 
-func update_frame(delta: float, events: PackedInt32Array, ints: PackedInt32Array, floats: PackedFloat32Array, _fields: PackedFloat32Array) -> void:
+func update_frame(delta: float, events: PackedInt32Array, ints: PackedInt32Array, floats: PackedFloat32Array, fields: PackedFloat32Array) -> void:
 	_follow_view()
 	for i in range(0, events.size(), EVENT_STRIDE):
 		if events[i] == EV_ACTION_STARTED:
 			_action_started(Vector2i(events[i + 1], events[i + 2]), events[i + 7])
+		elif events[i] == EV_FIELD_SPAWNED:
+			_field_spawned(Vector2i(events[i + 1], events[i + 2]), events[i + 7], fields)
 	_update_beats(delta, ints, floats)
 	_show_if_busy()
 
@@ -78,12 +96,50 @@ func reset() -> void:
 	for effect in stage.get_children():
 		_drop(effect)
 	beats.clear()
+	_casts.clear()
 	_show_if_busy()
 
 
 ## Whether the layer is drawing: it renders nothing while no effect is alive.
 func rendering() -> bool:
 	return _sprite.visible
+
+
+## A Cataclysm leaves one crater field at each eruption; its own field marks where it began.
+func _field_spawned(id: Vector2i, def: int, fields: PackedFloat32Array) -> void:
+	if def != _crater and def != _cataclysm:
+		return
+	for o in range(0, fields.size(), FIELD_STRIDE):
+		if int(fields[o]) != id.x or int(fields[o + 1]) != id.y:
+			continue
+		var pos := Vector2(fields[o + 4], fields[o + 5])
+		var angle := fields[o + 12]
+		if def == _cataclysm:
+			_casts.append([pos, angle])
+			if _casts.size() > MAX_CASTS:
+				_casts.pop_front()
+			return
+		var node := ERUPTION.new()
+		node.order = _path_order(pos, angle)
+		node.yaw = yaw_for(Vector2.from_angle(angle))
+		node.position = to_world(pos)
+		node.tree_exiting.connect(func() -> void: eruptions.erase(node))
+		eruptions.append(node)
+		stage.add_child(node)
+		return
+
+
+## How far along its cast's path an eruption is (0-1), for the growing column height.
+func _path_order(pos: Vector2, angle: float) -> float:
+	var aim := Vector2.from_angle(angle)
+	# shortcut: overlapping same-direction casts may swap column heights; add a source id to
+	# the event if it ever matters.
+	for i in range(_casts.size() - 1, -1, -1):
+		var offset: Vector2 = pos - _casts[i][0]
+		var along := offset.dot(aim)
+		if absf(angle_difference(_casts[i][1], angle)) < 0.001 and along >= 100.0 and along <= 800.0 and absf(offset.dot(aim.orthogonal())) <= 160.0:
+			return clampf((along - 120.0) / 660.0, 0.0, 1.0)
+	return 0.32 # no known cast: about the spike's normal height
 
 
 func _show_if_busy() -> void:

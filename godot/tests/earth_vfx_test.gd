@@ -13,7 +13,8 @@ var sim
 func _initialize() -> void:
 	sim = ClassDB.instantiate("Sim")
 	var checks: Array[Callable] = [_check_alignment, _check_beat_parts, _check_beat_cues_are_its_own, _check_hitstop_holds,
-		_check_follow_then_stay, _check_end_before_active, _check_end_after_active, _check_restarted_action, _check_idle, _check_real_strike]
+		_check_follow_then_stay, _check_end_before_active, _check_end_after_active, _check_restarted_action, _check_idle, _check_real_strike,
+		_check_crater_spawns_one, _check_height_order, _check_real_cataclysm]
 	for check in checks:
 		await check.call()
 	_expect(finished == checks.size(), "every check ran to the end")
@@ -248,6 +249,88 @@ func _check_real_strike() -> void:
 	_expect(most == 1 and names == ["earth_strike_1"], "one real Strike starts one beat (%d, %s)" % [most, names])
 	_expect(layer.beats.size() == 1 and layer.beats[0].tick >= 12.0, "and the beat follows it into the active phase")
 	main.free()
+	finished += 1
+
+
+func _phenomenon(name: String) -> int:
+	var d := 0
+	while not sim.phenomenon_info(d).is_empty():
+		if sim.phenomenon_info(d).name == name:
+			return d
+		d += 1
+	_expect(false, "no phenomenon called " + name)
+	return -1
+
+
+## One frame in which these fields appear. Each: [phenomenon name, position, angle, index].
+func _spawn_fields(layer, specs: Array) -> void:
+	var events := PackedInt32Array()
+	var buffer := PackedFloat32Array()
+	for spec in specs:
+		var def := _phenomenon(spec[0])
+		var at: Vector2 = spec[1]
+		events.append_array(PackedInt32Array([6, spec[3], 0, -1, -1, -1, -1, def]))
+		buffer.append_array(PackedFloat32Array([spec[3], 0, def, 0, at.x, at.y, at.x, at.y, 30, 20, 0, 0, spec[2], 0]))
+	layer.update_frame(1.0 / 60.0, events, PackedInt32Array(), PackedFloat32Array(), buffer)
+
+
+func _check_crater_spawns_one() -> void:
+	var made := _make_layer()
+	var layer = made[0]
+	_spawn_fields(layer, [["cataclysm", Vector2(500, 500), 0.0, 1], ["fault_line", Vector2(620, 500), PI / 2, 2]])
+	_expect(layer.eruptions.is_empty(), "a source or a fault line is not an eruption")
+	_spawn_fields(layer, [["crater", Vector2(620, 500), 0.0, 3]])
+	_expect(layer.eruptions.size() == 1, "a crater is one eruption (%d)" % layer.eruptions.size())
+	_expect(layer.eruptions[0].position.is_equal_approx(layer.to_world(Vector2(620, 500))), "where the crater is")
+	_expect(layer.rendering(), "and the layer renders it")
+	layer.reset()
+	_expect(layer.eruptions.is_empty() and layer.stage.get_child_count() == 0, "reset drops it")
+	made[1].free()
+	finished += 1
+
+
+func _check_height_order() -> void:
+	var made := _make_layer()
+	var layer = made[0]
+	_spawn_fields(layer, [["crater", Vector2(620, 500), 0.0, 1]])
+	_expect(is_equal_approx(layer.eruptions[0].order, 0.32), "unknown cast: middle height")
+	_spawn_fields(layer, [["cataclysm", Vector2(500, 500), 0.0, 2]])
+	_spawn_fields(layer, [["crater", Vector2(620, 500), 0.0, 3], ["crater", Vector2(1280, 500), 0.0, 4]])
+	_expect(is_equal_approx(layer.eruptions[1].order, 0.0) and is_equal_approx(layer.eruptions[2].order, 1.0),
+		"first and last along the path (%s, %s)" % [layer.eruptions[1].order, layer.eruptions[2].order])
+	_spawn_fields(layer, [["cataclysm", Vector2(500, 500), PI / 2, 5]])
+	_spawn_fields(layer, [["crater", Vector2(500, 1280), PI / 2, 6]])
+	_expect(is_equal_approx(layer.eruptions[3].order, 1.0), "the path turns with the aim (%s)" % layer.eruptions[3].order)
+	_spawn_fields(layer, [["cataclysm", Vector2(500, 900), 0.0, 7]])
+	_spawn_fields(layer, [["crater", Vector2(1280, 500), 0.0, 8]])
+	_expect(is_equal_approx(layer.eruptions[4].order, 1.0), "an overlapping cast does not steal an earlier cast's eruption (%s)" % layer.eruptions[4].order)
+	made[1].free()
+	finished += 1
+
+
+## Several casts from the real benchmark workload (it casts the Earth ultimate every 12 s).
+func _check_real_cataclysm() -> void:
+	var made := _make_layer()
+	var layer = made[0]
+	var crater := _phenomenon("crater")
+	sim.start_workload("ult500_ea", 42)
+	var craters := 0
+	var seen := {}
+	var orders := []
+	for i in 2400:
+		sim.advance(1.0 / 60.0)
+		var events: PackedInt32Array = sim.drain_events()
+		for e in range(0, events.size(), 8):
+			craters += int(events[e] == 6 and events[e + 7] == crater)
+		layer.update_frame(1.0 / 60.0, events, sim.entity_ints(), sim.entity_floats(), sim.phenomena_buffer())
+		for node in layer.eruptions:
+			if not seen.has(node.get_instance_id()):
+				seen[node.get_instance_id()] = true
+				orders.append(node.order)
+	_expect(craters > 10 and seen.size() == craters, "one eruption per crater (%d of %d)" % [seen.size(), craters])
+	_expect(orders.count(0.32) == 0, "every crater finds its cast (%d did not)" % orders.count(0.32))
+	_expect(orders.max() >= 0.99 and orders.min() <= 0.01, "heights span the path (%s to %s)" % [orders.min(), orders.max()])
+	made[1].free()
 	finished += 1
 
 

@@ -17,5 +17,6 @@ Change: `unchanged`, `path` (only `res://` paths), or `rewritten`.
 | `stone_spikes.tscn` | `earth-06-cataclysm/stone_spikes.tscn` | `ac359886d49e61f51fbab433a38e6853d1ed3c731bf7f363927956bfd0843403` | path | script and shader paths |
 | `LICENSE.txt` | `earth-05-seismic-combo/assets/LICENSE.txt` | `8e122d49e93f8b7fe5b4e7119524b37da681ecb38869c82a1a318ec37db544b6` | unchanged | CC0 1.0, SquigglyFish; identical to the Earth 01 copy |
 | `seismic_beat.gd` | `earth-05-seismic-combo/sequence.gd` | `da33033ea02edb958efac7f5ee100ac0eb862a878da1539a739302bbdc4ab97e` | rewritten | one beat per instance, ticks supplied by the game, caster pose proxy and target signal dropped; motion, cues and meshes kept |
+| `cataclysm_strike.gd` | `earth-06-cataclysm/cataclysm.gd` | `778bcf2422d84e0ae52c5c8da4851be381dffb26d0e4f0ced1b154fe1a5ac2dc` | rewritten | one eruption per instance, placed by the game; hard-coded points and tween timeline dropped; fault seam kept |
 
 Written for the game (no spike source): `earth_layer.gd`, `composite.gdshader`.

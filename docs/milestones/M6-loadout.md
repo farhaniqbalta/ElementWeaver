@@ -8,7 +8,7 @@ Build on the M3b command and action semantics, M4 combat fixtures and M5 element
 - Keep selection usable under horde pressure without intrusive inventory. An unaccepted offer leaves the current loadout intact. At capacity, replacement requires explicit player choice.
 - Bind element at action commitment. Preserve combo continuity and the element, owner (ID and generation), team and attribution of committed or channeled effects across swap, death or despawn. Specify recovery and cancel eligibility and order of buffered presses versus swaps. Exact cooldown, cost and touch placement are tuning questions.
 - Validate acquisition eligibility, capacity, lifetime and bounded despawn of offers, with deterministic ordering of simultaneous claims. Prototype occasional acquisition from special enemies. Compare deliberate offers and other eligible pickup gestures before deciding pickup, drop or replacement UI, frequency or default policy.
-- Extend the current [snapshot/event v5](../contracts/snapshot-v7.md) as required for loadout state, pickups and swap or acquisition events. Select the version after M5 interface changes are known. `SelectElement` is the M3b prototype, not the final acquisition contract.
+- Extend the current [snapshot/event v8](../contracts/snapshot-v8.md) as required for loadout state, pickups and swap or acquisition events. Select the version after M5 interface changes are known. `SelectElement` is the M3b prototype, not the final acquisition contract.
 
 ## Exit evidence
 

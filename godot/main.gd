@@ -6,7 +6,7 @@ extends Node2D
 
 const SAMPLE_FRAMES := 600
 const JOY_RADIUS := 120.0
-# Contract v5 strides (docs/contracts/snapshot-v7.md); MultiMesh 2D transform + colour.
+# Contract v5 strides (docs/contracts/snapshot-v8.md); MultiMesh 2D transform + colour.
 const INT_STRIDE := 12
 const FLOAT_STRIDE := 11
 const EVENT_STRIDE := 8

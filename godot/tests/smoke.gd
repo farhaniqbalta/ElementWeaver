@@ -4,7 +4,7 @@ extends SceneTree
 ## debug commands are absent from production builds (--mode=production) and work through
 ## the core in dev builds (--mode=dev).
 
-const EXPECTED_CONTRACT := 7
+const EXPECTED_CONTRACT := 8
 const INT_STRIDE := 12
 const FLOAT_STRIDE := 11
 const EVENT_STRIDE := 8
@@ -114,6 +114,19 @@ func _check_horde(sim) -> bool:
 	ok = _expect(sim.phenomena_buffer().size() % 14 == 0, "phenomena buffer stride 14") and ok
 	ok = _expect(sim.player_preview_manipulate(2, Vector2.ZERO).get("verb", "") == "vent", "fire Manipulate previews Vent") and ok
 	ok = _expect(sim.phenomenon_info(0).get("name", "") == "heat_patch", "phenomenon info") and ok
+	# M6: swapping, orbs and the hold mode through the bridge.
+	ok = _expect(sim.player_active_element() == 0 and sim.element_name(0) == "fire", "starting element") and ok
+	sim.submit_cycle_element()
+	sim.advance(DT + 0.001)
+	ok = _expect(sim.player_active_element() == 1, "swap selects the next element") and ok
+	ok = _expect(sim.offers_buffer().is_empty() and sim.player_offer().is_empty(), "no orbs yet") and ok
+	ok = _expect(sim.archetype_offer(0) == "", "the player offers nothing") and ok
+	sim.start_sandbox("graybox", 1)
+	ok = _expect(sim.player_active_element() == 0 and sim.player_elements() == PackedStringArray(["fire", "water"]), "restart restores the starting pair") and ok
+	sim.set_strike_hold(1)
+	sim.start_sandbox("graybox", 1)
+	ok = _expect(sim.strike_hold() == 1, "hold mode applies at world start") and ok
+	sim.set_strike_hold(0)
 	sim.set_player_elements(PackedStringArray(["earth", "air"]))
 	sim.start_sandbox("graybox", 1)
 	ok = _expect(sim.player_elements() == PackedStringArray(["earth", "air"]), "pair selector applies at world start") and ok

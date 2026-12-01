@@ -1,5 +1,5 @@
 //! Godot integration layer (GDExtension). Thin, batched wrapper over game-core.
-//! Snapshot layout: docs/contracts/snapshot-v7.md. Pack schema: docs/contracts/gameplay-pack-v4.md.
+//! Snapshot layout: docs/contracts/snapshot-v8.md. Pack schema: docs/contracts/gameplay-pack-v4.md.
 
 mod multimesh;
 
@@ -7,7 +7,8 @@ use game_core::map::Collider;
 use game_core::snapshot;
 use game_core::workload::{self, Workload};
 use game_core::{
-    Clock, Command, CommandKind, EntityId, Event, Pack, SlotId, TeamId, Vec2, World, WorldConfig,
+    ArchetypeId, Clock, Command, CommandKind, EntityId, Event, Pack, SlotId, TeamId, Vec2, World,
+    WorldConfig,
 };
 use godot::prelude::*;
 use std::sync::Arc;
@@ -54,6 +55,9 @@ struct Sim {
     run_max: [u32; 3],
     /// Manipulate selection model applied at the next world start (0 = S1, 1 = S2).
     manipulate_select: u8,
+    /// Hold mode for the next world start (M6): 0 heavy, 1 repeat.
+    strike_hold: u8,
+    offer_floats: Vec<f32>,
     field_floats: Vec<f32>,
     field_styles: Vec<multimesh::FieldStyle>,
     field_transforms: PackedFloat32Array,
@@ -87,6 +91,8 @@ impl IRefCounted for Sim {
             tick_us: Vec::with_capacity(MAX_TICK_SAMPLES),
             run_max: [0; 3],
             manipulate_select: 0,
+            strike_hold: 0,
+            offer_floats: Vec::new(),
             field_floats: Vec::new(),
             field_styles: Vec::new(),
             field_transforms: PackedFloat32Array::new(),
@@ -115,7 +121,9 @@ impl Sim {
 
     /// Replace the world (fresh clock, no workload).
     fn reset_world(&mut self, world: World) {
-        self.world = world.with_manipulate_select(self.manipulate_select);
+        self.world = world
+            .with_manipulate_select(self.manipulate_select)
+            .with_strike_hold(self.strike_hold);
         self.clock = Clock::default();
         self.bouncers.clear();
         self.workload = None;
@@ -571,6 +579,70 @@ impl Sim {
         );
     }
 
+    /// Swap to the next carried element.
+    #[func]
+    fn submit_cycle_element(&mut self) {
+        self.submit(self.player, CommandKind::CycleElement);
+    }
+
+    /// Claim orb `serial`, giving up the element at loadout index `replace`. The core
+    /// refuses anything the player may not do.
+    #[func]
+    fn submit_accept_offer(&mut self, serial: i64, replace: i64) {
+        let (Ok(serial), Ok(replace)) = (u32::try_from(serial), u8::try_from(replace)) else {
+            return;
+        };
+        self.submit(self.player, CommandKind::AcceptOffer { serial, replace });
+    }
+
+    /// Live element orbs, `OFFER_STRIDE` floats each; see docs/contracts/snapshot-v8.md.
+    #[func]
+    fn offers_buffer(&mut self) -> PackedFloat32Array {
+        snapshot::write_offers(&self.world, &mut self.offer_floats);
+        PackedFloat32Array::from(self.offer_floats.as_slice())
+    }
+
+    /// The orb the player may claim now: {serial, element}; empty if none.
+    #[func]
+    fn player_offer(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        if let Some(o) = self.world.eligible_offer(self.player) {
+            d.set("serial", o.serial as i64);
+            d.set("element", &self.element_name(o.element.0 as i64));
+        }
+        d
+    }
+
+    /// Element id (pack index) -> name; empty if unknown.
+    #[func]
+    fn element_name(&self, i: i64) -> GString {
+        usize::try_from(i)
+            .ok()
+            .and_then(|i| self.pack.elements().get(i))
+            .map_or_else(GString::new, |s| GString::from(s.as_str()))
+    }
+
+    /// The element a special enemy of this archetype drops; empty for everyone else.
+    #[func]
+    fn archetype_offer(&self, i: i64) -> GString {
+        let element = u16::try_from(i)
+            .ok()
+            .and_then(|i| self.pack.archetype_def(ArchetypeId(i)))
+            .and_then(|a| a.offers_element);
+        element.map_or_else(GString::new, |e| self.element_name(e.0 as i64))
+    }
+
+    /// Hold mode for the next world start: 0 = heavy, 1 = repeat.
+    #[func]
+    fn set_strike_hold(&mut self, mode: i64) {
+        self.strike_hold = mode.clamp(0, 1) as u8;
+    }
+
+    #[func]
+    fn strike_hold(&self) -> i64 {
+        self.world.config().strike_hold as i64
+    }
+
     /// Prototype element switch for touch ergonomics (M6 adds swap rules and costs).
     #[func]
     fn submit_select_element(&mut self, index: i64) {
@@ -881,14 +953,14 @@ impl Sim {
         self.transforms.clone()
     }
 
-    /// Contract v5 int record per entity (12 ints); see docs/contracts/snapshot-v7.md.
+    /// Contract v5 int record per entity (12 ints); see docs/contracts/snapshot-v8.md.
     #[func]
     fn entity_ints(&mut self) -> PackedInt32Array {
         snapshot::write_entities(&self.world, &mut self.ints, &mut self.floats);
         PackedInt32Array::from(self.ints.as_slice())
     }
 
-    /// Contract v5 float record per entity (11 floats); see docs/contracts/snapshot-v7.md.
+    /// Contract v5 float record per entity (11 floats); see docs/contracts/snapshot-v8.md.
     #[func]
     fn entity_floats(&mut self) -> PackedFloat32Array {
         snapshot::write_entities(&self.world, &mut self.ints, &mut self.floats);

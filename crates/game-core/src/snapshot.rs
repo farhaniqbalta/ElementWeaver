@@ -1,12 +1,14 @@
-//! Snapshot/event contract v7: flat, batched buffers for presentation consumers.
-//! Layout is documented in docs/contracts/snapshot-v7.md; bump CONTRACT_VERSION on change.
+//! Snapshot/event contract v8: flat, batched buffers for presentation consumers.
+//! Layout is documented in docs/contracts/snapshot-v8.md; bump CONTRACT_VERSION on change.
 //! All per-entity buffers list live entities in the same stable slot order.
 //! Renderer-independent: renderer-specific layouts (e.g. Godot MultiMesh) live in the bridge.
 
 use crate::entity::EntityId;
 use crate::world::{Event, World};
 
-pub const CONTRACT_VERSION: u32 = 7;
+pub const CONTRACT_VERSION: u32 = 8;
+/// Element orb record (M6, all values f32): [serial, element, x, y, remaining]
+pub const OFFER_STRIDE: usize = 5;
 /// Phenomena (fields) record, v7 (all values f32; ids are exact below 2^24):
 /// [index, generation, def, team(-1 none), x, y, prev_x, prev_y, extent, remaining,
 ///  age, drawing(0/1), angle, width]
@@ -113,6 +115,20 @@ pub fn write_fields(world: &World, out: &mut Vec<f32>) {
             f.draw.is_some() as u8 as f32,
             f.angle,
             width,
+        ]);
+    }
+}
+
+/// Live element orbs in serial order.
+pub fn write_offers(world: &World, out: &mut Vec<f32>) {
+    out.clear();
+    for o in world.offers() {
+        out.extend_from_slice(&[
+            o.serial as f32,
+            o.element.0 as f32,
+            o.pos.x,
+            o.pos.y,
+            o.remaining as f32,
         ]);
     }
 }
@@ -301,5 +317,55 @@ mod tests {
         assert_eq!(&out[0..8], &[EV_DAMAGED, di, dg, -1, -1, pi, pg, 50]);
         assert_eq!(&out[8..16], &[EV_DIED, di, dg, pi, pg, -1, -1, 0]);
         assert_eq!(out[16], EV_DESPAWNED);
+    }
+
+    #[test]
+    fn offer_buffer_and_events_encode() {
+        let mut w = test_world();
+        let p = w.spawn_actor(archetype(&w, "player"), Vec2::new(100.0, 100.0));
+        let [fire, water, earth] = ["fire", "water", "earth"].map(|n| w.pack().element(n).unwrap());
+        w.set_loadout(p, &[water, fire]);
+        let c = w.spawn_actor(archetype(&w, "carrier_earth"), Vec2::new(140.4, 99.6));
+        let (mut events, mut ints, mut offers) = (Vec::new(), Vec::new(), Vec::new());
+        w.drain_events(&mut events);
+        let team = w.entity(p).map(|e| e.team);
+        w.deal_damage(Hit {
+            target: c,
+            amount: 1000,
+            owner: p,
+            owner_team: team,
+            credited: p,
+            meter: false,
+        });
+        write_offers(&w, &mut offers);
+        assert_eq!(offers.len(), OFFER_STRIDE);
+        assert_eq!(offers, [0.0, earth.0 as f32, 140.4, 99.6, 1800.0]);
+        w.drain_events(&mut events);
+        encode_events(&events, &mut ints);
+        let e = earth.0 as i32;
+        assert_eq!(
+            &ints[ints.len() - EVENT_STRIDE..],
+            &[EV_OFFER_DROPPED, -1, -1, 0, -1, 140, 100, e]
+        );
+        w.submit(crate::command::Command {
+            tick: w.tick(),
+            actor: p,
+            kind: crate::command::CommandKind::AcceptOffer {
+                serial: 0,
+                replace: 1,
+            },
+        });
+        w.step();
+        w.drain_events(&mut events);
+        encode_events(&events, &mut ints);
+        let row = ints
+            .chunks(EVENT_STRIDE)
+            .find(|r| r[0] == EV_OFFER_ENDED)
+            .unwrap();
+        let (i, g) = (p.index as i32, p.generation as i32);
+        assert_eq!(row, &[EV_OFFER_ENDED, i, g, 0, 1, fire.0 as i32, -1, e]);
+        write_offers(&w, &mut offers);
+        assert!(offers.is_empty());
+        assert_eq!(CONTRACT_VERSION, 8);
     }
 }

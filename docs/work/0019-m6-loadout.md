@@ -1,6 +1,6 @@
 # 0019 — M6 element loadout and acquisition
 
-**Status:** implemented on branch `m6-loadout`; **device benchmark done** ([bench](../bench/m6.md)); **owner playtest pending**. M6 is not done until the owner closes it.
+**Status:** **closed by the owner on 2026-12-01** ([M6-CL](../design-decisions.md#m6-cl)); checkpoint protocol unrun. [Device benchmark](../bench/m6.md) passed. PR #15, not merged.
 **Decisions:** [M6-D01–D05, M6-X01](../design-decisions.md#m6-d01) · [design](../superpowers/specs/2026-12-01-m6-loadout-design.md) · [plan](../superpowers/plans/2026-12-01-m6-loadout.md) · [ADR 0012](../decisions/0012-m6-pickup-comparison-exception.md).
 
 ## What was built
@@ -33,3 +33,18 @@
 ## Not covered
 - Owner checkpoint ([protocol](../playtests/M6-checkpoint-protocol.md)); the developer build of `8ed8967` is installed on the reference iPad.
 - Pickup-gesture comparison ([ADR 0012](../decisions/0012-m6-pickup-comparison-exception.md)) and two versus three elements ([M6-D01](../design-decisions.md#m6-d01)): both unrun.
+
+## Closure (2026-12-01)
+The owner closed M6 ([M6-CL](../design-decisions.md#m6-cl)). Open items carried forward; none was completed by closing. "Proposed" destinations are not owner-stated.
+
+| Item | Carried to |
+| --- | --- |
+| Checkpoint protocol unrecorded: mis-swaps, accidental or missed offers, supported and handheld use, fatigue, pause and system-cancel on the device | M6.5 gate (proposed) |
+| Heavy versus Repeat not decided; default stays Heavy | M6.5 gate (proposed) |
+| Pickup-gesture comparison skipped ([ADR 0012](../decisions/0012-m6-pickup-comparison-exception.md)); its retest trigger needs playtest observations that don't exist | M6.5 study (proposed) |
+| Whether alternating elements to dodge cooldowns dominates ([M6-D05](../design-decisions.md#m6-d05)) | M6.5 gate (proposed) |
+| Environment source (pool) validation not recorded, carried from M5 | before M6.5 |
+| Heavy, orb and carrier numbers untuned; a pair holding Earth or Air finds those orbs useless | balancing (M6.5) |
+| Feel and layout of the Replace buttons near the right thumb | M6.5 gate (proposed) |
+| No benchmark workload swaps, drops orbs or holds a button; thermals unobserved | M7 sustained gate (proposed) |
+| Orb from a command-applied kill lives one tick less; run line logs only the final pair and counts presses as swaps; toolbar assumes two rows; milestone wording on the interface version | when that code is next touched |

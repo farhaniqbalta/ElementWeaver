@@ -1,6 +1,6 @@
 # M6 device checkpoint: swapping, element orbs and the hold comparison (protocol)
 
-**Status:** ready; **not run yet.** This is the M6 iPad check ([plan task 10](../superpowers/plans/2026-12-01-m6-loadout.md)).
+**Status:** **unrun**; M6 was closed without a record ([M6-CL](../design-decisions.md#m6-cl)). Still usable for the M6.5 gate. This is the M6 iPad check ([plan task 10](../superpowers/plans/2026-12-01-m6-loadout.md)).
 - **Participants:** the owner plays.
 - **Not formal evaluation.** No experience result is claimed until it runs.
 - **Governing docs:** [M6 design](../superpowers/specs/2026-12-01-m6-loadout-design.md), [M6-D01–D05 and M6-X01](../design-decisions.md#m6-d01), [ADR 0009](../decisions/0009-gameplay-quality-gates.md), [ADR 0012](../decisions/0012-m6-pickup-comparison-exception.md).

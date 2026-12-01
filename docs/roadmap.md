@@ -1,6 +1,6 @@
 # Development roadmap
 
-Use the linked milestones for scope and exit evidence. The [game design](game-design.md), [requirements](requirements.md), [decision register](design-decisions.md) and [gameplay gate policy](decisions/0009-gameplay-quality-gates.md) govern decisions. M4, R5.1 and M5 are complete (M5 with an owner exception); M6 is next.
+Use the linked milestones for scope and exit evidence. The [game design](game-design.md), [requirements](requirements.md), [decision register](design-decisions.md) and [gameplay gate policy](decisions/0009-gameplay-quality-gates.md) govern decisions. M4, R5.1, M5 and M6 are complete (M5 and M6 with owner exceptions); M6.5 is next.
 
 ## Completed
 
@@ -13,12 +13,12 @@ Use the linked milestones for scope and exit evidence. The [game design](game-de
 | [M3b](milestones/M3b-actions-touch.md) | Actions, touch, combat feedback and iPad feel gate complete. PR #5 merged. [Closure](work/0011-m3b-closure.md) |
 | [M4](milestones/M4-horde-slice.md) | Horde combat slice. PR #7 merged. Engineering approved; ADR 0010 adopted; gameplay gate closed by an owner-approved exception (experiment partial), with balancing deferred to M6.5. [Work](work/0013-m4-horde-slice.md) · [Pilot](playtests/M4-pilot-2026-11-30.md) · [Bench](bench/m4-horde.md) |
 | [M5](milestones/M5-elements-reactions.md) | Elemental combat foundation. PRs #10–#13 merged. Closed by the owner; identity experiment partial ([M5-CL](design-decisions.md#m5-cl)). [Open items](work/0018-m5-ultimates.md#closure-2026-12-01) |
+| [M6](milestones/M6-loadout.md) | Element loadout and acquisition. Closed by the owner; checkpoint protocol unrun ([M6-CL](design-decisions.md#m6-cl)). [Bench](bench/m6.md) · [Open items](work/0019-m6-loadout.md#closure-2026-12-01) |
 
 ## Planned milestones
 
 | Milestone | Dependency and evidence |
 | --- | --- |
-| [M6 Loadout and acquisition](milestones/M6-loadout.md) | M5 capabilities. Validate swap continuity and intentional acquisition on iPad. Compare two versus three and hold behaviours. |
 | [M6.5 Magical combat vertical slice](milestones/M6.5-vertical-slice.md) | M5, M6, narrow environmental prototype and R11.1. Complete mandatory reward-free study and validate three discovery levels before substantial expansion. |
 | [M7 Full horde combat](milestones/M7-hordes-full.md) | M6.5 gate. Run sustained representative combat at 300 enemies and characterize 500 separately. Label any team stand-in. |
 | [M8 Companion](milestones/M8-companion.md) | M7 and focused owner lifecycle decision. Validate optional supporting synergy and rerun the relevant sustained gate with real behaviour. |

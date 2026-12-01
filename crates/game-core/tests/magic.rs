@@ -1539,3 +1539,47 @@ fn each_element_heavy_starts_and_hits_its_area() {
         assert_eq!(full - hp(&w, d[0]), damage, "{element}");
     }
 }
+
+#[test]
+fn shipped_fixtures_have_one_earth_and_one_air_carrier() {
+    let pack = game_core::Pack::from_json(SHIPPED).unwrap();
+    let bulwark = pack
+        .archetype_def(pack.archetype("bulwark").unwrap())
+        .unwrap();
+    for element in ["fire", "water", "earth", "air"] {
+        let id = pack
+            .archetype(&format!("carrier_{element}"))
+            .expect("carrier archetype");
+        let carrier = pack.archetype_def(id).unwrap();
+        assert_eq!(carrier.offers_element, pack.element(element));
+        assert_eq!(carrier.base_stats, bulwark.base_stats);
+    }
+    for encounter in pack.encounters() {
+        let with_carriers =
+            ["small_swarm", "swarm_rusher", "lanes"].contains(&encounter.name.as_str());
+        let count = |name: &str| -> u32 {
+            let id = pack.archetype(name);
+            encounter
+                .groups
+                .iter()
+                .filter(|g| Some(g.archetype) == id)
+                .map(|g| g.count)
+                .sum()
+        };
+        for element in ["earth", "air"] {
+            assert_eq!(
+                count(&format!("carrier_{element}")),
+                u32::from(with_carriers),
+                "{} {element}",
+                encounter.name
+            );
+        }
+        if !with_carriers {
+            assert!(encounter.groups.iter().all(|g| pack
+                .archetype_def(g.archetype)
+                .unwrap()
+                .offers_element
+                .is_none()));
+        }
+    }
+}

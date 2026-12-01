@@ -92,6 +92,22 @@ func _init() -> void:
 	ok = _expect(died >= 1, "pulse killed the dummy") and ok
 	ok = _expect(not damaged_player and sim.player_alive(), "team filter spared the player") and ok
 
+	# M6: a defeated special enemy leaves an orb; taking it replaces; restart restores.
+	sim.start_sandbox("graybox", 1)
+	sim.advance(DT + 0.001)
+	ok = _expect(sim.debug_spawn("carrier_earth", sim.player_position() + Vector2(30, 0)), "carrier spawn queued") and ok
+	sim.advance(DT + 0.001)
+	sim.debug_pulse(60.0, 1000)
+	sim.advance(DT + 0.001)
+	var offer: Dictionary = sim.player_offer()
+	ok = _expect(offer.get("element", "") == "earth", "defeat leaves an earth orb (%s)" % offer) and ok
+	sim.submit_accept_offer(offer.get("serial", -1), 0)
+	sim.advance(DT + 0.001)
+	ok = _expect(sim.player_elements() == PackedStringArray(["earth", "water"]), "orb replaces the chosen element") and ok
+	sim.start_sandbox("graybox", 1)
+	ok = _expect(sim.player_elements() == PackedStringArray(["fire", "water"]) and sim.offers_buffer().is_empty(), "restart restores the pair") and ok
+	sim.drain_events()
+
 	_finish(sim, ok, "dev")
 
 

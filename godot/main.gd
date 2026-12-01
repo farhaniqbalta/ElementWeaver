@@ -24,6 +24,7 @@ const SLOT_KEYS := {"strike": KEY_J, "control": KEY_K, "manipulate": KEY_L, "dod
 const ARCHETYPE_COLORS := {
 	"player": Color(0.3, 0.8, 1.0), "bench_player": Color(0.3, 0.8, 1.0),
 	"swarm": Color(1.0, 0.58, 0.2), "rusher": Color(0.95, 0.15, 0.4), "bulwark": Color(0.72, 0.5, 0.3), "spitter": Color(0.55, 0.9, 0.35),
+	"carrier_fire": Color(0.72, 0.5, 0.3), "carrier_water": Color(0.72, 0.5, 0.3), "carrier_earth": Color(0.72, 0.5, 0.3), "carrier_air": Color(0.72, 0.5, 0.3),
 	"dummy": Color(0.6, 0.6, 0.6), "bouncer": Color(1.0, 0.45, 0.2)}
 
 

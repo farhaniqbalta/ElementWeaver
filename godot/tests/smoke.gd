@@ -164,7 +164,7 @@ func _check_horde(sim) -> bool:
 	var strike: Dictionary = sim.action_hitbox(sim.player_slot_action(slots.strike))
 	ok = _expect(strike.get("offset_to", 0.0) == 220.0, "Strike preview uses the element variant") and ok
 	sim.set_player_elements(PackedStringArray())
-	ok = _expect(sim.encounter_names().size() == 5, "five fixtures listed (incl. magic_lab), bench encounters hidden") and ok
+	ok = _expect(sim.encounter_names().size() == 6, "six fixtures listed (incl. endless and magic_lab), bench encounters hidden") and ok
 	ok = _expect(sim.start_workload("horde300", 1), "horde workload starts") and ok
 	for i in 24:
 		sim.advance(DT * 5.0 + 0.001)

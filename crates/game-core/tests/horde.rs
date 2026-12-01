@@ -799,3 +799,47 @@ fn spawn_position_still_blocked_after_correction_is_rejected() {
         }
     }
 }
+
+const SHIPPED: &str = include_str!("../../../packs/gameplay/elemental/pack.json");
+
+/// The continuous mode: never cleared, and each half minute brings more enemies than the
+/// first, up to the arena cap.
+#[test]
+fn endless_keeps_sending_more_enemies() {
+    let pack = std::sync::Arc::new(game_core::Pack::from_json(SHIPPED).unwrap());
+    let encounter = pack
+        .encounter("endless")
+        .expect("shipped endless encounter");
+    let mut w = World::from_map(pack.clone(), "graybox", 42).unwrap();
+    assert!(w.start_encounter(encounter, pack.pressure("default")));
+    // Enemies that arrive in each 30 s window, removed afterwards so the cap never hides growth.
+    let mut windows = Vec::new();
+    for _ in 0..12 {
+        let before = w.encounter_status().unwrap().spawned;
+        for t in 0..1800 {
+            w.step();
+            if t % 60 == 0 {
+                let ids: Vec<_> = w
+                    .entities()
+                    .iter()
+                    .filter(|(_, e)| e.group.is_some())
+                    .map(|(id, _)| id)
+                    .collect();
+                for id in ids {
+                    w.despawn(id);
+                }
+            }
+        }
+        windows.push(w.encounter_status().unwrap().spawned - before);
+    }
+    assert!(
+        windows[0] > 0 && windows[0] <= 60,
+        "starts gently: {windows:?}"
+    );
+    // Within 10 %: where a wave falls against a window boundary shifts a few spawns.
+    assert!(
+        windows.windows(2).all(|p| p[1] * 10 >= p[0] * 9) && windows[6] >= windows[0] * 10,
+        "keeps growing, then holds its peak: {windows:?}"
+    );
+    assert!(!w.encounter_status().unwrap().waves_done, "it never ends");
+}

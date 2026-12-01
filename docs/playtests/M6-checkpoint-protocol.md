@@ -23,7 +23,7 @@ Swap with the round button. Strong enemies with a coloured ring leave an element
 4. **Heavy versus Repeat (the same fixture twice, about 6 min).** Ask which felt better, and whether each element's heavy was worth holding for.
 5. **Alternation.** Watch whether swapping back and forth to reach a ready Control or Manipulate becomes the dominant way to play ([M6-D05](../design-decisions.md#m6-d05)).
 6. **Environment (about 4 min).** In **Magic Lab**, note whether the water pool opens a useful route. Then use a fixture without a pool (Swarm Rusher) and note whether the pair is useful on its own. This also covers the open M5 environment item.
-7. **Pause.** While holding Strike, and while touching a Replace button, leave the app and return: nothing should fire or change.
+7. **Pause and cancel.** In Repeat mode while holding Strike, and while a finger rests on a Replace button, leave the app and return; also swipe Control Center down with a finger resting on Replace or Control. Nothing should fire or change.
 
 ## Record (in `docs/playtests/M6-checkpoint-<date>.md`)
 - **Swapping:** mis-swaps and accidental casts, supported and handheld.

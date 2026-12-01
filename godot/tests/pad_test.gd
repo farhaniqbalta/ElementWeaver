@@ -10,8 +10,9 @@ var finished := 0 # checks that ran to the end: a script error aborts one silent
 func _initialize() -> void:
 	_check_swap()
 	_check_offer()
+	_check_cancelled()
 	await _check_toolbar()
-	_expect(finished == 3, "every check ran to the end")
+	_expect(finished == 4, "every check ran to the end")
 	print("PAD %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -105,6 +106,40 @@ func _check_offer() -> void:
 	pad.set_offer({})
 	_expect(pad.offer_rects.is_empty() and not _touch(pad, a, true), "buttons go away with the offer")
 	finished += 1
+
+
+## A touch the system cancels (Control Center swipe, call banner) acts on nothing, but
+## still lets go of a held button.
+func _check_cancelled() -> void:
+	var made := _make_pad()
+	var pad = made[0]
+	var got: Array = made[1]
+	pad.offer_chosen.connect(func(serial: int, index: int) -> void: got.append(["offer", serial, index]))
+	pad.slot_released.connect(func(slot: int) -> void: got.append(["released", slot]))
+	pad.set_offer({"serial": 7, "element": "earth"})
+	var button: Vector2 = pad.offer_rects[0].get_center()
+	_touch(pad, button, true)
+	_expect(_cancel(pad, button), "cancelled button touch is consumed")
+	_expect(got.is_empty(), "a cancelled touch accepts no orb (%s)" % [got])
+	_touch(pad, button, false)
+	_expect(got.is_empty(), "and leaves nothing armed (%s)" % [got])
+	_touch(pad, pad.centers[1], true) # Control fires on release
+	_cancel(pad, pad.centers[1])
+	_expect(got == [["released", 1]], "a cancelled release-mode touch casts nothing (%s)" % [got])
+	got.clear()
+	_touch(pad, pad.centers[0], true) # Strike fires on touch-down and is held
+	_cancel(pad, pad.centers[0])
+	_expect(got == [["slot", 0], ["released", 0]], "a cancelled held Strike is let go (%s)" % [got])
+	finished += 1
+
+
+func _cancel(pad, pos: Vector2, finger := 0) -> bool:
+	var e := InputEventScreenTouch.new()
+	e.index = finger
+	e.position = pos
+	e.pressed = false
+	e.canceled = true
+	return pad.handle_input(e)
 
 
 ## Every dev toolbar button is on screen, and none sits under the debug text.

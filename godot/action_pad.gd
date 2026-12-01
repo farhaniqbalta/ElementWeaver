@@ -167,13 +167,14 @@ func handle_input(event: InputEvent) -> bool:
 		if offer_fingers.has(event.index):
 			var down: Dictionary = offer_fingers[event.index]
 			offer_fingers.erase(event.index)
-			if _offer_button_at(event.position) == down.button and offer.serial == down.serial:
+			# A cancelled touch (system gesture, call banner) is not a choice.
+			if not event.canceled and _offer_button_at(event.position) == down.button and offer.serial == down.serial:
 				offer_chosen.emit(down.serial, down.button)
 			return true
 		if fingers.has(event.index):
 			var f: Dictionary = fingers[event.index]
 			fingers.erase(event.index)
-			if _mode(f.slot) == "release":
+			if _mode(f.slot) == "release" and not event.canceled:
 				slot_pressed.emit(f.slot, f.aim if f.dragging else Vector2.ZERO)
 			slot_released.emit(f.slot)
 			queue_redraw()

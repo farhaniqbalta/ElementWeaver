@@ -17,11 +17,12 @@
 - The Control and Manipulate buttons read the base action's cooldown, so they looked ready for element players.
 - Holding Strike gave no heavy to any element player from M5a ([correction](0016-m5b-earth-air.md#correction-2026-12-01)).
 - The dev toolbar was wider than the screen; it now wraps to two rows.
+- A touch the system cancelled still counted as a release: it could accept an orb or cast Control, Manipulate or Ultimate. Found in the final review.
 
 ## Verification
 - `scripts/check.sh`: 276 tests per feature set, smoke (production and dev), feedback, pad (new) and main scene.
-- Headless drive of the main scene: swap by key and button, replace by key and button, restart, hold toggle, run-line telemetry.
-- Mac window screenshots: swap button, orb and Replace buttons, carrier rings, old-element ring, a swept Water heavy, toolbar.
+- One-off headless script driving the main scene (not committed, so not repeatable from the repository): swap by key and button, replace by key and button, hold toggle restarting the pair, run-line telemetry.
+- Mac window screenshots from a second uncommitted script: swap button, orb and Replace buttons, carrier rings, old-element ring, a swept Water heavy, toolbar.
 - **Not verified:** play feel; touch on a device; the other three heavies on screen; the orb blink.
 
 ## Deviations from the plan

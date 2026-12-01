@@ -11,7 +11,7 @@
 - **Loadout:** **Fire** (in hand) and **Water**. Swap with the round button next to Strike (current element large, next small).
 - **Special enemies:** Small Swarm, Swarm Rusher and Lanes each send one Earth and one Air carrier (coloured ring). Defeating one leaves an orb for 30 s; **Replace** buttons appear while close.
 - **Hold:** the **Hold** toolbar button switches Heavy / Repeat and restarts the setup.
-- **Telemetry:** each run appends to `Documents/playtest_runs.txt`, including `hold=`, `swaps=`, `offers_taken=` and `offers_expired=`.
+- **Telemetry:** each run appends to `Documents/playtest_runs.txt`, including `hold=`, `swap_presses=` (attempts), `swaps=` (swaps that changed the element), `offers_taken=` and `offers_expired=`.
 
 ## What to tell the player
 Swap with the round button. Strong enemies with a coloured ring leave an element behind; walk close to take it or ignore it. Do not explain combinations.

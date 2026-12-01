@@ -11,6 +11,18 @@
   | 11 | offer_dropped | – | **ints:** serial, -1 | **ints:** x, y (rounded) | element |
   | 12 | offer_ended | taking actor, else absent | **ints:** serial, reason (0 expired, 1 taken, 2 evicted) | **ints:** replaced element or -1, -1 | element |
 
+- **Orb serials** are `u32` in the core, unique within one world; a new world starts again at 0.
+
+  | Where | Type | Exact range |
+  | --- | --- | --- |
+  | `Offer.serial`, `AcceptOffer.serial` | u32 | all |
+  | `offers_buffer()` | f32 | below 2^24; use for drawing |
+  | event `b0` | i32 | below 2^31 |
+  | `player_offer().serial`, `submit_accept_offer` | Godot int (i64) | all u32; values outside u32 are refused |
+
+  Claims use `player_offer()`, never the float buffer. One serial is used per special-enemy defeat, so neither bound is reachable in play.
+- **Reset boundary.** Starting an encounter (or a new world) clears live orbs **without** `offer_ended` events; `offers_buffer()` is authoritative. Serials continue across encounter starts.
+- **Diagnostics:** `diagnostics().swaps` counts swap commands that changed an active element. Not simulation state.
 - **Commands.** New `CycleElement` and `AcceptOffer{serial, replace}`.
 - **World setup.** The hold mode (0 heavy, 1 repeat) is world configuration, applied at the next world start.
 - **Bridge:** `submit_cycle_element`, `submit_accept_offer`, `offers_buffer`, `player_offer` (`{serial, element}` or empty), `element_name`, `archetype_offer`, `set_strike_hold`, `strike_hold`.

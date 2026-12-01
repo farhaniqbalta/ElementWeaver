@@ -5,6 +5,7 @@ use crate::action::{ActionId, ActionInstance, AimMode, Buffered, Combo, Phase, S
 use crate::clock::DT;
 use crate::command::{Command, CommandKind, CommandQueue};
 use crate::entity::{Entities, Entity, EntityId, Motion};
+use crate::loadout::Loadout;
 use crate::map::Collider;
 use crate::pack::{ArchetypeId, ElementId, Pack, TeamId};
 use crate::rng::Rng;
@@ -44,13 +45,15 @@ impl Default for WorldConfig {
     }
 }
 
-/// Benchmark diagnostics (wall-clock; never affects simulation).
+/// Diagnostics for benchmarks and telemetry; never affects simulation.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Diagnostics {
     pub nav_rebuilds: u64,
     pub nav_rebuild_us_last: f32,
     pub nav_rebuild_us_max: f32,
     pub nav_rebuild_us_total: f64,
+    /// Swap commands that changed an actor's active element (refused or no-op ones don't).
+    pub swaps: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -288,7 +291,7 @@ impl World {
 
     /// Replace an actor's carried elements on a fresh world (setup only, before the
     /// first tick; e.g. a sandbox pair choice). Capacity still applies; the first is
-    /// active. Runtime acquisition and swap rules arrive in M6.
+    /// active. During play the loadout changes only by swap commands and orb claims.
     pub fn set_loadout(&mut self, actor: EntityId, elements: &[ElementId]) {
         debug_assert_eq!(self.tick, 0, "loadout setup happens before the world runs");
         if let Some(l) = self
@@ -528,7 +531,8 @@ impl World {
             self.apply(*c);
         }
         self.cmd_buf = cmds;
-        // Before anything can drop one, so a new orb is first aged next tick.
+        // After commands (a claim on an orb's last tick succeeds) and before systems drop
+        // new ones. Only a command-applied kill (debug) drops one early enough to age now.
         self.age_offers();
 
         self.run_spawner();
@@ -1223,23 +1227,9 @@ impl World {
                 }
             }
             CommandKind::SelectElement { index } => {
-                if let Some(l) = self
-                    .entities
-                    .get_mut(c.actor)
-                    .and_then(|e| e.loadout.as_mut())
-                {
-                    l.select(index as usize);
-                }
+                self.swap(c.actor, |l| l.select(index as usize));
             }
-            CommandKind::CycleElement => {
-                if let Some(l) = self
-                    .entities
-                    .get_mut(c.actor)
-                    .and_then(|e| e.loadout.as_mut())
-                {
-                    l.cycle();
-                }
-            }
+            CommandKind::CycleElement => self.swap(c.actor, Loadout::cycle),
             CommandKind::AcceptOffer { serial, replace } => {
                 self.take_offer(c.actor, serial, replace as usize);
             }
@@ -1275,6 +1265,22 @@ impl World {
                     }
                 }
             }
+        }
+    }
+
+    /// Apply a swap to `actor`'s loadout, counting it only if the active element moved.
+    fn swap(&mut self, actor: EntityId, change: impl FnOnce(&mut Loadout) -> bool) {
+        let Some(l) = self
+            .entities
+            .get_mut(actor)
+            .and_then(|e| e.loadout.as_mut())
+        else {
+            return;
+        };
+        let before = l.active_index();
+        change(l);
+        if l.active_index() != before {
+            self.diagnostics.swaps += 1;
         }
     }
 
@@ -2017,7 +2023,7 @@ mod tests {
                 .element
         };
         assert_eq!(bound(&w), Some(fire));
-        // Stub swap mid-action (M6 adds swap commands and rules).
+        // Swap mid-action, written directly to the loadout.
         w.entities
             .get_mut(p)
             .unwrap()

@@ -568,3 +568,125 @@ fn hold_mode_is_hashed() {
     };
     assert_eq!(run(), run());
 }
+
+// --- held aim ownership (evidence: overlapping input and release orders) ---
+
+fn aim(w: &mut World, p: EntityId, slot: &str, x: f32, y: f32) {
+    let slot = w.pack().slot(slot).unwrap();
+    submit(
+        w,
+        p,
+        CommandKind::SlotAim {
+            slot,
+            aim_x: x,
+            aim_y: y,
+        },
+    );
+}
+
+fn held_aim(w: &World, p: EntityId) -> Vec2 {
+    w.entity(p).unwrap().actions.as_ref().unwrap().held_aim
+}
+
+#[test]
+fn a_late_aim_after_release_does_not_reach_the_next_hold() {
+    let (mut w, p) = hold_setup(1);
+    hold_press(&mut w, p, "strike");
+    w.step();
+    release(&mut w, p, "strike");
+    aim(&mut w, p, "strike", 0.0, 1.0);
+    w.step();
+    hold_press(&mut w, p, "strike");
+    w.step();
+    assert_eq!(held_aim(&w, p), Vec2::ZERO);
+}
+
+#[test]
+fn clear_input_mid_drag_stops_repeats_and_the_next_press_resets_the_aim() {
+    let (mut w, p) = hold_setup(1);
+    hold_press(&mut w, p, "strike");
+    aim(&mut w, p, "strike", 0.0, 1.0);
+    w.step();
+    submit(&mut w, p, CommandKind::ClearInput);
+    w.step();
+    started(&mut w, p);
+    steps(&mut w, 60);
+    assert!(started(&mut w, p).is_empty());
+    hold_press(&mut w, p, "strike");
+    w.step();
+    assert_eq!(held_aim(&w, p), Vec2::ZERO);
+}
+
+#[test]
+fn another_slots_aim_leaves_the_held_aim_alone() {
+    let (mut w, p) = hold_setup(1);
+    hold_press(&mut w, p, "strike");
+    aim(&mut w, p, "strike", 1.0, 0.0);
+    w.step();
+    for slot in ["dodge", "control", "manipulate", "ultimate"] {
+        aim(&mut w, p, slot, 0.0, 1.0);
+    }
+    w.step();
+    assert_eq!(held_aim(&w, p), Vec2::new(1.0, 0.0));
+}
+
+#[test]
+fn releasing_strike_while_dodge_stays_held_stops_strike_repeats() {
+    let (mut w, p) = hold_setup(1);
+    hold_press(&mut w, p, "strike");
+    hold_press(&mut w, p, "dodge");
+    steps(&mut w, 3);
+    release(&mut w, p, "strike");
+    w.step();
+    started(&mut w, p);
+    steps(&mut w, 90);
+    assert!(started(&mut w, p).iter().all(|a| !a.starts_with("strike")));
+}
+
+// --- swap counting and the orb reset boundary ---
+
+#[test]
+fn only_swaps_that_change_the_element_are_counted() {
+    let (mut w, p) = setup();
+    let single = spawn(&mut w, "player", 200.0, 200.0);
+    let water = el(&w, "water");
+    w.set_loadout(single, &[water]);
+    cycle(&mut w, p);
+    cycle(&mut w, p);
+    w.step();
+    assert_eq!(w.diagnostics.swaps, 2, "both flips of one tick");
+    submit(&mut w, p, CommandKind::SelectElement { index: 0 }); // already active
+    submit(&mut w, p, CommandKind::SelectElement { index: 9 }); // no such element
+    cycle(&mut w, single); // nothing to switch to
+    cycle(&mut w, EntityId::NONE);
+    w.step();
+    assert_eq!(w.diagnostics.swaps, 2);
+    submit(&mut w, p, CommandKind::SelectElement { index: 1 });
+    w.step();
+    assert_eq!(w.diagnostics.swaps, 3);
+}
+
+#[test]
+fn an_encounter_start_clears_orbs_silently_and_keeps_serials_unique() {
+    let mut w = test_map_world();
+    let p = spawn(&mut w, "player", 500.0, 800.0);
+    let water = el(&w, "water");
+    w.set_loadout(p, &[water]);
+    let old = drop_orb(&mut w, p, "carrier_earth", 540.0, 800.0);
+    events(&mut w);
+    let enc = w.pack().encounter("test_single").unwrap();
+    assert!(w.start_encounter(enc, None));
+    assert!(w.offers().is_empty());
+    assert!(!events(&mut w)
+        .iter()
+        .any(|e| matches!(e, Event::OfferEnded { .. })));
+    let new = drop_orb(&mut w, p, "carrier_earth", 540.0, 800.0);
+    assert!(new > old);
+    accept(&mut w, p, old, 0);
+    w.step();
+    assert_eq!(
+        carried(&w, p),
+        [water],
+        "a claim on a cleared orb is refused"
+    );
+}

@@ -6,7 +6,7 @@ extends Node2D
 
 const SAMPLE_FRAMES := 600
 const JOY_RADIUS := 120.0
-# Contract v5 strides (docs/contracts/snapshot-v8.md); MultiMesh 2D transform + colour.
+# Snapshot strides (docs/contracts/snapshot-v8.md); MultiMesh 2D transform + colour.
 const INT_STRIDE := 12
 const FLOAT_STRIDE := 11
 const EVENT_STRIDE := 8
@@ -341,7 +341,7 @@ func _set_field_styles() -> void:
 
 
 ## Manipulate source selection comparison (applies by restarting the current setup).
-## Element pair for testing all six pairs (sandbox/testing; loadout rules arrive in M6).
+## Starting element pair, for testing all six pairs (sandbox/testing).
 func _cycle_pair() -> void:
 	pair_index = (pair_index + 1) % PAIRS.size()
 	var pair: Array = PAIRS[pair_index]
@@ -394,7 +394,7 @@ func _cycle_hold() -> void:
 
 func _swap() -> void:
 	sim.submit_cycle_element()
-	tele.swaps += 1
+	tele.swap_presses += 1 # successful swaps are counted by the core (diagnostics)
 
 
 func _start_fixture(name: String) -> void:
@@ -449,7 +449,7 @@ func _after_world_change() -> void:
 	player_action_kills = 0
 	rusher_keys.clear()
 	tele = {"kills": 0, "damage_taken": 0, "player_actions": 0, "hits": 0, "max_hits": 0,
-		"multi_hit_actions": 0, "multi_kill_actions": 0, "rusher_lunges": 0, "rusher_hits": 0, "dodges": 0, "swaps": 0, "offers_taken": 0, "offers_expired": 0}
+		"multi_hit_actions": 0, "multi_kill_actions": 0, "rusher_lunges": 0, "rusher_hits": 0, "dodges": 0, "swap_presses": 0, "offers_taken": 0, "offers_expired": 0}
 	_clear_local_input()
 
 
@@ -461,11 +461,11 @@ func _end_run(outcome: String) -> void:
 	if player_action_hits >= 0:
 		_close_player_action()
 	var rs: Dictionary = sim.run_stats() # tick-sampled maxima (core state after every tick)
-	var line := "run pair=%s select=S%d fixture=%s pressure=%s seed=%d outcome=%s secs=%.1f kills=%d damage_taken=%d player_actions=%d hits=%d max_hits=%d multi_hit_actions=%d multi_kill_actions=%d rusher_lunges=%d rusher_hits=%d dodges=%d max_near60=%d max_enclosure=%d/8 max_committed=%d reactions=%d hold=%s swaps=%d offers_taken=%d offers_expired=%d" % [
+	var line := "run pair=%s select=S%d fixture=%s pressure=%s seed=%d outcome=%s secs=%.1f kills=%d damage_taken=%d player_actions=%d hits=%d max_hits=%d multi_hit_actions=%d multi_kill_actions=%d rusher_lunges=%d rusher_hits=%d dodges=%d max_near60=%d max_enclosure=%d/8 max_committed=%d reactions=%d hold=%s swap_presses=%d swaps=%d offers_taken=%d offers_expired=%d" % [
 		"/".join(sim.player_elements()), sim.manipulate_select() + 1, fixture, pressure, seed, outcome, secs, tele.kills, tele.damage_taken, tele.player_actions, tele.hits,
 		tele.max_hits, tele.multi_hit_actions, tele.multi_kill_actions, tele.rusher_lunges, tele.rusher_hits, tele.dodges,
 		rs.max_near60, rs.max_enclosure, rs.max_committed, sim.reaction_stats().executed,
-		HOLD_NAMES[sim.strike_hold()], tele.swaps, tele.offers_taken, tele.offers_expired]
+		HOLD_NAMES[sim.strike_hold()], tele.swap_presses, sim.diagnostics().swaps, tele.offers_taken, tele.offers_expired]
 	print(line)
 	var path := "user://playtest_runs.txt"
 	var f := FileAccess.open(path, FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE)

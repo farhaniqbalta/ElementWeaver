@@ -367,6 +367,7 @@ impl Sim {
         out.set("nav_rebuild_us_last", d.nav_rebuild_us_last);
         out.set("nav_rebuild_us_max", d.nav_rebuild_us_max);
         out.set("nav_rebuild_us_total", d.nav_rebuild_us_total);
+        out.set("swaps", d.swaps as i64);
         out
     }
 
@@ -400,7 +401,7 @@ impl Sim {
         self.field_transforms.clone()
     }
 
-    /// Phenomena record per live field, contract v6 (FIELD_STRIDE floats each).
+    /// Phenomena record per live field (FIELD_STRIDE floats each); see snapshot-v8.md.
     #[func]
     fn phenomena_buffer(&mut self) -> PackedFloat32Array {
         snapshot::write_fields(&self.world, &mut self.field_floats);
@@ -944,21 +945,21 @@ impl Sim {
         self.transforms.clone()
     }
 
-    /// Contract v5 int record per entity (12 ints); see docs/contracts/snapshot-v8.md.
+    /// Int record per entity (12 ints); see docs/contracts/snapshot-v8.md.
     #[func]
     fn entity_ints(&mut self) -> PackedInt32Array {
         snapshot::write_entities(&self.world, &mut self.ints, &mut self.floats);
         PackedInt32Array::from(self.ints.as_slice())
     }
 
-    /// Contract v5 float record per entity (11 floats); see docs/contracts/snapshot-v8.md.
+    /// Float record per entity (11 floats); see docs/contracts/snapshot-v8.md.
     #[func]
     fn entity_floats(&mut self) -> PackedFloat32Array {
         snapshot::write_entities(&self.world, &mut self.ints, &mut self.floats);
         PackedFloat32Array::from(self.floats.as_slice())
     }
 
-    /// Events since the last call, contract v5: 8 ints per event.
+    /// Events since the last call: 8 ints per event; see docs/contracts/snapshot-v8.md.
     #[func]
     fn drain_events(&mut self) -> PackedInt32Array {
         self.world.drain_events(&mut self.events);

@@ -243,3 +243,5 @@ All optional; absent means previous behaviour. See [ADR 0011 items 27–31](../d
 | `rules.offer_lifetime_ticks` | Orb lifetime. Default 1800 (≥ 1). |
 | `rules.offer_radius` | How close an actor must be to claim an orb. Default 60, in (0, 1024]. |
 | `rules.max_offers` | Orbs that can exist at once; a further drop removes the oldest. Default 8, in [1, 64]. |
+
+An archetype may map **at most one slot** to a base action with `hold`: the held aim that repeats use is one value per actor. A pack with more is rejected.

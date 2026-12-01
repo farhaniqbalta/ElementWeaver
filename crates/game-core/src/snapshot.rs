@@ -8,8 +8,10 @@ use crate::world::{Event, World};
 
 pub const CONTRACT_VERSION: u32 = 8;
 /// Element orb record (M6, all values f32): [serial, element, x, y, remaining]
+/// Serials are u32, unique within a world: exact here below 2^24, and in event ints below
+/// 2^31 (one is used per special-enemy defeat, so neither bound is reachable in play).
 pub const OFFER_STRIDE: usize = 5;
-/// Phenomena (fields) record, v7 (all values f32; ids are exact below 2^24):
+/// Phenomena (fields) record, unchanged since v7 (all values f32; ids are exact below 2^24):
 /// [index, generation, def, team(-1 none), x, y, prev_x, prev_y, extent, remaining,
 ///  age, drawing(0/1), angle, width]
 /// extent = circle radius or line half-length; width = line width (0 for circles).

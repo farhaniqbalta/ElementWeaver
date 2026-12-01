@@ -84,6 +84,10 @@ impl World {
     /// Transition policy: the previous encounter is torn down first. Its live actors are
     /// despawned in slot order (Despawned events, no deaths or credit), so no actor keeps
     /// a group index from the previous encounter definition.
+    ///
+    /// It is also the reset boundary for element orbs: teardown despawns carriers without
+    /// dropping any, and live orbs are cleared **without** `OfferEnded` events (consumers
+    /// read the orb list). Orb serials carry on, so a claim on a cleared orb is refused.
     pub fn start_encounter(&mut self, encounter: usize, pressure: Option<usize>) -> bool {
         let pack = std::sync::Arc::clone(&self.pack);
         let Some(def) = pack.encounters().get(encounter) else {

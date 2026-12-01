@@ -454,6 +454,17 @@ impl Pack {
                     (Some(si), Some(ai)) => slots[si] = Some(ActionId(ai as u16)),
                 }
             }
+            // `ActionState::held_aim` is one value per actor.
+            let holds = slots
+                .iter()
+                .flatten()
+                .filter(|s| actions.get(s.0 as usize).is_some_and(|d| d.hold.is_some()))
+                .count();
+            if holds > 1 {
+                errors.push(format!(
+                    "{at}: at most one slot may have a hold upgrade, found {holds}"
+                ));
+            }
             let ai = a.ai.as_ref().map(|r| {
                 let nav = nav_names.iter().position(|n| *n == r.nav_class);
                 let slot = raw.slots.iter().position(|s| *s == r.attack_slot);
@@ -974,5 +985,17 @@ mod tests {
                 "{field}"
             );
         }
+    }
+
+    /// Held aim is one value per actor, so only one slot may own a hold upgrade.
+    #[test]
+    fn an_archetype_may_have_only_one_hold_slot() {
+        let two = TEST_PACK_JSON.replacen(
+            "\"strike\": \"strike_1\", \"control\": \"control_placeholder\",",
+            "\"strike\": \"strike_1\", \"control\": \"strike_1\",",
+            1,
+        );
+        assert_ne!(two, TEST_PACK_JSON);
+        assert!(errors_for(&two).iter().any(|e| e.contains("hold upgrade")));
     }
 }

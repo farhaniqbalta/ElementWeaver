@@ -20,7 +20,7 @@ Swap with the round button. Strong enemies with a coloured ring leave an element
 1. **Practice (Sandbox, 3 min).** Swap, Strike and hold Strike with each element. Note anything confusing.
 2. **Swapping under pressure (Swarm Rusher, then Dense; about 6 min).** Supported use, then handheld. Record mis-swaps, accidental casts, aiming and dodging trouble, and fatigue.
 3. **Orbs (Small Swarm or Lanes, about 5 min).** Take one, ignore one. Record accidental replacements (including near the stacked Replace buttons), missed offers, unclear buttons and whether choosing mid-fight is comfortable. Check that the left thumb never triggers a button.
-4. **Heavy versus Repeat (the same fixture twice, about 6 min).** Ask which felt better, and whether each element's heavy was worth holding for.
+4. **Heavy versus Repeat (the same fixture twice, about 6 min).** Ask which felt better, and whether each element's heavy was worth holding for. In Repeat, a tap held about 130 ms or longer already gives two strikes: record unwanted double strikes separately from the preference.
 5. **Alternation.** Watch whether swapping back and forth to reach a ready Control or Manipulate becomes the dominant way to play ([M6-D05](../design-decisions.md#m6-d05)).
 6. **Environment (about 4 min).** In **Magic Lab**, note whether the water pool opens a useful route. Then use a fixture without a pool (Swarm Rusher) and note whether the pair is useful on its own. This also covers the open M5 environment item.
 7. **Pause and cancel.** In Repeat mode while holding Strike, and while a finger rests on a Replace button, leave the app and return; also swipe Control Center down with a finger resting on Replace or Control. Nothing should fire or change.

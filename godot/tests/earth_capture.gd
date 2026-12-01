@@ -1,10 +1,13 @@
 extends SceneTree
 ## Evidence for the Earth VFX trial. Runs the real main scene in a window (Mobile renderer).
 ##   Godot --path godot --fixed-fps 60 -s res://tests/earth_capture.gd -- --probe --out=<dir>
+##   Godot --path godot --fixed-fps 60 --write-movie <file.avi> -s res://tests/earth_capture.gd -- --demo
 
 var main
 var layer
 var out := "user://"
+var _tick := -1
+var _stalled := 0
 
 
 func _initialize() -> void:
@@ -17,6 +20,8 @@ func _initialize() -> void:
 	await _frame()
 	if "--probe" in OS.get_cmdline_user_args():
 		await _probe()
+	if "--demo" in OS.get_cmdline_user_args():
+		await _demo()
 	quit()
 
 
@@ -24,7 +29,13 @@ func _initialize() -> void:
 func _frame() -> void:
 	await process_frame
 	if main.sim:
-		main.sim.set_paused(false)
+		# Unpause only after a real stall: every set_paused call drops queued input and
+		# the clock's backlog, so calling it each frame freezes the game.
+		_stalled = _stalled + 1 if main.sim.tick() == _tick else 0
+		_tick = main.sim.tick()
+		if _stalled >= 5:
+			main.sim.set_paused(false)
+			_stalled = 0
 	if layer:
 		main.camera.force_update_scroll()
 		layer.update_frame(1.0 / 60.0, PackedInt32Array(), main.last_ints, main.last_floats, PackedFloat32Array())
@@ -51,6 +62,44 @@ func _report_alpha(name: String) -> void:
 				levels[a] = true
 				partial += 1
 	print("alpha %s: format=%d partly-transparent pixels=%d distinct levels=%d" % [name, img.get_format(), partial, levels.size()])
+
+
+## The switch on, the real game driving it: two Strike chains, then the Ultimate in the benchmark arena.
+func _demo() -> void:
+	main.sim.set_player_elements(PackedStringArray(["earth", "air"]))
+	main._stop()
+	main._set_earth_vfx(true)
+	await _wait(30)
+	for aim in [Vector2.RIGHT, Vector2(-0.7, -0.7).normalized()]:
+		_targets(aim, [110.0, 180.0, 210.0])
+		await _wait(20)
+		for step in 3:
+			_press("strike", aim)
+			await _wait(18)
+		await _wait(75)
+	# The Ultimate needs a full meter: the benchmark workload casts it for us (crowded arena).
+	main.sim.start_workload("ult500_ea", 42)
+	main._after_world_change()
+	main.mode = "bench"
+	await _wait(270)
+	print("ticks run: ", main.sim.tick())
+
+
+func _wait(frames: int) -> void:
+	for i in frames:
+		await _frame()
+
+
+func _targets(aim: Vector2, distances: Array) -> void:
+	for d in distances:
+		main.sim.debug_spawn("dummy", main.sim.player_position() + aim * d)
+
+
+func _press(slot: String, aim: Vector2) -> void:
+	for i in main.sim.slot_count():
+		if main.sim.slot_name(i) == slot:
+			main._on_slot_pressed(i, aim)
+			main._on_slot_released(i)
 
 
 class Rings extends Node2D:

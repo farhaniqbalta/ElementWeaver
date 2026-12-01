@@ -18,6 +18,7 @@ if [[ -x "$GODOT" ]]; then
   "$GODOT" --headless --path godot --import >/dev/null 2>&1 || true # first import can flake (ADR 0002 notes)
   "$GODOT" --headless --path godot -s res://tests/smoke.gd -- --mode=production
   "$GODOT" --headless --path godot -s res://tests/feedback_test.gd
+  "$GODOT" --headless --path godot -s res://tests/pad_test.gd
   # Leave the dev build in place for local editor use.
   scripts/build-bridge.sh macos --dev >/dev/null
   "$GODOT" --headless --path godot -s res://tests/smoke.gd -- --mode=dev

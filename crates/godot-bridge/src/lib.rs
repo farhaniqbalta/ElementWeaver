@@ -643,15 +643,6 @@ impl Sim {
         self.world.config().strike_hold as i64
     }
 
-    /// Prototype element switch for touch ergonomics (M6 adds swap rules and costs).
-    #[func]
-    fn submit_select_element(&mut self, index: i64) {
-        let Ok(index) = u8::try_from(index) else {
-            return;
-        };
-        self.submit(self.player, CommandKind::SelectElement { index });
-    }
-
     /// Targeting indicator: what a tap on `slot` would aim at now (same resolver as real
     /// starts). Keys: aim (Vector2), reach (float), has_target (bool), target_pos (Vector2).
     #[func]

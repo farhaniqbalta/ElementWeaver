@@ -8,12 +8,16 @@ extends Node2D
 ##   during windup; a held Strike's heavy upgrade uses it).
 ## - "release" (Control, Manipulate, Ultimate): touch-down shows aim, release fires; a drag
 ##   past the threshold aims manually, otherwise the release is a tap (assisted aim).
-## Element chips (switch prototype on the stub loadout) sit between Strike and the arc.
+## The swap button (M6) sits between Strike and the arc: current element large, next small.
 
 signal slot_pressed(slot: int, aim: Vector2)
 signal slot_aimed(slot: int, aim: Vector2)
 signal slot_released(slot: int)
-signal element_selected(index: int)
+signal swap_pressed()
+
+# Placeholder element colours, shared with the world overlays in main.gd.
+const ELEMENT_COLORS := {"fire": Color(1.0, 0.45, 0.15), "water": Color(0.25, 0.6, 1.0),
+	"earth": Color(0.65, 0.5, 0.25), "air": Color(0.75, 0.95, 0.9)}
 
 # --- tunables (presentation settings; not final until the iPad playtest) ---
 var gesture := {"strike": "press", "dodge": "press", "control": "release", "manipulate": "release", "ultimate": "release"}
@@ -25,8 +29,9 @@ var radius := 50.0
 var arc_distance := 190.0
 # Frequency-based placement (degrees, y down): dodge right next to Strike, rarest furthest.
 var slot_angle := {"dodge": 172.0, "manipulate": 210.0, "control": 248.0, "ultimate": 288.0}
-var chip_radius := 22.0
-var chip_distance := 110.0
+var swap_radius := 32.0
+var swap_distance := 110.0
+var swap_angle := 230.0
 
 var slot_names: PackedStringArray
 var centers: PackedVector2Array
@@ -35,7 +40,7 @@ var cooldown_ticks: PackedInt32Array
 var meter_fraction := 0.0
 var elements: PackedStringArray
 var active_element := -1
-var chip_centers: PackedVector2Array
+var swap_center: Vector2
 
 ## touch index -> {slot, origin, aim (Vector2), dragging (bool)}
 var fingers := {}
@@ -59,18 +64,13 @@ func setup(names: PackedStringArray, viewport_size: Vector2) -> void:
 			fallback += 1
 		centers[i] = corner + Vector2.from_angle(deg_to_rad(a)) * arc_distance
 		radii[i] = radius
+	swap_center = corner + Vector2.from_angle(deg_to_rad(swap_angle)) * swap_distance
 
 
 func set_elements(names: PackedStringArray, active: int) -> void:
 	if names != elements or active != active_element:
 		elements = names
 		active_element = active
-		var corner := centers[0] if centers.size() > 0 else Vector2.ZERO
-		chip_centers.resize(names.size())
-		for i in names.size():
-			var span := 50.0 / maxf(1.0, names.size() - 1.0)
-			var a := deg_to_rad(205.0 + i * span)
-			chip_centers[i] = corner + Vector2.from_angle(a) * chip_distance
 		queue_redraw()
 
 
@@ -117,10 +117,9 @@ func _mode(slot: int) -> String:
 func handle_input(event: InputEvent) -> bool:
 	if event is InputEventScreenTouch:
 		if event.pressed:
-			for i in chip_centers.size():
-				if event.position.distance_to(chip_centers[i]) <= chip_radius + 6.0:
-					element_selected.emit(i)
-					return true
+			if event.position.distance_to(swap_center) <= swap_radius + 6.0:
+				swap_pressed.emit()
+				return true
 			var slot := _slot_at(event.position)
 			if slot < 0:
 				return false
@@ -169,8 +168,15 @@ func _draw() -> void:
 	for f in fingers.values():
 		if f.dragging:
 			draw_line(f.origin, f.origin + f.aim * max_drag_px, Color(1, 1, 1, 0.8), 4.0)
-	for i in chip_centers.size():
-		var on := i == active_element
-		draw_circle(chip_centers[i], chip_radius, Color(1.0, 0.8, 0.3, 0.8) if on else Color(1, 1, 1, 0.2))
-		var t := elements[i].substr(0, 1).to_upper()
-		draw_string(font, chip_centers[i] - Vector2(6, -7), t, HORIZONTAL_ALIGNMENT_CENTER, -1, 20, Color.BLACK if on else Color.WHITE)
+	if active_element >= 0 and active_element < elements.size():
+		_draw_element(font, swap_center, swap_radius, elements[active_element], 26)
+		if elements.size() > 1:
+			var next := elements[(active_element + 1) % elements.size()]
+			_draw_element(font, swap_center + Vector2(24, -24), 14.0, next, 14)
+
+
+func _draw_element(font: Font, at: Vector2, r: float, element: String, size: int) -> void:
+	draw_circle(at, r, ELEMENT_COLORS.get(element, Color.WHITE))
+	draw_arc(at, r, 0, TAU, 32, Color(1, 1, 1, 0.8), 2.0)
+	var t := element.substr(0, 1).to_upper()
+	draw_string(font, at + Vector2(-size * 0.3, size * 0.36), t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color.BLACK)

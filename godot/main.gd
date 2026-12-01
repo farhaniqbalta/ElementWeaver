@@ -78,6 +78,12 @@ var end_panel := PanelContainer.new()
 var end_label := Label.new()
 var pressure_button: Button
 var select_button: Button
+var hold_button: Button
+var strike_hold := 0 # M6 comparison: 0 = hold for heavy, 1 = hold to repeat
+const HOLD_NAMES := ["heavy", "repeat"]
+# Latest snapshot, for the world overlays in _draw.
+var last_ints := PackedInt32Array()
+var last_floats := PackedFloat32Array()
 var shake_button: Button
 var pair_button: Button
 # Sandbox/testing pair choice (M5b six-pair check); applies on restart.
@@ -201,7 +207,7 @@ func _ready() -> void:
 	pad.slot_pressed.connect(_on_slot_pressed)
 	pad.slot_aimed.connect(func(slot: int, aim: Vector2) -> void: sim.submit_slot_aim(slot, aim))
 	pad.slot_released.connect(_on_slot_released)
-	pad.element_selected.connect(func(i: int) -> void: sim.submit_select_element(i))
+	pad.swap_pressed.connect(_swap)
 	$UI.add_child(pad)
 	$UI.add_child(joy)
 	add_child(camera)
@@ -246,6 +252,7 @@ func _build_ui() -> void:
 	_button(box, "Nav", func() -> void: show_nav = not show_nav)
 	_button(box, "Spawns", func() -> void: show_spawns = not show_spawns)
 	select_button = _button(box, "Select: S1", _cycle_select)
+	hold_button = _button(box, "Hold: Heavy", _cycle_hold)
 	shake_button = _button(box, "Shake", _cycle_shake)
 	pair_button = _button(box, "Pair: Fire/Water", _cycle_pair)
 	_button(box, "Bench", _start_bench)
@@ -368,6 +375,18 @@ func _cycle_select() -> void:
 	_restart()
 
 
+func _cycle_hold() -> void:
+	strike_hold = 1 - strike_hold
+	sim.set_strike_hold(strike_hold)
+	hold_button.text = "Hold: %s" % String(HOLD_NAMES[strike_hold]).capitalize()
+	_restart()
+
+
+func _swap() -> void:
+	sim.submit_cycle_element()
+	tele.swaps += 1
+
+
 func _start_fixture(name: String) -> void:
 	fixture = name
 	mode = "encounter"
@@ -420,12 +439,8 @@ func _after_world_change() -> void:
 	player_action_kills = 0
 	rusher_keys.clear()
 	tele = {"kills": 0, "damage_taken": 0, "player_actions": 0, "hits": 0, "max_hits": 0,
-		"multi_hit_actions": 0, "multi_kill_actions": 0, "rusher_lunges": 0, "rusher_hits": 0, "dodges": 0}
+		"multi_hit_actions": 0, "multi_kill_actions": 0, "rusher_lunges": 0, "rusher_hits": 0, "dodges": 0, "swaps": 0}
 	_clear_local_input()
-	# Dev builds start with two stub elements to switch between (M3b prototype).
-	if sim.has_debug_commands():
-		sim.call("debug_grant_element", "fire")
-		sim.call("debug_grant_element", "water")
 
 
 func _end_run(outcome: String) -> void:
@@ -436,10 +451,11 @@ func _end_run(outcome: String) -> void:
 	if player_action_hits >= 0:
 		_close_player_action()
 	var rs: Dictionary = sim.run_stats() # tick-sampled maxima (core state after every tick)
-	var line := "run pair=%s select=S%d fixture=%s pressure=%s seed=%d outcome=%s secs=%.1f kills=%d damage_taken=%d player_actions=%d hits=%d max_hits=%d multi_hit_actions=%d multi_kill_actions=%d rusher_lunges=%d rusher_hits=%d dodges=%d max_near60=%d max_enclosure=%d/8 max_committed=%d reactions=%d" % [
+	var line := "run pair=%s select=S%d fixture=%s pressure=%s seed=%d outcome=%s secs=%.1f kills=%d damage_taken=%d player_actions=%d hits=%d max_hits=%d multi_hit_actions=%d multi_kill_actions=%d rusher_lunges=%d rusher_hits=%d dodges=%d max_near60=%d max_enclosure=%d/8 max_committed=%d reactions=%d hold=%s swaps=%d" % [
 		"/".join(sim.player_elements()), sim.manipulate_select() + 1, fixture, pressure, seed, outcome, secs, tele.kills, tele.damage_taken, tele.player_actions, tele.hits,
 		tele.max_hits, tele.multi_hit_actions, tele.multi_kill_actions, tele.rusher_lunges, tele.rusher_hits, tele.dodges,
-		rs.max_near60, rs.max_enclosure, rs.max_committed, sim.reaction_stats().executed]
+		rs.max_near60, rs.max_enclosure, rs.max_committed, sim.reaction_stats().executed,
+		HOLD_NAMES[sim.strike_hold()], tele.swaps]
 	print(line)
 	var path := "user://playtest_runs.txt"
 	var f := FileAccess.open(path, FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE)
@@ -523,6 +539,8 @@ func _process(delta: float) -> void:
 	var ints: PackedInt32Array = sim.entity_ints()
 	var floats: PackedFloat32Array = sim.entity_floats()
 	snapshot_usec = Time.get_ticks_usec() - t0
+	last_ints = ints
+	last_floats = floats
 	_sample_latency(ints)
 	feedback.update_frame(delta, events, ints, floats, player_key)
 	if mode == "encounter":
@@ -551,8 +569,8 @@ func _update_label() -> void:
 	var els: PackedStringArray = sim.player_elements()
 	var active: int = sim.player_active_element()
 	var el := els[active] if active >= 0 and active < els.size() else "-"
-	label.text = "%s | element %s | select S%d | fields %d reactions %d\nFPS %d | frame p50 %.2f p99 %.2f ms | sim %.0f us | buffer %.0f us | snapshot %.0f us | feedback %.0f us\nnav rebuilds %d (last %.0f us, max %.0f us) | near %d enclosure %d/8 | events %d\ntouches %d (peak %d) | press->active %s" % [
-		enc, el, sim.manipulate_select() + 1, rx.fields, rx.executed, Engine.get_frames_per_second(), p50, p99, sim_usec, bridge_usec, snapshot_usec,
+	label.text = "%s | element %s | select S%d hold %s | fields %d reactions %d\nFPS %d | frame p50 %.2f p99 %.2f ms | sim %.0f us | buffer %.0f us | snapshot %.0f us | feedback %.0f us\nnav rebuilds %d (last %.0f us, max %.0f us) | near %d enclosure %d/8 | events %d\ntouches %d (peak %d) | press->active %s" % [
+		enc, el, sim.manipulate_select() + 1, HOLD_NAMES[sim.strike_hold()], rx.fields, rx.executed, Engine.get_frames_per_second(), p50, p99, sim_usec, bridge_usec, snapshot_usec,
 		feedback.update_usec + feedback.draw_usec, d.nav_rebuilds, d.nav_rebuild_us_last, d.nav_rebuild_us_max,
 		pr.x, pr.y, event_count, touches.size(), touch_peak, _latency_text()]
 
@@ -780,7 +798,13 @@ func _sample_latency(ints: PackedInt32Array) -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
-	if k == null or k.echo or not key_slots.has(k.keycode) or mode == "bench":
+	if k == null or k.echo or mode == "bench":
+		return
+	if k.keycode == KEY_Q:
+		if k.pressed:
+			_swap()
+		return
+	if not key_slots.has(k.keycode):
 		return
 	if k.pressed:
 		_on_slot_pressed(key_slots[k.keycode])
@@ -831,6 +855,25 @@ func _draw() -> void:
 			draw_string(font, spawn_points[n] + Vector2(-24, -32), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.5, 1.0, 0.5))
 	if sim.player_alive():
 		draw_arc(sim.player_position(), 18.0, 0, TAU, 32, Color(0.3, 0.8, 1.0), 3.0)
+		_draw_old_element_ring()
+
+
+## An attack keeps the element it started with: ring the player in it while it differs
+## from the one in hand (M6-D02).
+func _draw_old_element_ring() -> void:
+	var els: PackedStringArray = sim.player_elements()
+	var active: int = sim.player_active_element()
+	if active < 0 or active >= els.size():
+		return
+	for i in last_ints.size() / INT_STRIDE:
+		var o := i * INT_STRIDE
+		if Vector2i(last_ints[o], last_ints[o + 1]) != player_key:
+			continue
+		var bound: String = sim.element_name(last_ints[o + 9])
+		if last_ints[o + 6] >= 0 and bound != "" and bound != els[active]:
+			var f := i * FLOAT_STRIDE
+			draw_arc(Vector2(last_floats[f], last_floats[f + 1]), 24.0, 0, TAU, 32, pad.ELEMENT_COLORS.get(bound, Color.WHITE), 4.0)
+		return
 
 
 ## Flow-field debug view (small class): arrows per walkable cell, dark unwalkable cells.

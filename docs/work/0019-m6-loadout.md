@@ -47,4 +47,23 @@ The owner closed M6 ([M6-CL](../design-decisions.md#m6-cl)). Open items carried 
 | Heavy, orb and carrier numbers untuned; a pair holding Earth or Air finds those orbs useless | balancing (M6.5) |
 | Feel and layout of the Replace buttons near the right thumb | M6.5 gate (proposed) |
 | No benchmark workload swaps, drops orbs or holds a button; thermals unobserved | M7 sustained gate (proposed) |
-| Orb from a command-applied kill lives one tick less; run line logs only the final pair and counts presses as swaps; toolbar assumes two rows; milestone wording on the interface version | when that code is next touched |
+| Orb from a command-applied kill lives one tick less; run line logs only the final pair; toolbar assumes two rows | when that code is next touched |
+
+## PR #15 technical follow-up
+External technical review of `a71fab8` (2026-12-02). No damage, cooldown, duration or balance change; M6 stays closed and unmerged.
+
+| Finding | Disposition | Evidence |
+| --- | --- | --- |
+| P1.1 stale replacement | **Confirmed, fixed** (`47fe1fc`). A resting finger on "Replace Fire" could replace another element after a second finger (or key 1) took a nearer orb and the first was offered again. Serial and eligibility checks did not stop it. The gesture is now bound to the element it named; no core or contract change, since only a claim can change which element sits at an index, and the UI offers one orb between ticks. | RED→GREEN: `pad_test` `_check_stale_replacement`, `main_input_test` `_check_stale_gesture` (both fail with the old pad) |
+| P1.2 held aim | Content already had one hold slot; **now enforced** by pack validation (`454faff`). Stale or unrelated aim orders were already harmless. | RED→GREEN: `an_archetype_may_have_only_one_hold_slot`; evidence (passed before): four ordering tests in `tests/loadout.rs` |
+| P1.2 (found while checking overlaps) | **Confirmed, fixed** (`47fe1fc`): lifting or cancelling a second finger on a held Strike released it although the first finger was still down. | RED→GREEN: `_check_two_fingers_on_a_slot`, `_check_move_hold_and_replace` |
+| P2.1 encounter reset | Documented as the reset boundary (no events; serials continue). | evidence: `an_encounter_start_clears_orbs_silently_and_keeps_serials_unique` |
+| P2.2 serial range | Documented in [snapshot v8](../contracts/snapshot-v8.md); no layout change. | — |
+| P2.3 swap telemetry | **Fixed** (`454faff`): `swap_presses` (attempts) and `swaps` (core count of swaps that changed the element). | RED→GREEN: `only_swaps_that_change_the_element_are_counted`; scene check |
+| P2.4 per-frame calls | No change. The `8ed8967` device run already included the orb query, orb buffer and both snapshot scans at 120 Hz. Limit: bench encounters have no special enemies or orbs, so ring and orb drawing were not measured. | [bench](../bench/m6.md#device) |
+| P2.5 multi-touch tests | Added `godot/tests/main_input_test.gd` (dev build, in `check.sh`): joystick, held Strike, Replace, cancel, pause, swap counts. This replaces the uncommitted drive script noted under Verification. | `0394700` |
+| P2.6 stale comments | Fixed. | `454faff` |
+| Performance | Added the headless M6 stress; state hashes unchanged against the device build, so no device rerun. | [bench](../bench/m6.md#headless-m6-stress-mac-relative) |
+
+**Validation at `0394700`:** `scripts/check.sh` passes (284 tests per feature set; smoke production and dev, feedback, pad, multi-touch, main scene).
+**Not verified on the device:** real multi-touch behaviour, the order of iOS touch cancel and focus loss, and these fixes at all: the installed developer build is still `8ed8967`.

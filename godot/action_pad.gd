@@ -10,7 +10,8 @@ extends Node2D
 ##   past the threshold aims manually, otherwise the release is a tap (assisted aim).
 ## The swap button (M6) sits between Strike and the arc: current element large, next small.
 ## While an orb is claimable, "Replace" buttons appear just right of the midline. They act
-## on release, only for a finger that went down on that button for that same orb.
+## on release, only for a finger that went down on that button for that same orb while it
+## named the same element.
 
 signal slot_pressed(slot: int, aim: Vector2)
 signal slot_aimed(slot: int, aim: Vector2)
@@ -48,7 +49,7 @@ const OFFER_SIZE := Vector2(220, 80)
 var view_size := Vector2.ZERO
 var offer := {} # {serial, element} the player may claim now, else empty
 var offer_rects: Array[Rect2] = [] # one per carried element, loadout order
-## touch index -> {button, serial}; separate from `fingers` (slot touches)
+## touch index -> {button, serial, outgoing}; separate from `fingers` (slot touches)
 var offer_fingers := {}
 
 ## touch index -> {slot, origin, aim (Vector2), dragging (bool)}
@@ -154,7 +155,7 @@ func handle_input(event: InputEvent) -> bool:
 				return true
 			var button := _offer_button_at(event.position)
 			if button >= 0:
-				offer_fingers[event.index] = {"button": button, "serial": offer.serial}
+				offer_fingers[event.index] = {"button": button, "serial": offer.serial, "outgoing": elements[button]}
 				return true
 			var slot := _slot_at(event.position)
 			if slot < 0:
@@ -167,8 +168,9 @@ func handle_input(event: InputEvent) -> bool:
 		if offer_fingers.has(event.index):
 			var down: Dictionary = offer_fingers[event.index]
 			offer_fingers.erase(event.index)
-			# A cancelled touch (system gesture, call banner) is not a choice.
-			if not event.canceled and _offer_button_at(event.position) == down.button and offer.serial == down.serial:
+			# A cancelled touch (system gesture, call banner) is not a choice, and neither
+			# is one whose orb or named element changed while the finger rested.
+			if not event.canceled and _offer_button_at(event.position) == down.button and offer.serial == down.serial and elements[down.button] == down.outgoing:
 				offer_chosen.emit(down.serial, down.button)
 			return true
 		if fingers.has(event.index):
@@ -176,7 +178,10 @@ func handle_input(event: InputEvent) -> bool:
 			fingers.erase(event.index)
 			if _mode(f.slot) == "release" and not event.canceled:
 				slot_pressed.emit(f.slot, f.aim if f.dragging else Vector2.ZERO)
-			slot_released.emit(f.slot)
+			# The core holds one bit per slot: a held ("press") slot is let go only by its
+			# last finger.
+			if _mode(f.slot) == "release" or not is_down(f.slot):
+				slot_released.emit(f.slot)
 			queue_redraw()
 			return true
 	elif event is InputEventScreenDrag and offer_fingers.has(event.index):

@@ -11,8 +11,10 @@ func _initialize() -> void:
 	_check_swap()
 	_check_offer()
 	_check_cancelled()
+	_check_stale_replacement()
+	_check_two_fingers_on_a_slot()
 	await _check_toolbar()
-	_expect(finished == 4, "every check ran to the end")
+	_expect(finished == 6, "every check ran to the end")
 	print("PAD %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -140,6 +142,52 @@ func _cancel(pad, pos: Vector2, finger := 0) -> bool:
 	e.pressed = false
 	e.canceled = true
 	return pad.handle_input(e)
+
+
+## A resting finger chose "replace Fire". If that element changes underneath it (another
+## orb taken with a second finger) and the first orb is offered again, lifting must not
+## replace whatever now sits there.
+func _check_stale_replacement() -> void:
+	var made := _make_pad()
+	var pad = made[0]
+	var got: Array = made[1]
+	pad.offer_chosen.connect(func(serial: int, index: int) -> void: got.append(["offer", serial, index]))
+	pad.set_offer({"serial": 7, "element": "earth"})
+	var button: Vector2 = pad.offer_rects[0].get_center()
+	_touch(pad, button, true)
+	pad.set_offer({"serial": 8, "element": "air"}) # a nearer orb, taken meanwhile
+	pad.set_elements(PackedStringArray(["air", "water"]), 0)
+	pad.set_offer({"serial": 7, "element": "earth"})
+	_touch(pad, button, false)
+	_expect(got.is_empty(), "a gesture made for Fire replaces nothing else (%s)" % [got])
+	pad.set_elements(PackedStringArray(["fire", "water"]), 0)
+	pad.set_offer({"serial": 7, "element": "earth"})
+	_touch(pad, button, true)
+	pad.set_elements(PackedStringArray(["fire", "air"]), 1) # only the other element
+	pad.set_offer({"serial": 7, "element": "earth"})
+	_touch(pad, button, false)
+	_expect(got == [["offer", 7, 0]], "the choice stands while its element is unchanged (%s)" % [got])
+	finished += 1
+
+
+## The core holds one bit per slot, so a second finger lifting must not let go of a slot
+## the first finger still holds.
+func _check_two_fingers_on_a_slot() -> void:
+	for cancelled in [false, true]:
+		var made := _make_pad()
+		var pad = made[0]
+		var got: Array = made[1]
+		pad.slot_released.connect(func(slot: int) -> void: got.append(["released", slot]))
+		_touch(pad, pad.centers[0], true, 0)
+		_touch(pad, pad.centers[0], true, 1)
+		if cancelled:
+			_cancel(pad, pad.centers[0], 1)
+		else:
+			_touch(pad, pad.centers[0], false, 1)
+		_expect(got == [["slot", 0], ["slot", 0]], "slot still held (cancelled %s): %s" % [cancelled, got])
+		_touch(pad, pad.centers[0], false, 0)
+		_expect(got == [["slot", 0], ["slot", 0], ["released", 0]], "last finger releases once: %s" % [got])
+	finished += 1
 
 
 ## Every dev toolbar button is on screen, and none sits under the debug text.

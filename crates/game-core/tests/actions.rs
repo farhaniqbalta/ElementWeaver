@@ -708,3 +708,27 @@ fn holding_upgrades_to_the_active_elements_heavy() {
     steps(&mut w, 13);
     assert_eq!(started(&mut w, p), ["strike_water", "heavy_water"]);
 }
+
+#[test]
+fn slot_cooldown_follows_the_active_element() {
+    let mut w = test_world();
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    let els = [
+        w.pack().element("fire").unwrap(),
+        w.pack().element("water").unwrap(),
+    ];
+    w.set_loadout(p, &els);
+    let slot = w.pack().slot("control").unwrap();
+    let variant = |w: &World| {
+        let id = w.slot_variant(p, slot).unwrap();
+        w.pack().action_def(id).unwrap().name.clone()
+    };
+    press(&mut w, p, "control");
+    steps(&mut w, 10);
+    assert_eq!(variant(&w), "fire_patch");
+    assert!(w.slot_cooldown(p, slot) > 0);
+    submit(&mut w, p, CommandKind::SelectElement { index: 1 });
+    w.step();
+    assert_eq!(variant(&w), "water_surge");
+    assert_eq!(w.slot_cooldown(p, slot), 0);
+}

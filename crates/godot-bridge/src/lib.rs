@@ -601,23 +601,14 @@ impl Sim {
         d
     }
 
-    /// The player's base action id for `slot` (-1 = none), for slot-level indicators.
+    /// The player's action id for `slot` (-1 = none), for slot-level indicators.
     #[func]
     fn player_slot_action(&self, slot: i64) -> i64 {
-        let Some(e) = self.world.entity(self.player) else {
-            return -1;
-        };
         // The active element's variant, so aim previews match what a press would start.
-        let element = e.loadout.as_ref().and_then(|l| l.active());
-        self.pack
-            .archetype_def(e.archetype)
-            .and_then(|a| a.slots.get(slot as usize).copied().flatten())
-            .map_or(-1, |base| {
-                self.pack
-                    .action_def(base)
-                    .map_or(base, |d| d.variant_for(base, element))
-                    .0 as i64
-            })
+        u8::try_from(slot)
+            .ok()
+            .and_then(|s| self.world.slot_variant(self.player, SlotId(s)))
+            .map_or(-1, |a| a.0 as i64)
     }
 
     /// Player's carried element names (loadout order) and active index (-1 = none).
@@ -775,20 +766,12 @@ impl Sim {
         d
     }
 
-    /// UI: ticks until the player's base action for `slot` is off cooldown (0 = ready).
+    /// UI: ticks until the player's action for `slot` is off cooldown (0 = ready).
     #[func]
     fn player_slot_cooldown(&self, slot: i64) -> i64 {
-        let Some(e) = self.world.entity(self.player) else {
-            return 0;
-        };
-        let base = self
-            .pack
-            .archetype_def(e.archetype)
-            .and_then(|a| a.slots.get(slot as usize).copied().flatten());
-        match (base, e.actions.as_ref()) {
-            (Some(a), Some(st)) => st.ready_at(a).saturating_sub(self.world.tick()) as i64,
-            _ => 0,
-        }
+        u8::try_from(slot).map_or(0, |s| {
+            self.world.slot_cooldown(self.player, SlotId(s)) as i64
+        })
     }
 
     /// UI: player's ultimate meter fraction (0..1).

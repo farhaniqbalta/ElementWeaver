@@ -275,6 +275,26 @@ impl World {
         }
     }
 
+    /// The action a press on `slot` starts for the active element: the slot's base action,
+    /// or its element variant (combo links aside). UI previews and cooldowns read this.
+    pub fn slot_variant(&self, actor: EntityId, slot: SlotId) -> Option<ActionId> {
+        let e = self.entities.get(actor)?;
+        let arch = self.pack.archetype_def(e.archetype)?;
+        let base = arch.slots.get(slot.0 as usize).copied().flatten()?;
+        let element = e.loadout.as_ref().and_then(|l| l.active());
+        Some(self.pack.action_def(base)?.variant_for(base, element))
+    }
+
+    /// Ticks until `slot_variant` is off cooldown (0 = ready or no such slot).
+    pub fn slot_cooldown(&self, actor: EntityId, slot: SlotId) -> u64 {
+        let action = self.slot_variant(actor, slot);
+        let st = self.entities.get(actor).and_then(|e| e.actions.as_ref());
+        match (action, st) {
+            (Some(a), Some(st)) => st.ready_at(a).saturating_sub(self.tick),
+            _ => 0,
+        }
+    }
+
     /// The map this world was built from.
     pub fn map(&self) -> Option<&crate::map::Map> {
         self.map.map(|i| &self.pack.maps()[i])

@@ -59,7 +59,7 @@ External technical review of `a71fab8` (2026-12-02). No damage, cooldown, durati
 | P1.2 (found while checking overlaps) | **Confirmed, fixed** (`47fe1fc`): lifting or cancelling a second finger on a held Strike released it although the first finger was still down. | RED→GREEN: `_check_two_fingers_on_a_slot`, `_check_move_hold_and_replace` |
 | P2.1 encounter reset | Documented as the reset boundary (no events; serials continue). | evidence: `an_encounter_start_clears_orbs_silently_and_keeps_serials_unique` |
 | P2.2 serial range | Documented in [snapshot v8](../contracts/snapshot-v8.md); no layout change. | — |
-| P2.3 swap telemetry | **Fixed** (`454faff`): `swap_presses` (attempts) and `swaps` (core count of swaps that changed the element). | RED→GREEN: `only_swaps_that_change_the_element_are_counted`; scene check |
+| P2.3 swap telemetry | **Fixed** (`454faff`): `swap_presses` (attempts) and `swaps` (core count of swaps that changed the element). | RED→GREEN: `only_swaps_that_change_the_element_are_counted`; the scene check `_check_swap_counters` was added afterwards |
 | P2.4 per-frame calls | No change. The `8ed8967` device run already included the orb query, orb buffer and both snapshot scans at 120 Hz. Limit: bench encounters have no special enemies or orbs, so ring and orb drawing were not measured. | [bench](../bench/m6.md#device) |
 | P2.5 multi-touch tests | Added `godot/tests/main_input_test.gd` (dev build, in `check.sh`): joystick, held Strike, Replace, cancel, pause, swap counts. This replaces the uncommitted drive script noted under Verification. | `0394700` |
 | P2.6 stale comments | Fixed. | `454faff` |

@@ -105,3 +105,16 @@ The external technical review of `d30c122` is complete: **approved for merge**.
 - **Done:** external technical review (approved); iPad quick benchmark (accepted for its documented scope); an informal owner play impression.
 - **Done:** the owner reviewed all four Ultimates and found them fine ([record](../playtests/M5-ultimates-review-2026-12-01.md); partial: protocol answers not recorded).
 - **Remaining:** designer review and the owner's decision to close M5. The meter loop is deferred to game balancing. No M7 or production claim.
+
+## Closure (2026-12-01)
+The owner closed M5 ([M5-CL](../design-decisions.md#m5-cl)). Open items carried forward; none was completed by closing:
+
+| Item | Carried to |
+| --- | --- |
+| Full identity protocol unrecorded; elemental bending (R51-C01) not formally validated in play | M6.5 gate (proposed) |
+| Designer review of the Ultimates not recorded | unscheduled |
+| Environment source (pool) built, validation not recorded | M6 integration, before M6.5 |
+| R11.1 spectacle validation plan not delivered | before M6.5 validation |
+| Meter refill loop; all tuning, including M4 balancing | balancing (M6.5) |
+| Four simultaneous Ultimates, a saturated store and fully overlapping fields at the cap unmeasured on the iPad | M7 sustained gate (proposed) |
+| No per-tick burst budget; opposing-team turners; crosswind point preview; waves, bolts and fields ignore walls; transform ownership with companions | when content or M8/M9 reaches them |

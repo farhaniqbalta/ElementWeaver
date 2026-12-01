@@ -1,6 +1,6 @@
 # 0019 — M6 element loadout and acquisition
 
-**Status:** implemented on branch `m6-loadout`; **device benchmark and playtest pending**. M6 is not done until the owner closes it.
+**Status:** implemented on branch `m6-loadout`; **device benchmark done** ([bench](../bench/m6.md)); **owner playtest pending**. M6 is not done until the owner closes it.
 **Decisions:** [M6-D01–D05, M6-X01](../design-decisions.md#m6-d01) · [design](../superpowers/specs/2026-12-01-m6-loadout-design.md) · [plan](../superpowers/plans/2026-12-01-m6-loadout.md) · [ADR 0012](../decisions/0012-m6-pickup-comparison-exception.md).
 
 ## What was built
@@ -31,5 +31,5 @@
 - The toolbar wrap moved the debug text and the joystick's top edge to y 148.
 
 ## Not covered
-- Device benchmark and checkpoint ([protocol](../playtests/M6-checkpoint-protocol.md), [bench](../bench/m6.md)).
+- Owner checkpoint ([protocol](../playtests/M6-checkpoint-protocol.md)); the developer build of `8ed8967` is installed on the reference iPad.
 - Pickup-gesture comparison ([ADR 0012](../decisions/0012-m6-pickup-comparison-exception.md)) and two versus three elements ([M6-D01](../design-decisions.md#m6-d01)): both unrun.

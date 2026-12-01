@@ -10,7 +10,8 @@ var finished := 0 # checks that ran to the end: a script error aborts one silent
 func _initialize() -> void:
 	_check_swap()
 	_check_offer()
-	_expect(finished == 2, "every check ran to the end")
+	await _check_toolbar()
+	_expect(finished == 3, "every check ran to the end")
 	print("PAD %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -103,6 +104,22 @@ func _check_offer() -> void:
 	_expect(pad.offer_rects.size() == 1, "one element, one button")
 	pad.set_offer({})
 	_expect(pad.offer_rects.is_empty() and not _touch(pad, a, true), "buttons go away with the offer")
+	finished += 1
+
+
+## Every dev toolbar button is on screen, and none sits under the debug text.
+func _check_toolbar() -> void:
+	var main = load("res://main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	await process_frame
+	var bottom := 0.0
+	for b in main.hold_button.get_parent().get_children():
+		var r: Rect2 = b.get_global_rect()
+		_expect(r.position.x >= 0.0 and r.end.x <= VIEW.x, "toolbar button on screen: %s %s" % [b.text, r])
+		bottom = maxf(bottom, r.end.y)
+	_expect(main.label.position.y >= bottom, "debug text below the toolbar (%d < %d)" % [main.label.position.y, bottom])
+	main.queue_free()
 	finished += 1
 
 

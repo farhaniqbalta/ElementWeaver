@@ -19,6 +19,7 @@ const EV_DAMAGED := 2
 const EV_DIED := 3
 const EV_ACTION_STARTED := 4
 const EV_OFFER_ENDED := 12
+const TOOLBAR_BOTTOM := 148.0 # two rows of dev buttons
 const OFFER_STRIDE := 5
 const OFFER_BLINK_TICKS := 300 # an orb blinks during its last 5 s
 const MAP := "graybox"
@@ -246,11 +247,12 @@ func _build_ui() -> void:
 	var ui := CanvasLayer.new()
 	ui.name = "UI"
 	add_child(ui)
-	label.position = Vector2(16, 96)
+	label.position = Vector2(16, TOOLBAR_BOTTOM + 8)
 	label.add_theme_font_size_override("font_size", 18)
 	ui.add_child(label)
-	var box := HBoxContainer.new()
+	var box := HFlowContainer.new() # wraps: the dev toolbar is wider than the screen
 	box.position = Vector2(16, 12)
+	box.custom_minimum_size.x = get_viewport_rect().size.x - 32.0
 	ui.add_child(box)
 	for f in fixtures:
 		_button(box, f.capitalize(), _start_fixture.bind(f))
@@ -843,7 +845,7 @@ func _input(event: InputEvent) -> void:
 		return # the pad owns this finger
 	# Virtual joystick: first touch on the left half of the screen.
 	if event is InputEventScreenTouch:
-		if event.pressed and joy_touch == -1 and event.position.x < get_viewport_rect().size.x * 0.5 and event.position.y > 90:
+		if event.pressed and joy_touch == -1 and event.position.x < get_viewport_rect().size.x * 0.5 and event.position.y > TOOLBAR_BOTTOM:
 			joy_touch = event.index
 			joy_origin = event.position
 			joy_vec = Vector2.ZERO

@@ -1,5 +1,5 @@
-//! Stub loadout (M3a): carried opaque elements + active index, attachable to any actor.
-//! Pickups, drops, swap rules and timing arrive in M6.
+//! Loadout: carried opaque elements + active index, attachable to any actor. Swapping is
+//! instant and free (M6-D02).
 
 use crate::pack::ElementId;
 
@@ -33,14 +33,20 @@ impl Loadout {
         self.elements.get(self.active).copied()
     }
 
-    /// Change the active element. M3b uses it only to test element binding; swap rules,
-    /// timing and the Swap commands arrive in M6.
+    /// Make element `index` active; false if there is none. Committed actions and placed
+    /// effects keep their own element.
     pub fn select(&mut self, index: usize) -> bool {
         let ok = index < self.elements.len();
         if ok {
             self.active = index;
         }
         ok
+    }
+
+    /// Select the next carried element; false when there is nothing to switch to.
+    pub fn cycle(&mut self) -> bool {
+        let n = self.elements.len();
+        n > 1 && self.select((self.active + 1) % n)
     }
 
     pub fn active_index(&self) -> usize {

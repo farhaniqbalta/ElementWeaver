@@ -1154,6 +1154,15 @@ impl World {
                     l.select(index as usize);
                 }
             }
+            CommandKind::CycleElement => {
+                if let Some(l) = self
+                    .entities
+                    .get_mut(c.actor)
+                    .and_then(|e| e.loadout.as_mut())
+                {
+                    l.cycle();
+                }
+            }
             CommandKind::ClearInput => {
                 if let Some(e) = self.entities.get_mut(c.actor) {
                     e.move_intent = Vec2::ZERO;

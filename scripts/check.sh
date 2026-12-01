@@ -25,6 +25,8 @@ if [[ -x "$GODOT" ]]; then
   "$GODOT" --headless --path godot -s res://tests/feedback_test.gd # dev: adds the unseen-defeat case
   # Multi-touch through the real main scene; needs debug spawns.
   "$GODOT" --headless --path godot --fixed-fps 60 -s res://tests/main_input_test.gd
+  # M6.5 Earth VFX trial layer and its developer switch.
+  "$GODOT" --headless --path godot --fixed-fps 60 -s res://tests/earth_vfx_test.gd
   # The main scene must load and run a few seconds without script errors.
   out=$("$GODOT" --headless --path godot --quit-after 300 2>&1)
   if grep -qE "SCRIPT ERROR|Parse Error|Failed to load script" <<<"$out"; then

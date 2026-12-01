@@ -14,7 +14,7 @@ func _initialize() -> void:
 	sim = ClassDB.instantiate("Sim")
 	var checks: Array[Callable] = [_check_alignment, _check_beat_parts, _check_beat_cues_are_its_own, _check_hitstop_holds,
 		_check_follow_then_stay, _check_end_before_active, _check_end_after_active, _check_restarted_action, _check_idle, _check_real_strike,
-		_check_crater_spawns_one, _check_height_order, _check_real_cataclysm]
+		_check_crater_spawns_one, _check_height_order, _check_real_cataclysm, _check_switch]
 	for check in checks:
 		await check.call()
 	_expect(finished == checks.size(), "every check ran to the end")
@@ -332,6 +332,60 @@ func _check_real_cataclysm() -> void:
 	_expect(orders.max() >= 0.99 and orders.min() <= 0.01, "heights span the path (%s to %s)" % [orders.min(), orders.max()])
 	made[1].free()
 	finished += 1
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await process_frame
+
+
+func _viewports(node: Node) -> int:
+	return node.find_children("*", "SubViewport", true, false).size()
+
+
+## The developer switch on the real main scene, plus the benchmark options.
+func _check_switch() -> void:
+	var main = load("res://main.tscn").instantiate()
+	root.add_child(main)
+	await _frames(2)
+	_expect(main.earth_layer == null and _viewports(main) == 0, "off by default, with no 3D nodes")
+	_expect(main.earth_button != null and main.earth_button.text == "Earth VFX: Off", "the dev toolbar has the switch")
+	main.earth_button.pressed.emit()
+	var layer: Node2D = main.earth_layer
+	_expect(layer != null and main.earth_button.text == "Earth VFX: On", "the button turns it on")
+	_expect(layer.show_behind_parent, "below telegraphs and HUD")
+	var discs: Array = main.get_children().filter(func(c: Node) -> bool: return c is MultiMeshInstance2D)
+	_expect(discs.size() == 2 and discs.all(func(c: Node) -> bool: return c.get_index() < layer.get_index()), "above the discs")
+	main.sim.set_player_elements(PackedStringArray(["earth", "air"]))
+	main._stop()
+	await _frames(3)
+	await _strike(main)
+	_expect(layer.beats.size() == 1 and layer.rendering(), "a Strike in the running game shows a beat")
+	main._restart()
+	_expect(layer.beats.is_empty() and layer.eruptions.is_empty() and layer.stage.get_child_count() == 0, "restart clears effects")
+	await _frames(3)
+	await _strike(main)
+	main.earth_button.pressed.emit()
+	_expect(main.earth_layer == null and main.earth_button.text == "Earth VFX: Off", "and off again, mid-effect")
+	await _frames(2)
+	_expect(_viewports(main) == 0, "leaving no 3D nodes")
+	main._set_earth_vfx(true)
+	main.bench_mode = "horde"
+	main.bench_only = PackedStringArray(["horde500_ea", "ult500_ea"])
+	main._start_bench()
+	var names: Array = main.bench_phases.map(func(p: Array) -> String: return p[0])
+	_expect(names.size() == 6 and names.all(func(n: String) -> bool: return n in main.bench_only), "bench-only filters workloads (%s)" % [names])
+	_expect(" earth_vfx=on" in main.bench_lines[0], "the header says the effects were on")
+	main.free()
+	finished += 1
+
+
+func _strike(main) -> void:
+	for i in main.sim.slot_count():
+		if main.sim.slot_name(i) == "strike":
+			main._on_slot_pressed(i, Vector2.RIGHT)
+			main._on_slot_released(i)
+	await _frames(4)
 
 
 func _expect(cond: bool, what: String) -> void:

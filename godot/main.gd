@@ -91,6 +91,9 @@ var last_ints := PackedInt32Array()
 var last_floats := PackedFloat32Array()
 var shake_button: Button
 var pair_button: Button
+# M6.5 trial, developer builds only: Earth VFX spikes on a 3D layer. Off = no such nodes.
+var earth_layer: Node2D = null
+var earth_button: Button
 # Sandbox/testing pair choice (M5b six-pair check); applies on restart.
 const PAIRS := [["fire", "water"], ["fire", "earth"], ["fire", "air"], ["water", "earth"], ["water", "air"], ["earth", "air"]]
 var pair_index := 0
@@ -147,6 +150,7 @@ var bench_nav0 := {}
 var last_ticks := 0
 var bench_lines := PackedStringArray()
 var bench_run_id := "manual"
+var bench_only := PackedStringArray() # --bench-only=a,b: just these horde workloads
 
 
 func _ready() -> void:
@@ -230,6 +234,10 @@ func _ready() -> void:
 	for arg in args:
 		if arg.begins_with("--fixture="): # playtest/dev convenience: start on a fixture
 			first = arg.trim_prefix("--fixture=")
+		if arg.begins_with("--bench-only="):
+			bench_only = arg.trim_prefix("--bench-only=").split(",", false)
+		if arg == "--earth-vfx":
+			_set_earth_vfx(true)
 		if arg.begins_with("--bench-id="):
 			bench_run_id = arg.trim_prefix("--bench-id=")
 		elif arg.begins_with("--bench-mode="):
@@ -266,6 +274,8 @@ func _build_ui() -> void:
 	shake_button = _button(box, "Shake", _cycle_shake)
 	pair_button = _button(box, "Pair: Fire/Water", _cycle_pair)
 	_button(box, "Bench", _start_bench)
+	if sim.has_debug_commands():
+		earth_button = _button(box, "Earth VFX: Off", func() -> void: _set_earth_vfx(earth_layer == null))
 	for spec in [["Dummy", _spawn_dummy], ["Pulse", _pulse]]:
 		var b := _button(box, spec[0], spec[1])
 		b.disabled = not sim.has_debug_commands() # compiled in only with build-bridge.sh --dev
@@ -378,6 +388,21 @@ func _save_setting(key: String, value: float) -> void:
 	cfg.save(SETTINGS_PATH)
 
 
+func _set_earth_vfx(on: bool) -> void:
+	if not sim.has_debug_commands() or on == (earth_layer != null):
+		return
+	if on:
+		earth_layer = load("res://vfx/earth/earth_layer.gd").new()
+		earth_layer.show_behind_parent = true # above the discs, below telegraphs and the HUD
+		earth_layer.setup(sim)
+		add_child(earth_layer)
+	else:
+		remove_child(earth_layer)
+		earth_layer.queue_free()
+		earth_layer = null
+	earth_button.text = "Earth VFX: %s" % ("On" if on else "Off")
+
+
 func _cycle_select() -> void:
 	manipulate_select = 1 - manipulate_select
 	sim.set_manipulate_select(manipulate_select)
@@ -445,6 +470,8 @@ func _after_world_change() -> void:
 	run_over = false
 	end_panel.visible = false
 	feedback.reset()
+	if earth_layer:
+		earth_layer.reset()
 	player_action_hits = -1
 	player_action_kills = 0
 	rusher_keys.clear()
@@ -558,6 +585,9 @@ func _process(delta: float) -> void:
 		_track_run(events, ints)
 	if sim.player_alive():
 		camera.position = sim.player_position()
+	if earth_layer:
+		camera.force_update_scroll() # the layer lines up with this frame's view
+		earth_layer.update_frame(delta, events, ints, floats, feedback.fields)
 	_bench_tick(delta, events.size() / EVENT_STRIDE)
 	queue_redraw()
 	joy.active = joy_touch != -1
@@ -670,14 +700,16 @@ func _start_bench() -> void:
 		for w in (QUICK_WORKLOADS if bench_quick else HORDE_WORKLOADS):
 			for bars in (["damaged"] if bench_quick else ["damaged", "off", "all"]): # all = worst case, a bar per actor
 				bench_phases.append([w, bars])
+		if not bench_only.is_empty():
+			bench_phases = bench_phases.filter(func(p: Array) -> bool: return p[0] in bench_only)
 	else:
 		bench_phases = BENCH_COUNTS.duplicate()
 	# Header makes every result file self-describing (device, engine, build type, contract).
-	bench_lines.append("BENCH-HEADER run_id=%s mode=%s model=%s os=%s godot=%s build=%s contract=v%d renderer=%s screen_hz=%.0f warmup=%.1fs window=%.1fs seed=%d overlay=hud" % [
+	bench_lines.append("BENCH-HEADER run_id=%s mode=%s model=%s os=%s godot=%s build=%s contract=v%d renderer=%s screen_hz=%.0f warmup=%.1fs window=%.1fs seed=%d overlay=hud earth_vfx=%s" % [
 		bench_run_id, bench_mode + ("-quick" if bench_quick else ""), OS.get_model_name(), OS.get_name(), v.string, "debug" if OS.is_debug_build() else "release",
 		sim.CONTRACT_VERSION, ProjectSettings.get_setting("rendering/renderer/rendering_method"),
 		DisplayServer.screen_get_refresh_rate(), HORDE_WARMUP if bench_mode == "horde" else BENCH_WARMUP,
-		HORDE_SECONDS if bench_mode == "horde" else BENCH_SECONDS, seed])
+		HORDE_SECONDS if bench_mode == "horde" else BENCH_SECONDS, seed, "on" if earth_layer else "off"])
 	print(bench_lines[-1])
 	bench_i = -1
 	_next_bench_phase()

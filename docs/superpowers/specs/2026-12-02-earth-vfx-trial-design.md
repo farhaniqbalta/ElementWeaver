@@ -1,6 +1,6 @@
 # M6.5 · Earth VFX integration trial — design
 
-Date: 2026-12-02. Status: **awaiting owner approval**. Size: small (one new presentation layer, two effects).
+Date: 2026-12-02. Status: **approved 2026-12-02** (shader note added while planning). Size: small (one new presentation layer, two effects).
 
 ## Intent
 
@@ -30,7 +30,7 @@ Owner: "I want to check if my visual experimentation is can be and easily integr
 
 ## Design
 
-**Layer.** A `SubViewport` with its own 3D world and transparent background, drawn just above the character and field discs. Telegraphs, lunge lanes, health bars, orbs, hit outlines, HUD and buttons stay on top, so threats remain readable. An orthographic camera follows the 2D canvas transform every frame (including limits and shake). 64 game pixels = 1 unit. Camera pitch 54°; the picture is corrected so the 3D ground lines up with 2D hit areas. Lighting copied from the spike stage.
+**Layer.** A `SubViewport` with its own 3D world and transparent background, drawn just above the character and field discs. Telegraphs, lunge lanes, health bars, orbs, hit outlines, HUD and buttons stay on top, so threats remain readable. An orthographic camera follows the 2D canvas transform every frame (including limits and shake). 64 game pixels = 1 unit. Camera pitch 54°; the picture is corrected so the 3D ground lines up with 2D hit areas. No lights: every copied material is unshaded. The lab floor hid buried rock, so the two rock shaders get a small edit that cuts off geometry below ground (found while planning).
 
 **Switch.** Developer-build toolbar button `Earth VFX: Off / On`, plus a launch argument for captures and benchmarks. Not saved. Off creates no 3D nodes. Production builds don't show it. Restart, a new encounter and each benchmark window clear live effects.
 

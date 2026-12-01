@@ -833,9 +833,10 @@ fn endless_keeps_sending_more_enemies() {
         windows.push(w.encounter_status().unwrap().spawned - before);
     }
     assert!(
-        windows[0] > 0 && windows[0] <= 60,
-        "starts gently: {windows:?}"
+        (100..=200).contains(&windows[0]) && windows[6] >= 2500,
+        "a thick swarm from the start and a flood at the peak: {windows:?}"
     );
+    assert_eq!(pack.encounters()[encounter].live_cap, 500);
     // Within 10 %: where a wave falls against a window boundary shifts a few spawns.
     assert!(
         windows.windows(2).all(|p| p[1] * 10 >= p[0] * 9) && windows[6] >= windows[0] * 10,

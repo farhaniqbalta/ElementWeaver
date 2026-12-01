@@ -18,6 +18,9 @@ const EV_DESPAWNED := 1
 const EV_DAMAGED := 2
 const EV_DIED := 3
 const EV_ACTION_STARTED := 4
+const EV_OFFER_ENDED := 12
+const OFFER_STRIDE := 5
+const OFFER_BLINK_TICKS := 300 # an orb blinks during its last 5 s
 const MAP := "graybox"
 const SLOT_KEYS := {"strike": KEY_J, "control": KEY_K, "manipulate": KEY_L, "dodge": KEY_SPACE, "ultimate": KEY_U}
 # Placeholder visual table (presentation data, not gameplay): archetype name -> colour.
@@ -81,6 +84,7 @@ var select_button: Button
 var hold_button: Button
 var strike_hold := 0 # M6 comparison: 0 = hold for heavy, 1 = hold to repeat
 const HOLD_NAMES := ["heavy", "repeat"]
+var carrier_elements := {} # archetype index -> element its orb carries
 # Latest snapshot, for the world overlays in _draw.
 var last_ints := PackedInt32Array()
 var last_floats := PackedFloat32Array()
@@ -154,6 +158,9 @@ func _ready() -> void:
 	var colors := PackedColorArray()
 	for i in sim.archetype_count():
 		colors.append(ARCHETYPE_COLORS.get(sim.archetype_name(i), Color.WHITE))
+		var drops: String = sim.archetype_offer(i)
+		if drops != "":
+			carrier_elements[i] = drops
 		if sim.archetype_name(i) == "rusher":
 			rusher_arch = i
 	sim.set_archetype_colors(colors)
@@ -208,6 +215,7 @@ func _ready() -> void:
 	pad.slot_aimed.connect(func(slot: int, aim: Vector2) -> void: sim.submit_slot_aim(slot, aim))
 	pad.slot_released.connect(_on_slot_released)
 	pad.swap_pressed.connect(_swap)
+	pad.offer_chosen.connect(func(serial: int, index: int) -> void: sim.submit_accept_offer(serial, index))
 	$UI.add_child(pad)
 	$UI.add_child(joy)
 	add_child(camera)
@@ -439,7 +447,7 @@ func _after_world_change() -> void:
 	player_action_kills = 0
 	rusher_keys.clear()
 	tele = {"kills": 0, "damage_taken": 0, "player_actions": 0, "hits": 0, "max_hits": 0,
-		"multi_hit_actions": 0, "multi_kill_actions": 0, "rusher_lunges": 0, "rusher_hits": 0, "dodges": 0, "swaps": 0}
+		"multi_hit_actions": 0, "multi_kill_actions": 0, "rusher_lunges": 0, "rusher_hits": 0, "dodges": 0, "swaps": 0, "offers_taken": 0, "offers_expired": 0}
 	_clear_local_input()
 
 
@@ -451,11 +459,11 @@ func _end_run(outcome: String) -> void:
 	if player_action_hits >= 0:
 		_close_player_action()
 	var rs: Dictionary = sim.run_stats() # tick-sampled maxima (core state after every tick)
-	var line := "run pair=%s select=S%d fixture=%s pressure=%s seed=%d outcome=%s secs=%.1f kills=%d damage_taken=%d player_actions=%d hits=%d max_hits=%d multi_hit_actions=%d multi_kill_actions=%d rusher_lunges=%d rusher_hits=%d dodges=%d max_near60=%d max_enclosure=%d/8 max_committed=%d reactions=%d hold=%s swaps=%d" % [
+	var line := "run pair=%s select=S%d fixture=%s pressure=%s seed=%d outcome=%s secs=%.1f kills=%d damage_taken=%d player_actions=%d hits=%d max_hits=%d multi_hit_actions=%d multi_kill_actions=%d rusher_lunges=%d rusher_hits=%d dodges=%d max_near60=%d max_enclosure=%d/8 max_committed=%d reactions=%d hold=%s swaps=%d offers_taken=%d offers_expired=%d" % [
 		"/".join(sim.player_elements()), sim.manipulate_select() + 1, fixture, pressure, seed, outcome, secs, tele.kills, tele.damage_taken, tele.player_actions, tele.hits,
 		tele.max_hits, tele.multi_hit_actions, tele.multi_kill_actions, tele.rusher_lunges, tele.rusher_hits, tele.dodges,
 		rs.max_near60, rs.max_enclosure, rs.max_committed, sim.reaction_stats().executed,
-		HOLD_NAMES[sim.strike_hold()], tele.swaps]
+		HOLD_NAMES[sim.strike_hold()], tele.swaps, tele.offers_taken, tele.offers_expired]
 	print(line)
 	var path := "user://playtest_runs.txt"
 	var f := FileAccess.open(path, FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE)
@@ -522,6 +530,7 @@ func _process(delta: float) -> void:
 		cooldowns.append(sim.player_slot_cooldown(i))
 	pad.update_state(cooldowns, sim.player_meter_fraction())
 	pad.set_elements(sim.player_elements(), sim.player_active_element())
+	pad.set_offer(sim.player_offer() if mode != "bench" else {})
 
 	var t0 := Time.get_ticks_usec()
 	var buf: PackedFloat32Array = sim.transform_buffer()
@@ -589,6 +598,12 @@ func _track_run(events: PackedInt32Array, _ints: PackedInt32Array) -> void:
 			rusher_keys[a] = true
 		elif t == EV_DESPAWNED:
 			rusher_keys.erase(a)
+		elif t == EV_OFFER_ENDED:
+			var reason := events[i + 4] # 0 expired, 1 taken, 2 evicted
+			if reason == 1 and a == player_key:
+				tele.offers_taken += 1
+			elif reason == 0:
+				tele.offers_expired += 1
 		elif t == EV_DIED and b == player_key:
 			tele.kills += 1
 			if player_action_hits >= 0:
@@ -804,6 +819,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if k.pressed:
 			_swap()
 		return
+	if k.keycode == KEY_1 or k.keycode == KEY_2:
+		var offer: Dictionary = sim.player_offer()
+		if k.pressed and not offer.is_empty():
+			sim.submit_accept_offer(offer.serial, 0 if k.keycode == KEY_1 else 1)
+		return
 	if not key_slots.has(k.keycode):
 		return
 	if k.pressed:
@@ -853,9 +873,39 @@ func _draw() -> void:
 		for n in spawn_points:
 			draw_arc(spawn_points[n], 26.0, 0, TAU, 24, Color(0.5, 1.0, 0.5, 0.8), 3.0)
 			draw_string(font, spawn_points[n] + Vector2(-24, -32), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.5, 1.0, 0.5))
+	_draw_orbs()
+	_draw_carrier_rings()
 	if sim.player_alive():
 		draw_arc(sim.player_position(), 18.0, 0, TAU, 32, Color(0.3, 0.8, 1.0), 3.0)
 		_draw_old_element_ring()
+
+
+## Element orbs: a coloured disc with the initial, blinking shortly before it expires.
+func _draw_orbs() -> void:
+	var orbs: PackedFloat32Array = sim.offers_buffer()
+	var font := ThemeDB.fallback_font
+	for i in range(0, orbs.size(), OFFER_STRIDE):
+		var left := int(orbs[i + 4])
+		if left < OFFER_BLINK_TICKS and (left / 8) % 2 != 0:
+			continue
+		var element: String = sim.element_name(int(orbs[i + 1]))
+		var at := Vector2(orbs[i + 2], orbs[i + 3])
+		draw_circle(at, 12.0, pad.ELEMENT_COLORS.get(element, Color.WHITE))
+		draw_arc(at, 12.0, 0, TAU, 24, Color.WHITE, 2.0)
+		draw_string(font, at + Vector2(-5, 6), element.substr(0, 1).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.BLACK)
+
+
+## Special enemies wear a ring in the colour of the orb they drop.
+## shortcut: current-tick position, not interpolated like the bodies; interpolate if the
+## ring visibly trails them on the device.
+func _draw_carrier_rings() -> void:
+	for i in last_ints.size() / INT_STRIDE:
+		var archetype := last_ints[i * INT_STRIDE + 2]
+		if not carrier_elements.has(archetype):
+			continue
+		var f := i * FLOAT_STRIDE
+		var at := Vector2(last_floats[f], last_floats[f + 1])
+		draw_arc(at, 24.0, 0, TAU, 32, pad.ELEMENT_COLORS.get(carrier_elements[archetype], Color.WHITE), 3.0)
 
 
 ## An attack keeps the element it started with: ring the player in it while it differs

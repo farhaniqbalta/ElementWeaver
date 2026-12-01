@@ -9,11 +9,14 @@ extends Node2D
 ## - "release" (Control, Manipulate, Ultimate): touch-down shows aim, release fires; a drag
 ##   past the threshold aims manually, otherwise the release is a tap (assisted aim).
 ## The swap button (M6) sits between Strike and the arc: current element large, next small.
+## While an orb is claimable, "Replace" buttons appear just right of the midline. They act
+## on release, only for a finger that went down on that button for that same orb.
 
 signal slot_pressed(slot: int, aim: Vector2)
 signal slot_aimed(slot: int, aim: Vector2)
 signal slot_released(slot: int)
 signal swap_pressed()
+signal offer_chosen(serial: int, index: int)
 
 # Placeholder element colours, shared with the world overlays in main.gd.
 const ELEMENT_COLORS := {"fire": Color(1.0, 0.45, 0.15), "water": Color(0.25, 0.6, 1.0),
@@ -41,6 +44,12 @@ var meter_fraction := 0.0
 var elements: PackedStringArray
 var active_element := -1
 var swap_center: Vector2
+const OFFER_SIZE := Vector2(220, 80)
+var view_size := Vector2.ZERO
+var offer := {} # {serial, element} the player may claim now, else empty
+var offer_rects: Array[Rect2] = [] # one per carried element, loadout order
+## touch index -> {button, serial}; separate from `fingers` (slot touches)
+var offer_fingers := {}
 
 ## touch index -> {slot, origin, aim (Vector2), dragging (bool)}
 var fingers := {}
@@ -52,6 +61,7 @@ func setup(names: PackedStringArray, viewport_size: Vector2) -> void:
 	centers.resize(n)
 	radii.resize(n)
 	cooldown_ticks.resize(n)
+	view_size = viewport_size
 	var corner := viewport_size - corner_inset
 	var fallback := 0
 	for i in n:
@@ -74,6 +84,27 @@ func set_elements(names: PackedStringArray, active: int) -> void:
 		queue_redraw()
 
 
+## The claimable orb (empty = none). Call after `set_elements`.
+func set_offer(value: Dictionary) -> void:
+	var count := 0 if value.is_empty() else elements.size()
+	if value == offer and count == offer_rects.size():
+		return
+	offer = value.duplicate()
+	offer_rects.clear()
+	for i in count:
+		# Stacked bottom-up from the screen edge, clear of the joystick half.
+		var top := view_size.y - 190.0 + 90.0 * i
+		offer_rects.append(Rect2(Vector2(view_size.x / 2.0 + 16.0, top), OFFER_SIZE))
+	queue_redraw()
+
+
+func _offer_button_at(p: Vector2) -> int:
+	for i in offer_rects.size():
+		if offer_rects[i].has_point(p):
+			return i
+	return -1
+
+
 ## Active drags for the aim-line indicator: [{slot, aim}].
 func drags() -> Array:
 	var out := []
@@ -86,6 +117,7 @@ func drags() -> Array:
 ## Release everything locally (app pause/focus loss); the core gets ClearInput separately.
 func clear() -> void:
 	fingers.clear()
+	offer_fingers.clear()
 	queue_redraw()
 
 
@@ -120,6 +152,10 @@ func handle_input(event: InputEvent) -> bool:
 			if event.position.distance_to(swap_center) <= swap_radius + 6.0:
 				swap_pressed.emit()
 				return true
+			var button := _offer_button_at(event.position)
+			if button >= 0:
+				offer_fingers[event.index] = {"button": button, "serial": offer.serial}
+				return true
 			var slot := _slot_at(event.position)
 			if slot < 0:
 				return false
@@ -127,6 +163,12 @@ func handle_input(event: InputEvent) -> bool:
 			if _mode(slot) == "press":
 				slot_pressed.emit(slot, Vector2.ZERO) # tap = assisted aim, zero delay
 			queue_redraw()
+			return true
+		if offer_fingers.has(event.index):
+			var down: Dictionary = offer_fingers[event.index]
+			offer_fingers.erase(event.index)
+			if _offer_button_at(event.position) == down.button and offer.serial == down.serial:
+				offer_chosen.emit(down.serial, down.button)
 			return true
 		if fingers.has(event.index):
 			var f: Dictionary = fingers[event.index]
@@ -136,6 +178,8 @@ func handle_input(event: InputEvent) -> bool:
 			slot_released.emit(f.slot)
 			queue_redraw()
 			return true
+	elif event is InputEventScreenDrag and offer_fingers.has(event.index):
+		return true
 	elif event is InputEventScreenDrag and fingers.has(event.index):
 		var f: Dictionary = fingers[event.index]
 		var v: Vector2 = event.position - f.origin
@@ -173,6 +217,21 @@ func _draw() -> void:
 		if elements.size() > 1:
 			var next := elements[(active_element + 1) % elements.size()]
 			_draw_element(font, swap_center + Vector2(24, -24), 14.0, next, 14)
+	_draw_offer(font)
+
+
+func _draw_offer(font: Font) -> void:
+	if offer_rects.is_empty():
+		return
+	var colour: Color = ELEMENT_COLORS.get(offer.element, Color.WHITE)
+	var title := "Take %s" % String(offer.element).capitalize()
+	draw_string(font, offer_rects[0].position + Vector2(0, -12), title, HORIZONTAL_ALIGNMENT_CENTER, OFFER_SIZE.x, 24, colour)
+	for i in offer_rects.size():
+		var r := offer_rects[i]
+		draw_rect(r, Color(0.05, 0.05, 0.08, 0.75))
+		draw_rect(r, colour, false, 3.0)
+		var text := "%d  Replace %s" % [i + 1, elements[i].capitalize()]
+		draw_string(font, r.position + Vector2(0, 48), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 22)
 
 
 func _draw_element(font: Font, at: Vector2, r: float, element: String, size: int) -> void:

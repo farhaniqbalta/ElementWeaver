@@ -9,7 +9,8 @@ var finished := 0 # checks that ran to the end: a script error aborts one silent
 
 func _initialize() -> void:
 	_check_swap()
-	_expect(finished == 1, "every check ran to the end")
+	_check_offer()
+	_expect(finished == 2, "every check ran to the end")
 	print("PAD %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -47,6 +48,61 @@ func _check_swap() -> void:
 	_expect(got == [["slot", 0]], "strike is not a swap (%s)" % [got])
 	for i in pad.centers.size():
 		_expect(pad.swap_center.distance_to(pad.centers[i]) >= pad.radii[i] + pad.swap_radius, "swap clears slot %d" % i)
+	finished += 1
+
+
+func _check_offer() -> void:
+	var made := _make_pad()
+	var pad = made[0]
+	var got: Array = made[1]
+	pad.offer_chosen.connect(func(serial: int, index: int) -> void: got.append(["offer", serial, index]))
+	var early := Vector2(VIEW.x / 2.0 + 120.0, VIEW.y - 60.0) # where the second button will be
+	var outside := Vector2(VIEW.x / 2.0 + 120.0, VIEW.y - 400.0)
+	pad.set_offer({})
+	_expect(pad.offer_rects.is_empty(), "no offer, no buttons")
+	_expect(not _touch(pad, early, true), "no offer: the touch is not consumed")
+	pad.set_offer({"serial": 7, "element": "earth"})
+	_touch(pad, early, false)
+	_expect(got.is_empty(), "a finger already down can't accept (%s)" % [got])
+	_expect(pad.offer_rects.size() == 2, "one button per carried element")
+	for r in pad.offer_rects:
+		_expect(r.position.x >= VIEW.x / 2.0, "button outside the joystick half (%s)" % r)
+		for i in pad.centers.size():
+			_expect(r.position.distance_to(pad.centers[i]) > pad.radii[i] and r.end.x < pad.centers[i].x - pad.radii[i], "button clears slot %d" % i)
+	var a: Vector2 = pad.offer_rects[0].get_center()
+	var b: Vector2 = pad.offer_rects[1].get_center()
+	_expect(early.distance_to(b) < 80.0 and pad.offer_rects[1].has_point(early), "test point sits on the second button")
+	_expect(_touch(pad, b, true), "button touch is consumed")
+	_expect(got.is_empty(), "nothing on touch-down")
+	_touch(pad, b, false)
+	_expect(got == [["offer", 7, 1]], "release on the button accepts it (%s)" % [got])
+	got.clear()
+	_touch(pad, outside, true)
+	_touch(pad, b, false)
+	_touch(pad, b, true)
+	_touch(pad, outside, false)
+	_touch(pad, a, true)
+	_touch(pad, b, false)
+	_expect(got.is_empty(), "down and up must be on the same button (%s)" % [got])
+	_touch(pad, a, true)
+	pad.set_offer({"serial": 8, "element": "air"})
+	_touch(pad, a, false)
+	_expect(got.is_empty(), "a different orb under the finger is not accepted (%s)" % [got])
+	_touch(pad, a, true)
+	pad.clear()
+	_touch(pad, a, false)
+	_expect(got.is_empty(), "cleared input accepts nothing (%s)" % [got])
+	_touch(pad, a, true)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = outside
+	_expect(pad.handle_input(drag), "a drag from a button never reaches the joystick")
+	_touch(pad, outside, false)
+	pad.set_elements(PackedStringArray(["fire"]), 0)
+	pad.set_offer({"serial": 8, "element": "air"})
+	_expect(pad.offer_rects.size() == 1, "one element, one button")
+	pad.set_offer({})
+	_expect(pad.offer_rects.is_empty() and not _touch(pad, a, true), "buttons go away with the offer")
 	finished += 1
 
 

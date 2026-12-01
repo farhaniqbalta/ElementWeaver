@@ -1,0 +1,608 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://vfx/earth/fx.gd" id="fx"]
+[ext_resource type="Shader" path="res://vfx/earth/earth_cracks.gdshader" id="sh_earth_cracks"]
+[ext_resource type="Shader" path="res://vfx/earth/earth_rock.gdshader" id="sh_earth_rock"]
+[ext_resource type="Shader" path="res://vfx/earth/earth_spike.gdshader" id="sh_earth_spike"]
+[ext_resource type="Shader" path="res://vfx/earth/flash.gdshader" id="sh_flash"]
+[ext_resource type="Shader" path="res://vfx/earth/puff.gdshader" id="sh_puff"]
+
+[sub_resource type="ShaderMaterial" id="mat_cracks"]
+render_priority = -3
+shader = ExtResource("sh_earth_cracks")
+shader_parameter/soft_distance = null
+shader_parameter/hot = Color(0.45, 0.92, 0.5, 1)
+shader_parameter/edge = Color(0.15, 0.1, 0.07, 1)
+shader_parameter/dirt = Color(0.5, 0.38, 0.27, 0.9)
+shader_parameter/count = 8.0
+shader_parameter/width = 0.06
+shader_parameter/crater = 0.3
+shader_parameter/spread = 0.1
+shader_parameter/ease = null
+shader_parameter/glow_until = 0.75
+shader_parameter/fade_from = 0.75
+shader_parameter/fade_to = null
+shader_parameter/fade_in = null
+shader_parameter/delay = null
+shader_parameter/billboard = null
+shader_parameter/toward_camera = null
+
+[sub_resource type="PlaneMesh" id="mesh_cracks"]
+material = SubResource("mat_cracks")
+size = Vector2(3.9, 3.9)
+
+[sub_resource type="ShaderMaterial" id="mat_dust"]
+render_priority = -1
+shader = ExtResource("sh_puff")
+shader_parameter/soft_distance = 0.12
+shader_parameter/light = Color(0.6, 0.48, 0.36, 1)
+shader_parameter/dark = Color(0.33, 0.24, 0.17, 1)
+shader_parameter/opacity = 0.75
+
+[sub_resource type="QuadMesh" id="mesh_dust"]
+material = SubResource("mat_dust")
+size = Vector2(0.7, 0.7)
+
+[sub_resource type="ShaderMaterial" id="mat_column1"]
+render_priority = 0
+shader = ExtResource("sh_earth_spike")
+shader_parameter/light = Color(0.74, 0.58, 0.41, 1)
+shader_parameter/mid = Color(0.47, 0.34, 0.24, 1)
+shader_parameter/dark = Color(0.24, 0.17, 0.12, 1)
+shader_parameter/glow = Color(0.45, 0.92, 0.5, 1)
+shader_parameter/glow_until = 0.6
+shader_parameter/height = 2.1
+shader_parameter/base = 1.0
+shader_parameter/taper = 12.0
+shader_parameter/jag = 0.25
+shader_parameter/bend = 0.05
+shader_parameter/strata = 4.0
+shader_parameter/erupt = 0.1
+shader_parameter/crumble_from = 0.627
+shader_parameter/chunks = 7.0
+shader_parameter/delay = 0.0
+
+[sub_resource type="CylinderMesh" id="mesh_column1"]
+material = SubResource("mat_column1")
+top_radius = 0.42
+bottom_radius = 0.42
+height = 2.1
+radial_segments = 6
+rings = 3
+cap_top = false
+cap_bottom = false
+
+[sub_resource type="ShaderMaterial" id="mat_column2"]
+render_priority = 0
+shader = ExtResource("sh_earth_spike")
+shader_parameter/light = Color(0.74, 0.58, 0.41, 1)
+shader_parameter/mid = Color(0.47, 0.34, 0.24, 1)
+shader_parameter/dark = Color(0.24, 0.17, 0.12, 1)
+shader_parameter/glow = Color(0.45, 0.92, 0.5, 1)
+shader_parameter/glow_until = 0.6
+shader_parameter/height = 1.55
+shader_parameter/base = 1.0
+shader_parameter/taper = 12.0
+shader_parameter/jag = 0.25
+shader_parameter/bend = 0.05
+shader_parameter/strata = 4.0
+shader_parameter/erupt = 0.1
+shader_parameter/crumble_from = 0.635
+shader_parameter/chunks = 7.0
+shader_parameter/delay = 0.055
+
+[sub_resource type="CylinderMesh" id="mesh_column2"]
+material = SubResource("mat_column2")
+top_radius = 0.34
+bottom_radius = 0.34
+height = 1.55
+radial_segments = 6
+rings = 3
+cap_top = false
+cap_bottom = false
+
+[sub_resource type="ShaderMaterial" id="mat_column3"]
+render_priority = 0
+shader = ExtResource("sh_earth_spike")
+shader_parameter/light = Color(0.74, 0.58, 0.41, 1)
+shader_parameter/mid = Color(0.47, 0.34, 0.24, 1)
+shader_parameter/dark = Color(0.24, 0.17, 0.12, 1)
+shader_parameter/glow = Color(0.45, 0.92, 0.5, 1)
+shader_parameter/glow_until = 0.6
+shader_parameter/height = 1.25
+shader_parameter/base = 1.0
+shader_parameter/taper = 12.0
+shader_parameter/jag = 0.25
+shader_parameter/bend = 0.05
+shader_parameter/strata = 4.0
+shader_parameter/erupt = 0.1
+shader_parameter/crumble_from = 0.653
+shader_parameter/chunks = 7.0
+shader_parameter/delay = 0.109
+
+[sub_resource type="CylinderMesh" id="mesh_column3"]
+material = SubResource("mat_column3")
+top_radius = 0.3
+bottom_radius = 0.3
+height = 1.25
+radial_segments = 6
+rings = 3
+cap_top = false
+cap_bottom = false
+
+[sub_resource type="ShaderMaterial" id="mat_column4"]
+render_priority = 0
+shader = ExtResource("sh_earth_spike")
+shader_parameter/light = Color(0.74, 0.58, 0.41, 1)
+shader_parameter/mid = Color(0.47, 0.34, 0.24, 1)
+shader_parameter/dark = Color(0.24, 0.17, 0.12, 1)
+shader_parameter/glow = Color(0.45, 0.92, 0.5, 1)
+shader_parameter/glow_until = 0.6
+shader_parameter/height = 0.85
+shader_parameter/base = 1.0
+shader_parameter/taper = 12.0
+shader_parameter/jag = 0.25
+shader_parameter/bend = 0.05
+shader_parameter/strata = 4.0
+shader_parameter/erupt = 0.1
+shader_parameter/crumble_from = 0.674
+shader_parameter/chunks = 7.0
+shader_parameter/delay = 0.164
+
+[sub_resource type="CylinderMesh" id="mesh_column4"]
+material = SubResource("mat_column4")
+top_radius = 0.25
+bottom_radius = 0.25
+height = 0.85
+radial_segments = 6
+rings = 3
+cap_top = false
+cap_bottom = false
+
+[sub_resource type="ShaderMaterial" id="mat_mound"]
+render_priority = 0
+shader = ExtResource("sh_earth_rock")
+shader_parameter/light = Color(0.74, 0.58, 0.41, 1)
+shader_parameter/mid = Color(0.47, 0.34, 0.24, 1)
+shader_parameter/dark = Color(0.24, 0.17, 0.12, 1)
+shader_parameter/glow = Color(0.45, 0.92, 0.5, 0.6)
+shader_parameter/glow_until = 0.4
+shader_parameter/flash = null
+shader_parameter/lumpy = null
+shader_parameter/stretch = Vector3(1.2, 0.7, 1.2)
+shader_parameter/spin = 0.0
+shader_parameter/grow = 0.1
+shader_parameter/shrink_from = 0.8
+shader_parameter/shrink_to = null
+shader_parameter/crumble_from = null
+shader_parameter/chunks = null
+shader_parameter/delay = null
+shader_parameter/upright = null
+shader_parameter/tilt = null
+shader_parameter/rise = null
+shader_parameter/tilt_up = null
+shader_parameter/tilt_back = null
+
+[sub_resource type="SphereMesh" id="mesh_mound"]
+material = SubResource("mat_mound")
+radius = 0.15
+height = 0.3
+radial_segments = 6
+rings = 3
+
+[sub_resource type="ShaderMaterial" id="mat_lip"]
+render_priority = 0
+shader = ExtResource("sh_earth_rock")
+shader_parameter/light = Color(0.74, 0.58, 0.41, 1)
+shader_parameter/mid = Color(0.47, 0.34, 0.24, 1)
+shader_parameter/dark = Color(0.24, 0.17, 0.12, 1)
+shader_parameter/glow = Color(0.45, 0.92, 0.5, 0)
+shader_parameter/glow_until = null
+shader_parameter/flash = null
+shader_parameter/lumpy = 0.3
+shader_parameter/stretch = Vector3(1.5, 0.4, 1.25)
+shader_parameter/spin = 0.0
+shader_parameter/grow = 0.03
+shader_parameter/shrink_from = 0.78
+shader_parameter/shrink_to = null
+shader_parameter/crumble_from = null
+shader_parameter/chunks = null
+shader_parameter/delay = null
+shader_parameter/upright = true
+shader_parameter/tilt = 0.6
+shader_parameter/rise = 0.08
+shader_parameter/tilt_up = 0.1
+shader_parameter/tilt_back = null
+
+[sub_resource type="SphereMesh" id="mesh_lip"]
+material = SubResource("mat_lip")
+radius = 0.22
+height = 0.44
+radial_segments = 6
+rings = 3
+
+[sub_resource type="ShaderMaterial" id="mat_gravel"]
+render_priority = 0
+shader = ExtResource("sh_earth_rock")
+shader_parameter/light = Color(0.74, 0.58, 0.41, 1)
+shader_parameter/mid = Color(0.47, 0.34, 0.24, 1)
+shader_parameter/dark = Color(0.24, 0.17, 0.12, 1)
+shader_parameter/glow = Color(0.45, 0.92, 0.5, 0.8)
+shader_parameter/glow_until = 0.5
+shader_parameter/flash = null
+shader_parameter/lumpy = null
+shader_parameter/stretch = null
+shader_parameter/spin = 2.0
+shader_parameter/grow = null
+shader_parameter/shrink_from = 0.85
+shader_parameter/shrink_to = null
+shader_parameter/crumble_from = null
+shader_parameter/chunks = null
+shader_parameter/delay = null
+shader_parameter/upright = null
+shader_parameter/tilt = null
+shader_parameter/rise = null
+shader_parameter/tilt_up = null
+shader_parameter/tilt_back = null
+
+[sub_resource type="SphereMesh" id="mesh_gravel"]
+material = SubResource("mat_gravel")
+radius = 0.06
+height = 0.12
+radial_segments = 6
+rings = 3
+
+[sub_resource type="ShaderMaterial" id="mat_tip"]
+render_priority = 0
+shader = ExtResource("sh_earth_rock")
+shader_parameter/light = Color(0.74, 0.58, 0.41, 1)
+shader_parameter/mid = Color(0.47, 0.34, 0.24, 1)
+shader_parameter/dark = Color(0.24, 0.17, 0.12, 1)
+shader_parameter/glow = Color(0.45, 0.92, 0.5, 0)
+shader_parameter/glow_until = null
+shader_parameter/flash = null
+shader_parameter/lumpy = null
+shader_parameter/stretch = null
+shader_parameter/spin = 1.5
+shader_parameter/grow = null
+shader_parameter/shrink_from = 0.85
+shader_parameter/shrink_to = null
+shader_parameter/crumble_from = null
+shader_parameter/chunks = null
+shader_parameter/delay = null
+shader_parameter/upright = null
+shader_parameter/tilt = null
+shader_parameter/rise = null
+shader_parameter/tilt_up = null
+shader_parameter/tilt_back = null
+
+[sub_resource type="SphereMesh" id="mesh_tip"]
+material = SubResource("mat_tip")
+radius = 0.08
+height = 0.16
+radial_segments = 6
+rings = 3
+
+[sub_resource type="ShaderMaterial" id="mat_crumble"]
+render_priority = 0
+shader = ExtResource("sh_earth_rock")
+shader_parameter/light = Color(0.74, 0.58, 0.41, 1)
+shader_parameter/mid = Color(0.47, 0.34, 0.24, 1)
+shader_parameter/dark = Color(0.24, 0.17, 0.12, 1)
+shader_parameter/glow = Color(0.45, 0.92, 0.5, 0)
+shader_parameter/glow_until = null
+shader_parameter/flash = null
+shader_parameter/lumpy = null
+shader_parameter/stretch = null
+shader_parameter/spin = 1.5
+shader_parameter/grow = null
+shader_parameter/shrink_from = 0.88
+shader_parameter/shrink_to = null
+shader_parameter/crumble_from = null
+shader_parameter/chunks = null
+shader_parameter/delay = 0.57
+shader_parameter/upright = null
+shader_parameter/tilt = null
+shader_parameter/rise = null
+shader_parameter/tilt_up = null
+shader_parameter/tilt_back = null
+
+[sub_resource type="SphereMesh" id="mesh_crumble"]
+material = SubResource("mat_crumble")
+radius = 0.1
+height = 0.2
+radial_segments = 6
+rings = 3
+
+[sub_resource type="ShaderMaterial" id="mat_fall"]
+render_priority = -1
+shader = ExtResource("sh_puff")
+shader_parameter/soft_distance = 0.12
+shader_parameter/light = Color(0.6, 0.48, 0.36, 1)
+shader_parameter/dark = Color(0.33, 0.24, 0.17, 1)
+shader_parameter/opacity = 0.7
+
+[sub_resource type="QuadMesh" id="mesh_fall"]
+material = SubResource("mat_fall")
+size = Vector2(0.75, 0.75)
+
+[sub_resource type="ShaderMaterial" id="mat_flash"]
+render_priority = 3
+shader = ExtResource("sh_flash")
+shader_parameter/soft_distance = 0.1
+shader_parameter/color = Color(0.78, 0.96, 0.66, 1)
+shader_parameter/ray_count = 0.0
+shader_parameter/core_size = 0.45
+
+[sub_resource type="QuadMesh" id="mesh_flash"]
+material = SubResource("mat_flash")
+size = Vector2(2.2, 2.2)
+
+[node name="StoneSpikes" type="Node3D"]
+script = ExtResource("fx")
+metadata/stage_height = 0.0
+metadata/stage_distance = 6.0
+
+[node name="Cracks" type="CPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.02, 0)
+emitting = false
+amount = 1
+lifetime = 1.3
+one_shot = true
+preprocess = 0.016666666666666666
+explosiveness = 1.0
+visibility_aabb = AABB(-4, -4, -4, 8, 8, 8)
+local_coords = true
+mesh = SubResource("mesh_cracks")
+gravity = Vector3(0, 0, 0)
+angle_max = 360.0
+
+[node name="Dust" type="CPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, 0)
+emitting = false
+amount = 12
+lifetime = 0.9
+one_shot = true
+preprocess = 0.016666666666666666
+explosiveness = 1.0
+visibility_aabb = AABB(-4, -4, -4, 8, 8, 8)
+mesh = SubResource("mesh_dust")
+emission_shape = 5
+emission_points = PackedVector3Array(-0.011852855, 0.00019619225, -0.36621675, -0.07095504, -0.009050927, -0.41083407, -0.1181893, -0.008510166, -0.43997693, -0.17392613, 0.0073531982, -0.42623472, -0.17693613, 0.005037783, -0.41847324, -0.25321984, 0.0038507162, -0.4009437, -0.25098556, 0.006562071, -0.34267688, -0.2598554, -0.0049354834, -0.28570256, -0.32559827, -0.0057018716, -0.27968413, -0.3674185, -0.0063240766, -0.2620701, -0.29080045, 0.0092864735, -0.16731764, -0.38779968, -0.00074659346, -0.20248124, -0.39603782, 0.0025068903, -0.15669434, -0.44307014, -0.0049738945, -0.08908129, -0.3916711, 0.0042483867, -0.063050896, -0.4224461, -0.006459939, -0.013311984, -0.31823292, 0.0056807576, 0.017928835, -0.3794444, 0.0006274533, 0.06213409, -0.40357336, -0.003591349, 0.10659552, -0.34180978, 0.005528182, 0.113849685, -0.3427254, -0.002967885, 0.18018848, -0.30783948, 0.0020166659, 0.17413324, -0.2681713, -0.0067444444, 0.19171143, -0.34514612, -0.0026897304, 0.34026662, -0.27509844, 0.0021624719, 0.3069279, -0.18239214, 0.009897289, 0.25788933, -0.1678391, -0.0011377835, 0.29492068, -0.13941988, 0.00012424111, 0.29900602, -0.1534934, 0.007412579, 0.45931402, -0.12502761, 0.0010154605, 0.4447713, -0.062723525, 0.0028705215, 0.4135611, -0.024642969, -0.0065491074, 0.49602497, 0.028823074, -0.0050123525, 0.43586057, 0.061061677, 0.0060227057, 0.37928006, 0.09779246, -0.008853681, 0.3419631, 0.12151843, -0.0011864805, 0.34193298, 0.20137395, 0.004293551, 0.44769946, 0.25063577, -0.0061297095, 0.4168194, 0.25520962, -0.007995888, 0.3804622, 0.28386563, -0.002053312, 0.34535438, 0.25032175, -0.0031753527, 0.22176735, 0.39086702, -0.0025890642, 0.29804364, 0.29788274, 0.0051276647, 0.17573366, 0.3807535, 0.0049050176, 0.17925134, 0.38173783, 0.006985346, 0.145579, 0.4257565, 0.002707541, 0.116758876, 0.30414787, 0.0013043904, 0.045268282, 0.34449995, -0.0032715588, 0.00355559, 0.32854977, -0.008517496, -0.016914818, 0.47113624, 0.0016096508, -0.06986853, 0.41315347, 0.0054318355, -0.11025914, 0.2927328, 0.006935037, -0.1036739, 0.35266006, 0.004836539, -0.17584483, 0.39247817, -0.008301171, -0.21385905, 0.272786, 0.005719843, -0.20552705, 0.35027355, 0.008988739, -0.33833206, 0.33223963, 0.0068583116, -0.365258, 0.2932211, -0.002920693, -0.36515033, 0.17136501, -0.00929153, -0.31889105, 0.19066074, 0.0009193969, -0.45310587, 0.16118437, -0.0032960128, -0.3943801, 0.11153892, 0.009185481, -0.36827704, 0.061516374, 0.0006276989, -0.3813327, 0.005875165, -0.0015568447, -0.3675806)
+emission_normals = PackedVector3Array(-0.032348745, 0, -0.9994767, -0.1701901, 0, -0.9854112, -0.25942895, 0, -0.9657622, -0.37780908, 0, -0.92588353, -0.3894342, 0, -0.9210543, -0.5339813, 0, -0.8454963, -0.5908877, 0, -0.8067538, -0.6728511, 0, -0.7397779, -0.7585656, 0, -0.6515967, -0.8141228, 0, -0.5806927, -0.86676794, 0, -0.49871162, -0.88644326, 0, -0.46283725, -0.92986333, 0, -0.36790508, -0.98038137, 0, -0.19711018, -0.98728937, 0, -0.15893304, -0.99950385, 0, -0.03149604, -0.9984167, 0, 0.05624952, -0.9868567, 0, 0.16159797, -0.966843, 0, 0.2553715, -0.9487556, 0, 0.31601062, -0.8851239, 0, 0.46535543, -0.87039685, 0, 0.49235082, -0.81350315, 0, 0.58156055, -0.7121227, 0, 0.70205504, -0.6674397, 0, 0.74466383, -0.57742804, 0, 0.8164416, -0.49461192, 0, 0.8691139, -0.42259607, 0, 0.9063181, -0.3169501, 0, 0.9484422, -0.2706166, 0, 0.9626872, -0.14995204, 0, 0.9886933, -0.04961971, 0, 0.9987682, 0.065984994, 0, 0.9978206, 0.15894695, 0, 0.9872871, 0.27495173, 0, 0.961458, 0.3348684, 0, 0.9422649, 0.41021085, 0, 0.9119907, 0.51531816, 0, 0.856999, 0.5570677, 0, 0.8304671, 0.63498205, 0, 0.7725269, 0.74850833, 0, 0.6631254, 0.7951961, 0, 0.6063523, 0.86129093, 0, 0.5081121, 0.90475166, 0, 0.4259395, 0.9343614, 0, 0.35632673, 0.9643929, 0, 0.26447377, 0.98910457, 0, 0.1472148, 0.9999467, 0, 0.010320468, 0.9986774, 0, -0.051415186, 0.989182, 0, -0.14669363, 0.9661855, 0, -0.25784796, 0.9426296, 0, -0.33384055, 0.89491916, 0, -0.44622833, 0.87810236, 0, -0.47847283, 0.7986805, 0, -0.6017554, 0.719261, 0, -0.69474, 0.67288, 0, -0.73975164, 0.6261273, 0, -0.77972084, 0.47335967, 0, -0.8808692, 0.38784847, 0, -0.9217231, 0.3783253, 0, -0.9256727, 0.28986412, 0, -0.9570678, 0.15926045, 0, -0.9872366, 0.015981296, 0, -0.99987227)
+direction = Vector3(0, 0, 1)
+spread = 0.0
+gravity = Vector3(0, 0.3, 0)
+initial_velocity_min = 1.5
+initial_velocity_max = 2.4
+angle_max = 360.0
+scale_amount_min = 0.7
+scale_amount_max = 1.3
+
+[node name="Column1" type="CPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.1, -0.1, -0.1)
+emitting = false
+amount = 1
+lifetime = 1.1
+one_shot = true
+preprocess = 0.016666666666666666
+explosiveness = 1.0
+visibility_aabb = AABB(-4, -4, -4, 8, 8, 8)
+mesh = SubResource("mesh_column1")
+particle_flag_align_y = true
+direction = Vector3(0.25, 1, -0.05)
+spread = 0.0
+gravity = Vector3(0, 0, 0)
+initial_velocity_min = 0.02
+initial_velocity_max = 0.02
+angle_max = 360.0
+
+[node name="Column2" type="CPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.35, -0.1, 0.05)
+emitting = false
+amount = 1
+lifetime = 1.1
+one_shot = true
+preprocess = 0.016666666666666666
+explosiveness = 1.0
+visibility_aabb = AABB(-4, -4, -4, 8, 8, 8)
+mesh = SubResource("mesh_column2")
+particle_flag_align_y = true
+direction = Vector3(0.5, 1, 0.1)
+spread = 0.0
+gravity = Vector3(0, 0, 0)
+initial_velocity_min = 0.02
+initial_velocity_max = 0.02
+angle_max = 360.0
+
+[node name="Column3" type="CPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.45, -0.1, 0.2)
+emitting = false
+amount = 1
+lifetime = 1.1
+one_shot = true
+preprocess = 0.016666666666666666
+explosiveness = 1.0
+visibility_aabb = AABB(-4, -4, -4, 8, 8, 8)
+mesh = SubResource("mesh_column3")
+particle_flag_align_y = true
+direction = Vector3(-0.2, 1, 0.2)
+spread = 0.0
+gravity = Vector3(0, 0, 0)
+initial_velocity_min = 0.02
+initial_velocity_max = 0.02
+angle_max = 360.0
+
+[node name="Column4" type="CPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1, -0.1, 0.45)
+emitting = false
+amount = 1
+lifetime = 1.1
+one_shot = true
+preprocess = 0.016666666666666666
+explosiveness = 1.0
+visibility_aabb = AABB(-4, -4, -4, 8, 8, 8)
+mesh = SubResource("mesh_column4")
+particle_flag_align_y = true
+direction = Vector3(0.3, 1, 0.55)
+spread = 0.0
+gravity = Vector3(0, 0, 0)
+initial_velocity_min = 0.02
+initial_velocity_max = 0.02
+angle_max = 360.0
+
+[node name="Mound" type="CPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.03, 0)
+emitting = false
+amount = 14
+lifetime = 1.1
+one_shot = true
+preprocess = 0.016666666666666666
+explosiveness = 1.0
+visibility_aabb = AABB(-4, -4, -4, 8, 8, 8)
+mesh = SubResource("mesh_mound")
+emission_shape = 6
+emission_ring_axis = Vector3(0, 1, 0)
+emission_ring_height = 0.02
+emission_ring_radius = 0.75
+emission_ring_inner_radius = 0.1
+emission_ring_cone_angle = 90.0
+direction = Vector3(0, 1, 0)
+spread = 0.0
+gravity = Vector3(0, 0, 0)
+initial_velocity_min = 0.02
+initial_velocity_max = 0.02
+angle_max = 360.0
+scale_amount_min = 0.7
+scale_amount_max = 1.4
+anim_offset_max = 1.0
+
+[node name="Lip" type="CPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.02, 0)
+emitting = false
+amount = 11
+lifetime = 1.1
+one_shot = true
+preprocess = 0.016666666666666666
+explosiveness = 1.0
+visibility_aabb = AABB(-4, -4, -4, 8, 8, 8)
+mesh = SubResource("mesh_lip")
+emission_shape = 6
+emission_ring_axis = Vector3(0, 1, 0)
+emission_ring_height = 0.02
+emission_ring_radius = 1.1
+emission_ring_inner_radius = 0.85
+emission_ring_cone_angle = 90.0
+gravity = Vector3(0, 0, 0)
+angle_max = 360.0
+scale_amount_min = 0.8
+scale_amount_max = 1.2
+anim_offset_max = 1.0
+
+[node name="Gravel" type="CPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 0)
+emitting = false
+amount = 16
+lifetime = 0.75
+one_shot = true
+preprocess = 0.016666666666666666
+explosiveness = 1.0
+visibility_aabb = AABB(-4, -4, -4, 8, 8, 8)
+mesh = SubResource("mesh_gravel")
+emission_shape = 6
+emission_ring_axis = Vector3(0, 1, 0)
+emission_ring_height = 0.02
+emission_ring_radius = 0.6
+emission_ring_inner_radius = 0.15
+emission_ring_cone_angle = 90.0
+direction = Vector3(0, 1, 0)
+spread = 55.0
+gravity = Vector3(0, -10, 0)
+initial_velocity_min = 2.5
+initial_velocity_max = 6.5
+damping_min = 1.0
+damping_max = 2.0
+angle_max = 360.0
+scale_amount_min = 0.6
+scale_amount_max = 1.3
+anim_offset_max = 1.0
+
+[node name="Tip" type="CPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.15, 1, 0)
+emitting = false
+lifetime = 0.75
+one_shot = true
+preprocess = 0.016666666666666666
+explosiveness = 1.0
+visibility_aabb = AABB(-4, -4, -4, 8, 8, 8)
+mesh = SubResource("mesh_tip")
+emission_shape = 3
+emission_box_extents = Vector3(0.45, 0.45, 0.3)
+direction = Vector3(0, 1, 0)
+spread = 75.0
+gravity = Vector3(0, -9, 0)
+initial_velocity_min = 0.6
+initial_velocity_max = 1.8
+angle_max = 360.0
+scale_amount_min = 0.6
+scale_amount_max = 1.3
+anim_offset_max = 1.0
+metadata/delay = 0.28
+
+[node name="Crumble" type="CPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.15, 0.1, 0)
+emitting = false
+amount = 16
+lifetime = 1.25
+one_shot = true
+preprocess = 0.016666666666666666
+explosiveness = 1.0
+visibility_aabb = AABB(-4, -4, -4, 8, 8, 8)
+mesh = SubResource("mesh_crumble")
+emission_shape = 3
+emission_box_extents = Vector3(0.5, 0, 0.35)
+direction = Vector3(0, 1, 0)
+spread = 6.0
+gravity = Vector3(0, -12, 0)
+initial_velocity_min = 4.2
+initial_velocity_max = 7.0
+angle_max = 360.0
+scale_amount_min = 0.6
+scale_amount_max = 1.3
+anim_offset_max = 1.0
+
+[node name="Fall" type="CPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
+emitting = false
+amount = 10
+lifetime = 0.55
+one_shot = true
+preprocess = 0.016666666666666666
+explosiveness = 0.6
+visibility_aabb = AABB(-4, -4, -4, 8, 8, 8)
+mesh = SubResource("mesh_fall")
+emission_shape = 3
+emission_box_extents = Vector3(0.5, 0.8, 0.4)
+direction = Vector3(0, 1, 0)
+spread = 60.0
+gravity = Vector3(0, -0.3, 0)
+initial_velocity_min = 0.2
+initial_velocity_max = 0.6
+damping_min = 1.0
+damping_max = 2.0
+angle_max = 360.0
+scale_amount_min = 0.7
+scale_amount_max = 1.3
+metadata/delay = 0.7
+
+[node name="Flash" type="CPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.4, 0)
+emitting = false
+amount = 1
+lifetime = 0.14
+one_shot = true
+preprocess = 0.016666666666666666
+explosiveness = 1.0
+visibility_aabb = AABB(-4, -4, -4, 8, 8, 8)
+mesh = SubResource("mesh_flash")
+gravity = Vector3(0, 0, 0)

@@ -14,7 +14,7 @@ func _initialize() -> void:
 	sim = ClassDB.instantiate("Sim")
 	var checks: Array[Callable] = [_check_alignment, _check_beat_parts, _check_beat_cues_are_its_own, _check_hitstop_holds,
 		_check_follow_then_stay, _check_end_before_active, _check_end_after_active, _check_restarted_action, _check_idle, _check_real_strike,
-		_check_crater_spawns_one, _check_height_order, _check_real_cataclysm, _check_switch]
+		_check_crater_spawns_one, _check_height_order, _check_real_cataclysm, _check_switch, _check_real_fire]
 	for check in checks:
 		await check.call()
 	_expect(finished == checks.size(), "every check ran to the end")
@@ -349,10 +349,10 @@ func _check_switch() -> void:
 	root.add_child(main)
 	await _frames(2)
 	_expect(main.earth_layer == null and _viewports(main) == 0, "off by default, with no 3D nodes")
-	_expect(main.earth_button != null and main.earth_button.text == "Earth VFX: Off", "the dev toolbar has the switch")
+	_expect(main.earth_button != null and main.earth_button.text == "VFX: Off", "the dev toolbar has the switch")
 	main.earth_button.pressed.emit()
 	var layer: Node2D = main.earth_layer
-	_expect(layer != null and main.earth_button.text == "Earth VFX: On", "the button turns it on")
+	_expect(layer != null and main.earth_button.text == "VFX: On", "the button turns it on")
 	_expect(layer.show_behind_parent, "below telegraphs and HUD")
 	var discs: Array = main.get_children().filter(func(c: Node) -> bool: return c is MultiMeshInstance2D)
 	_expect(discs.size() == 2 and discs.all(func(c: Node) -> bool: return c.get_index() < layer.get_index()), "above the discs")
@@ -366,7 +366,7 @@ func _check_switch() -> void:
 	await _frames(3)
 	await _strike(main)
 	main.earth_button.pressed.emit()
-	_expect(main.earth_layer == null and main.earth_button.text == "Earth VFX: Off", "and off again, mid-effect")
+	_expect(main.earth_layer == null and main.earth_button.text == "VFX: Off", "and off again, mid-effect")
 	await _frames(2)
 	_expect(_viewports(main) == 0, "leaving no 3D nodes")
 	main._set_earth_vfx(true)
@@ -376,6 +376,42 @@ func _check_switch() -> void:
 	var names: Array = main.bench_phases.map(func(p: Array) -> String: return p[0])
 	_expect(names.size() == 6 and names.all(func(n: String) -> bool: return n in main.bench_only), "bench-only filters workloads (%s)" % [names])
 	_expect(" earth_vfx=on" in main.bench_lines[0], "the header says the effects were on")
+	main.free()
+	finished += 1
+
+
+## Fire Strikes in the running game: a beat, then the finisher's wave and heat patch.
+func _check_real_fire() -> void:
+	var main = load("res://main.tscn").instantiate()
+	root.add_child(main)
+	await _frames(2)
+	main.set_process(false)
+	main.sim.set_player_elements(PackedStringArray(["fire", "water"]))
+	main._stop()
+	var layer = load(LAYER).new()
+	layer.setup(main.sim)
+	main.add_child(layer)
+	var strike := -1
+	for i in main.sim.slot_count():
+		if main.sim.slot_name(i) == "strike":
+			strike = i
+	var seen := {"stages": {}, "waves": 0, "patches": 0, "fire": false}
+	for t in 110:
+		if t in [0, 10, 22]:
+			main.sim.submit_slot_press(strike, Vector2.RIGHT)
+			main.sim.submit_slot_release(strike)
+		main.sim.advance(1.0 / 60.0)
+		layer.update_frame(1.0 / 60.0, main.sim.drain_events(), main.sim.entity_ints(), main.sim.entity_floats(), main.sim.phenomena_buffer())
+		for cast in layer._live.casts:
+			seen.stages[cast.stage] = true
+		seen.waves = maxi(seen.waves, layer._live.waves.size())
+		seen.patches = maxi(seen.patches, layer._live.patches.size())
+		seen.fire = seen.fire or layer.fire != null
+	_expect(seen.stages.size() == 3, "all three Fire Strikes were seen (%s)" % [seen.stages.keys()])
+	_expect(seen.waves == 1 and seen.patches == 1, "the finisher leaves one wave and one heat patch (%d, %d)" % [seen.waves, seen.patches])
+	_expect(seen.fire and layer.rendering(), "the flames are drawn")
+	layer.reset()
+	_expect(layer.fire == null and layer.stage.get_child_count() == 0, "reset clears them")
 	main.free()
 	finished += 1
 

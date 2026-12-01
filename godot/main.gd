@@ -275,7 +275,7 @@ func _build_ui() -> void:
 	pair_button = _button(box, "Pair: Fire/Water", _cycle_pair)
 	_button(box, "Bench", _start_bench)
 	if sim.has_debug_commands():
-		earth_button = _button(box, "Earth VFX: Off", func() -> void: _set_earth_vfx(earth_layer == null))
+		earth_button = _button(box, "VFX: Off", func() -> void: _set_earth_vfx(earth_layer == null))
 	for spec in [["Dummy", _spawn_dummy], ["Pulse", _pulse]]:
 		var b := _button(box, spec[0], spec[1])
 		b.disabled = not sim.has_debug_commands() # compiled in only with build-bridge.sh --dev
@@ -400,7 +400,7 @@ func _set_earth_vfx(on: bool) -> void:
 		remove_child(earth_layer)
 		earth_layer.queue_free()
 		earth_layer = null
-	earth_button.text = "Earth VFX: %s" % ("On" if on else "Off")
+	earth_button.text = "VFX: %s" % ("On" if on else "Off")
 
 
 func _cycle_select() -> void:

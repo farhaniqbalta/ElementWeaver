@@ -22,6 +22,8 @@ func _initialize() -> void:
 		await _probe()
 	if "--demo" in OS.get_cmdline_user_args():
 		await _demo()
+	if "--fire" in OS.get_cmdline_user_args():
+		await _fire()
 	quit()
 
 
@@ -83,6 +85,25 @@ func _demo() -> void:
 	main.mode = "bench"
 	await _wait(270)
 	print("ticks run: ", main.sim.tick())
+
+
+## Fire Strike chains in the running game, then the same on a crowd. Dev build.
+func _fire() -> void:
+	main.sim.set_player_elements(PackedStringArray(["fire", "water"]))
+	main._stop()
+	main._set_earth_vfx(true)
+	await _wait(30)
+	for aim in [Vector2.RIGHT, Vector2(-0.7, -0.7).normalized(), Vector2.DOWN]:
+		_targets(aim, [110.0, 170.0, 215.0, 260.0])
+		await _wait(20)
+		for step in 3:
+			_press("strike", aim)
+			await _wait(14)
+		await _wait(150)
+	main.sim.start_workload("horde500_fw", 42)
+	main._after_world_change()
+	main.mode = "bench"
+	await _wait(420)
 
 
 func _wait(frames: int) -> void:

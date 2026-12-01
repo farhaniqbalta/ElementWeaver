@@ -1,5 +1,5 @@
 extends Node2D
-## M6.5 trial: the Earth VFX spikes on a transparent 3D layer over the 2D game.
+## M6.5 trial: the Earth and Fire VFX spikes on a transparent 3D layer over the 2D game.
 ## Presentation only: reads the same events and snapshot buffers as feedback.gd.
 
 const PX := 64.0 # game pixels per 3D unit, as in the spikes
@@ -7,12 +7,16 @@ const PITCH_DEG := 54.0 # spike camera tilt, below horizontal
 const CAMERA_DISTANCE := 40.0
 const BEAT := preload("res://vfx/earth/seismic_beat.gd")
 const ERUPTION := preload("res://vfx/earth/cataclysm_strike.gd")
+const LIVE_FIRE := preload("res://vfx/fire/live_fire.gd")
+const FIRE_CAST := preload("res://vfx/fire/fire_cast.gd")
 # Snapshot strides and codes (docs/contracts/snapshot-v8.md).
 const INT_STRIDE := 12
 const FLOAT_STRIDE := 11
 const EVENT_STRIDE := 8
 const FIELD_STRIDE := 14
+const EV_DAMAGED := 2
 const EV_ACTION_STARTED := 4
+const EV_FIELD_ENDED := 7
 const EV_FIELD_SPAWNED := 6
 const MAX_CASTS := 8 # remembered Cataclysm origins, newest last
 const PHASE_RECOVERY := 3
@@ -21,7 +25,14 @@ const TAIL_TICKS := 120.0 # particles outlive a beat's last scripted tick
 var stage := Node3D.new() # parent of every effect
 var beats: Array = [] # live strikes: {node, actor, action, windup, tick, seen, attached}
 var eruptions: Array = [] # live Cataclysm eruption nodes
+var fire: Node3D = null # the Fire 08 flames, while any fire effect is alive
 var _strikes := {} # action id -> beat number
+var _fire_actions := {} # action id -> [stage, windup, active]
+var _fire_tick := -1
+var _live := LIVE_FIRE.new()
+var _rows := {} # entity (index, generation) -> snapshot row, for this frame
+var _wave_def := -1
+var _patch_def := -1
 var _casts: Array = [] # [origin, angle] of recent Cataclysms
 var _crater := -1 # phenomenon ids
 var _cataclysm := -1
@@ -55,6 +66,9 @@ func setup(p_sim) -> void:
 		for beat in [1, 2, 3]:
 			if n == "earth_strike_%d" % beat:
 				_strikes[a] = beat
+			elif n == "fire_strike_%d" % beat:
+				var box: Dictionary = _sim.action_hitbox(a)
+				_fire_actions[a] = [beat - 1, int(box.windup), int(box.active)]
 	var d := 0
 	while not _sim.phenomenon_info(d).is_empty():
 		match _sim.phenomenon_info(d).name:
@@ -62,6 +76,10 @@ func setup(p_sim) -> void:
 				_crater = d
 			"cataclysm":
 				_cataclysm = d
+			"fire_wave":
+				_wave_def = d
+			"heat_patch":
+				_patch_def = d
 		d += 1
 	_show_if_busy()
 
@@ -82,12 +100,21 @@ func canvas_point(world: Vector3) -> Vector2:
 
 func update_frame(delta: float, events: PackedInt32Array, ints: PackedInt32Array, floats: PackedFloat32Array, fields: PackedFloat32Array) -> void:
 	_follow_view()
+	_rows.clear()
+	_live.tick = _sim.tick()
 	for i in range(0, events.size(), EVENT_STRIDE):
-		if events[i] == EV_ACTION_STARTED:
-			_action_started(Vector2i(events[i + 1], events[i + 2]), events[i + 7])
-		elif events[i] == EV_FIELD_SPAWNED:
-			_field_spawned(Vector2i(events[i + 1], events[i + 2]), events[i + 7], fields)
+		match events[i]:
+			EV_ACTION_STARTED:
+				_action_started(Vector2i(events[i + 1], events[i + 2]), events[i + 7])
+			EV_FIELD_SPAWNED:
+				_field_spawned(Vector2i(events[i + 1], events[i + 2]), events[i + 7], fields)
+			EV_FIELD_ENDED:
+				if events[i + 7] == _patch_def:
+					_live.patch_ended(Vector2i(events[i + 1], events[i + 2]))
+			EV_DAMAGED:
+				_damaged(events, i, ints, floats)
 	_update_beats(delta, ints, floats)
+	_update_fire(ints, floats)
 	_show_if_busy()
 
 
@@ -97,6 +124,9 @@ func reset() -> void:
 		_drop(effect)
 	beats.clear()
 	_casts.clear()
+	_live = LIVE_FIRE.new()
+	_fire_tick = -1
+	fire = null # dropped with the rest of the stage above
 	_show_if_busy()
 
 
@@ -107,13 +137,19 @@ func rendering() -> bool:
 
 ## A Cataclysm leaves one crater field at each eruption; its own field marks where it began.
 func _field_spawned(id: Vector2i, def: int, fields: PackedFloat32Array) -> void:
-	if def != _crater and def != _cataclysm:
+	if def != _crater and def != _cataclysm and def != _wave_def and def != _patch_def:
 		return
 	for o in range(0, fields.size(), FIELD_STRIDE):
 		if int(fields[o]) != id.x or int(fields[o + 1]) != id.y:
 			continue
 		var pos := Vector2(fields[o + 4], fields[o + 5])
 		var angle := fields[o + 12]
+		if def == _wave_def:
+			_live.wave_spawned(pos, angle, int(fields[o + 10]))
+			return
+		if def == _patch_def:
+			_live.patch_spawned(id, pos, int(fields[o + 10]))
+			return
 		if def == _cataclysm:
 			_casts.append([pos, angle])
 			if _casts.size() > MAX_CASTS:
@@ -127,6 +163,39 @@ func _field_spawned(id: Vector2i, def: int, fields: PackedFloat32Array) -> void:
 		eruptions.append(node)
 		stage.add_child(node)
 		return
+
+
+func _damaged(events: PackedInt32Array, i: int, ints: PackedInt32Array, floats: PackedFloat32Array) -> void:
+	var target := Vector2i(events[i + 1], events[i + 2])
+	var row: int = _rows_of(ints).get(target, -1)
+	if row >= 0:
+		_live.damaged(Vector2i(events[i + 3], events[i + 4]), target.x, Vector2(floats[row * FLOAT_STRIDE], floats[row * FLOAT_STRIDE + 1]))
+
+
+## Snapshot rows by entity, built once per frame when something needs them.
+func _rows_of(ints: PackedInt32Array) -> Dictionary:
+	if _rows.is_empty():
+		for row in ints.size() / INT_STRIDE:
+			_rows[Vector2i(ints[row * INT_STRIDE], ints[row * INT_STRIDE + 1])] = row
+	return _rows
+
+
+## Draw the Fire 08 flames for what the live game is doing; nothing exists while it is idle.
+func _update_fire(ints: PackedInt32Array, floats: PackedFloat32Array) -> void:
+	_live.follow(_rows_of(ints), ints, floats)
+	if not _live.alive():
+		if fire:
+			_drop(fire)
+			fire = null
+		return
+	if fire == null:
+		fire = FIRE_CAST.new()
+		fire.sim = _live
+		stage.add_child(fire)
+		_fire_tick = -1
+	if _fire_tick != _live.tick:
+		_fire_tick = _live.tick
+		fire.refresh()
 
 
 ## How far along its cast's path an eruption is (0-1), for the growing column height.
@@ -154,6 +223,9 @@ func _drop(effect: Node) -> void:
 
 
 func _action_started(actor: Vector2i, action: int) -> void:
+	if _fire_actions.has(action):
+		var spec: Array = _fire_actions[action]
+		_live.strike_started(actor, spec[0], action, spec[1], spec[2])
 	for b in beats:
 		if b.actor == actor:
 			b.attached = false # a new action replaces whatever the actor was doing
@@ -171,9 +243,7 @@ func _action_started(actor: Vector2i, action: int) -> void:
 func _update_beats(delta: float, ints: PackedInt32Array, floats: PackedFloat32Array) -> void:
 	if beats.is_empty():
 		return
-	var rows := {}
-	for row in ints.size() / INT_STRIDE:
-		rows[Vector2i(ints[row * INT_STRIDE], ints[row * INT_STRIDE + 1])] = row
+	var rows := _rows_of(ints)
 	for b in beats.duplicate():
 		var node: Node3D = b.node
 		if b.attached:

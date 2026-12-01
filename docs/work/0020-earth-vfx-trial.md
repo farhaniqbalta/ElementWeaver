@@ -8,6 +8,15 @@ Question (owner): can the visual experiments be integrated, and easily? Scope cu
 
 **Yes, it integrates, with moderate work.** Earth 05 strikes and Earth 06 Cataclysm play in the real game on a 3D layer, following live aim, cancels, hitstop and eruption points. No Rust, pack or snapshot change.
 
+## Fire (added later the same day)
+
+Owner picked Fire 08 (revision 2, finisher wall kept at full size; to adjust later). Fire Strikes 1-3, the finisher's wave and the heat patch (also the Control slot's) now play on the same layer. [Recording](0020-evidence/fire-in-game.mp4) · [provenance](../../godot/vfx/fire/PROVENANCE.md).
+
+- **Different shape of integration:** Fire 08 redraws everything each tick from its own fixture sim. The game feeds an object shaped like that sim (`live_fire.gd`, about 110 lines) from events and snapshots; the flame code (`fire_cast.gd`, about 450 lines kept) is the spike's own, with the caster, targets, lights and its lab camera removed.
+- **Dropped:** the floor glow (the lab lit its floor with lights; the layer has no lit floor, and a first approximation showed a visible rim), the caster's hands (flames start 14 px ahead of the actor), the dodge burst, heavy attack (no spike).
+- **Cost to watch:** the spike rebuilds its flame meshes every tick ("shortcut" in its own comment); unmeasured on the iPad.
+- Toolbar switch renamed `VFX: Off / On` (Earth and Fire together).
+
 ## What carried over
 
 | Spike file | Outcome |

@@ -45,7 +45,7 @@ Repository baseline inspected in the preceding audit: [elemental pack](https://g
 
 | Discipline | Source revision | Current status |
 |---|---|---|
-| Fire | Moveset 0.2 | Candidate baseline only; no Fire creative handover supplied for this consolidation. Preserve newer local decisions if present. |
+| Fire | Handover 1.0 (2026-12-03) | Owner-approved creative direction incl. revised basic combo; gameplay reconciliation, implementation authorisation and validation pending. |
 | Water | 0.5 | Owner-selected intentions and hybrid style; revised basic combo blocking pending motion review and design lock. |
 | Earth | 0.3 | Owner-selected choreography and hybrid style; physical wall feasibility and design lock pending. |
 | Air | Animation/VFX 1.0; moveset reconciliation 0.3 draft | Owner-approved creative direction, integrated combo, interruption, Rotational Evade and distinctiveness; A04 detailed selection partly inferred; gameplay/design lock pending. |
@@ -54,12 +54,12 @@ Repository baseline inspected in the preceding audit: [elemental pack](https://g
 
 | Slot | Fire | Water | Earth | Air |
 |---|---|---|---|---|
-| Strike 1 | [F01 Blazing Palm](fire.md#f01) | [W01 Rising Current](water.md#w01) | [E01 Stone Fist](earth.md#e01) | [A01 Wind Sweep](air.md#a01) |
-| Strike 2 | [F02 Blazing Wheel](fire.md#f02) | [W02 Ebbing Current](water.md#w02) | [E02 Mountain Sweep](earth.md#e02) | [A02 Air Dome](air.md#a02) |
-| Strike 3 | [F03 Infernal Torrent](fire.md#f03) | [W03 Breaking Tide](water.md#w03) | [E03 Tectonic Overturn](earth.md#e03) | [A03 Spiral Gale](air.md#a03) |
-| Control | [F04 Scorched Path](fire.md#f04) | [W04 Rising Spring](water.md#w04) | [E04 Stone Bastion](earth.md#e04) | [A04 Wandering Cyclone](air.md#a04) |
+| Strike 1 | [F01 Flame Fist](fire.md#f01) | [W01 Rising Current](water.md#w01) | [E01 Stone Fist](earth.md#e01) | [A01 Wind Sweep](air.md#a01) |
+| Strike 2 | [F02 Flame Sweep](fire.md#f02) | [W02 Ebbing Current](water.md#w02) | [E02 Mountain Sweep](earth.md#e02) | [A02 Air Dome](air.md#a02) |
+| Strike 3 | [F03 Twin Inferno](fire.md#f03) | [W03 Breaking Tide](water.md#w03) | [E03 Tectonic Overturn](earth.md#e03) | [A03 Spiral Gale](air.md#a03) |
+| Control | [F04 Flame Rampart](fire.md#f04) | [W04 Rising Spring](water.md#w04) | [E04 Stone Bastion](earth.md#e04) | [A04 Wandering Cyclone](air.md#a04) |
 | Manipulate | [F05 Vent](fire.md#f05) | [W05 Draw](water.md#w05) | [E05 Fault](earth.md#e05) | [A05 Carry](air.md#a05) |
-| Ultimate | [F06 Infernal Tide](fire.md#f06) | [W06 Torrential Dominion](water.md#w06) | [E06 Cataclysm](earth.md#e06) | [A06 Tempest](air.md#a06) |
+| Ultimate | [F06 Solar Inferno](fire.md#f06) | [W06 Torrential Dominion](water.md#w06) | [E06 Cataclysm](earth.md#e06) | [A06 Tempest](air.md#a06) |
 
 ## Document integration contract
 
@@ -73,12 +73,12 @@ docs/presentation/
     water.md
     earth.md
     air.md
-  animation/              # Water, Earth, Air supplied; Fire pending
+  animation/              # Water, Earth, Air, Fire supplied
     fire.md
     water.md
     earth.md
     air.md
-  vfx/                    # Water, Earth, Air supplied; Fire pending
+  vfx/                    # Water, Earth, Air, Fire supplied
     fire.md
     water.md
     earth.md
@@ -87,13 +87,13 @@ docs/presentation/
 
 Stable review IDs F01–F06, W01–W06, E01–E06 and A01–A06 are documentation identifiers, not Rust action IDs. Each move has an explicit lowercase HTML anchor (e.g. `f01`). Names and slot mappings may change; keep IDs stable across refinements. For fundamentally different replacements, record the retired ID and allocate a new ID if needed; never silently reuse a locked ID for a different technique.
 
-Future VFX/animation documents must reference the move's source, revision and approval status, for example `[F01 — Blazing Palm](../movesets/fire.md#f01)`. Use the same lowercase anchors in downstream documents. Activate reverse links only when their targets exist. Water, Earth and Air now have supplied companion documents. Fire remains pending in this package. Preserve supplied reference directories: `vfx/references/water/`, `vfx/references/earth/` and `references/air/`. VFX docs own shapes, material, shaders, particles, lighting and implementation details; animation docs own rig/poses, clips, blending and event markers. This package gives only the required motion and effect intent. If a downstream document conflicts with an approved move or gameplay geometry, stop and reconcile; do not silently change either.
+Future VFX/animation documents must reference the move's source, revision and approval status, for example `[F01 — Flame Fist](../movesets/fire.md#f01)`. Use the same lowercase anchors in downstream documents. Activate reverse links only when their targets exist. Water, Earth, Air and Fire now have supplied companion documents. Fire companion documents are supplied (v1.0). Preserve supplied reference directories: `vfx/references/water/`, `vfx/references/earth/`, `references/air/` and `references/fire/`. VFX docs own shapes, material, shaders, particles, lighting and implementation details; animation docs own rig/poses, clips, blending and event markers. This package gives only the required motion and effect intent. If a downstream document conflicts with an approved move or gameplay geometry, stop and reconcile; do not silently change either.
 
 ## Shared unresolved actions and technical questions
 
 - **Repository note (M6.1, 2026-12-02): superseded in part.** M6 added a held heavy per element ([M6-D04](../../design-decisions.md#m6-d04), pack `strike_heavy` variants) and Heavy versus Repeat is still an open experiment; the recommendation below to remove it conflicts with M6-D04 and is **not** adopted (base `strike_heavy` remains the shared lunge for archetypes without an element). Element documents do not cover heavies ([review](../M6.1-creative-review.md#conflicts-between-the-handover-and-the-repository)).
 - Heavy: the prototype `strike_heavy` is a shared short-range lunge. Recommend removing it from production design, but do not delete the working prototype until hold-to-repeat vs hold-to-heavy is decided. Charged variants remain optional.
-- Dodge: preserve current gameplay for now; consider Fire's sharp burst step, Water's yielding slide, Earth's grounded sidestep and Air's rotational evade as presentation candidates. Do not promise different invulnerability or displacement.
+- Dodge: preserve current gameplay for now; consider Fire's Flame Step (approved cosmetic, creative-only), Water's yielding slide, Earth's grounded sidestep and Air's rotational evade as presentation candidates. Do not promise different invulnerability or displacement.
 - Element switching: transition through compatible weight shifts; preserve already committed effects and attribution. Avoid idle resets, teleporting feet and uncommanded root motion.
 - Earth barriers require collision, nav, expiry, destruction and trapping analysis; physical terrain deformation is not assumed. Water continuity may be visual-only. Extended Fire/Air shapes and Water wavefronts need authoritative geometry; Air cyclone needs bounded field behavior. Preserve existing reaction rules unless separately revised.
 - Timing, damage, knockback, range, cooldown, resource costs, target caps, performance budgets and production rendering remain unapproved here. Existing values are comparison baselines, not targets.

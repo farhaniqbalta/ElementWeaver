@@ -1,0 +1,510 @@
+# ElementWeaver — Fire Choreography & VFX Exploration
+
+## Role
+
+Act as a senior combat animator, martial arts choreographer, technical artist and real-time VFX director.
+
+Your responsibility is to establish the complete animation and VFX direction for Fire in ElementWeaver, a top-down elemental action game.
+
+Read the attached `fire.md` and master moveset `README.md` before beginning.
+
+The current movesets are candidates, not final designs. You are encouraged to challenge, replace and improve them when they conflict with Fire's fundamental personality.
+
+## Artistic foundation
+
+Take inspiration from firebending in Avatar: The Last Airbender, particularly its Northern Shaolin-based martial arts choreography.
+
+Research and adapt:
+
+- Explosive strikes and extensions.
+- Dynamic martial arts footwork.
+- Powerful kicks and rotational movements.
+- Coordinated hip, torso and shoulder rotation.
+- Forward weight transfer.
+- Alternating tension and release.
+- Continuous offensive momentum.
+- Generation and projection of energy through physical movement.
+
+Study the different expressions of firebending, including the aggressive movements of Zuko, the precision of Azula, the powerful controlled movements of Iroh and the more fluid movements of the Dancing Dragon technique.
+
+Fire should feel:
+
+- Powerful.
+- Passionate.
+- Aggressive.
+- Confident.
+- Relentless.
+- Majestic.
+- Extraordinary at its peak.
+
+The character should appear to generate, command and shape fire through physical movement, rather than perform generic spellcasting animations.
+
+The fundamental movement philosophy is:
+
+**Generate → Expand → Overwhelm**
+
+Fire's fluidity comes from connecting explosive movements through purposeful transitions, rather than maintaining constant circular motion like Water or Air.
+
+Fire should feel powerful without making the character unnecessarily frantic or rigid.
+
+## VFX direction
+
+Use our previously explored **Sunforge Tempest** artistic direction as an initial reference, not an irreversible production decision.
+
+The desired direction is grand fantasy fire with substantial, full-bodied flame manifestations.
+
+Research and emphasize:
+
+- Large coherent flame bodies.
+- Expanding combustion.
+- Turbulent flame movement.
+- Irregular, continuously deforming silhouettes.
+- Strong internal flame circulation.
+- Bright inner cores.
+- Trailing flame tongues.
+- Heat distortion.
+- Embers and sparks.
+- Restrained smoke.
+- Dynamic ground illumination.
+- Persistent burning aftermath.
+
+The main flame body must remain the dominant visual component. Secondary particles should reinforce its shape, intensity and movement rather than substitute for it.
+
+Fire should feel like an extraordinary natural force controlled by a martial artist.
+
+Avoid:
+
+- Generic fireballs as the default attack.
+- Shotgun-like bursts of small flame projectiles.
+- Thin orange energy crescents.
+- Fire resembling glowing plasma or laser beams.
+- Excessively soft, smoke-like flame bodies.
+- Repetitive flame silhouettes.
+- Rigid geometric flame shapes.
+- Excessive sparks without substantial combustion.
+- Decorative magical circles without a clear purpose.
+
+The target is not realistic combustion simulation. It is stylized, expressive and spectacular magical fire.
+
+## Candidate movesets
+
+| ID | Move | Intent |
+|---|---|---|
+| F01 | Blazing Palm | Generate and extend a substantial body of fire |
+| F02 | Blazing Wheel | Sweep fire through a powerful rotational movement |
+| F03 | Infernal Torrent | Release an overwhelming propagating flame mass |
+| F04 | Scorched Path | Establish a persistent burning path across the battlefield |
+| F05 | Vent | Intensify and explosively release existing thermal energy |
+| F06 | Infernal Tide | Command a monumental advancing front of fire |
+
+These are candidate moves only.
+
+If any move conflicts with Fire's personality, choreography, gameplay readability or visual distinctiveness, propose better alternatives.
+
+Do not preserve a move simply because it has already been implemented.
+
+## Phase 1 — Research and assessment
+
+Research:
+
+- Northern Shaolin movement principles.
+- Firebending choreography in Avatar: The Last Airbender.
+- Martial arts striking mechanics.
+- Rotational kicks and full-body extensions.
+- Natural flame behavior.
+- Turbulent combustion and flame propagation.
+- Stylized fire effects in animation and games.
+- Large-scale fantasy fire manifestations.
+
+Assess all six candidate moves for:
+
+- Elemental personality.
+- Choreographic potential.
+- Visual distinctiveness.
+- Natural flame behavior.
+- Character movement.
+- Transition compatibility.
+- Gameplay readability.
+- Battlefield manipulation.
+- Spectacle.
+
+Investigate whether the current Fire moveset relies too heavily on releasing flame forward.
+
+Fire should express multiple forms of manipulation:
+
+- Igniting.
+- Generating.
+- Extending.
+- Sweeping.
+- Compressing.
+- Expanding.
+- Propagating.
+- Intensifying.
+- Erupting.
+- Consuming.
+
+Not every Fire move needs to be a blast.
+
+Propose alternatives wherever appropriate.
+
+## Phase 2 — Visual direction exploration
+
+Explore three materially different artistic treatments of Fire.
+
+Use the same representative move when comparing these treatments so their differences are clearly visible.
+
+Include Sunforge Tempest as one candidate and challenge it with two alternative directions.
+
+Explore variation in:
+
+- Primary flame body.
+- Flame density and volume.
+- Silhouette.
+- Color temperature.
+- Inner core brightness.
+- Leading-edge behavior.
+- Internal turbulence.
+- Trailing flame tongues.
+- Combustion intensity.
+- Embers.
+- Smoke.
+- Ground illumination.
+- Scale and propagation.
+
+Possible creative directions include:
+
+### Direction A — Sunforge Tempest
+
+Majestic, substantial golden-orange flames with bright inner cores, exaggerated turbulent movement and grand fantasy intensity.
+
+### Direction B — Living Inferno
+
+Highly organic fire bodies with aggressive deformation, irregular flame tongues, rolling combustion and continuous propagation.
+
+### Direction C — Celestial Wildfire
+
+Extraordinary, radiant flames with strong visual hierarchy, monumental scale and restrained celestial accents.
+
+These are exploratory examples. Propose stronger alternatives when appropriate.
+
+Do not assume that more glow or more particles automatically creates better fire.
+
+The target is a satisfying real-time game effect viewed from a wide 3/4 top-down gameplay camera, not cinematic promotional artwork.
+
+Present the alternatives for owner review before establishing the final Fire visual direction.
+
+## Phase 3 — Individual move development
+
+Develop one move at a time, beginning with F01.
+
+For each move, establish:
+
+1. Character posture and starting stance.
+2. Anticipation and preparation.
+3. Footwork and weight transfer.
+4. Casting movement and force generation.
+5. Initial flame manifestation.
+6. Expansion or propagation.
+7. Peak flame silhouette and intensity.
+8. Internal flame behavior and turbulence.
+9. Follow-through and dissipation.
+10. Persistent aftermath, where applicable.
+11. Transition into the next technique.
+
+Explore alternative character choreography and elemental manifestations separately when useful, then evaluate how they work together.
+
+Generate visual studies of the actual intended VFX, not decorative mood boards, promotional artwork or explanatory infographics.
+
+Keep each move visually isolated.
+
+Preserve the actual wide 3/4 top-down gameplay perspective.
+
+Do not combine all six moves into a single image until their individual directions have been approved.
+
+## Phase 4 — Specific move exploration requirements
+
+### F01 — Blazing Palm
+
+Explore an explosive but controlled opening technique.
+
+The character generates fire through a purposeful martial arts movement and extends it outward as a substantial flame body.
+
+Investigate:
+
+- Forward palm strikes.
+- Alternating hand techniques.
+- Coordinated stepping and hip rotation.
+- Flame growth directly from the casting gesture.
+- Connected, expanding flame bodies.
+- Convincing forward propagation.
+- Immediate responsiveness.
+- Natural preparation for the next attack.
+
+Avoid making F01 look like shooting multiple small fireballs or firing a shotgun.
+
+The move should feel like commanding fire itself.
+
+### F02 — Blazing Wheel
+
+Explore a powerful rotational flame technique that contrasts with F01.
+
+Investigate:
+
+- Turning kicks.
+- Rotational palm strikes.
+- Sweeping arm movements.
+- Full-body rotational techniques.
+- Flame wrapping around the character's movement.
+- Broad, substantial sweeping flame bodies.
+- Continuity of momentum from F01.
+
+Explore both hand-driven and leg-driven choreography.
+
+Do not assume a spinning kick is automatically the best solution.
+
+The flame should follow the character's movement naturally rather than appear as a disconnected crescent-shaped effect.
+
+### F03 — Infernal Torrent
+
+Explore an overwhelming finishing technique that escalates the first two strikes.
+
+Investigate:
+
+- Full-body force generation.
+- Double-palm extensions.
+- Strong forward weight transfer.
+- Rotational preparation.
+- Compression followed by explosive expansion.
+- Broad, advancing flame masses.
+- Rolling combustion.
+- Layered flame propagation.
+
+The intended effect should have a substantial coherent body.
+
+Avoid making F03 a larger copy of F01 or another detached fire projectile.
+
+Explore alternative manifestations if a forward torrent is too similar to the opening attack.
+
+F03 should feel like the natural culmination of Fire's basic combat sequence.
+
+### F04 — Scorched Path
+
+Explore how a firebender would deliberately establish a persistent burning region.
+
+Investigate:
+
+- Ground-directed casting gestures.
+- Sweeping fire across the terrain.
+- Progressive ignition.
+- Branching or spreading flame.
+- Persistent burning formations.
+- Interaction with existing magical phenomena.
+
+Do not automatically assume the best manifestation is a straight line of fire.
+
+Explore alternative formations, including concentrated burning zones, spreading ignition and curved flame paths.
+
+The effect should communicate deliberate battlefield control rather than simply another damaging attack.
+
+Persistent fire must remain available for meaningful elemental interactions.
+
+### F05 — Vent
+
+Explore the expression of deliberately manipulating existing thermal energy.
+
+The character should appear to influence existing heat, flames or compatible magical phenomena rather than create another unrelated fire attack.
+
+Investigate:
+
+- Gathering and compressing thermal energy.
+- Focused hand gestures.
+- Momentary contraction of existing fire.
+- Intensification.
+- Explosive release.
+- Vertical or outward flame eruptions.
+- Secondary reaction behavior.
+
+The primary spectacle should come from transforming or intensifying an existing phenomenon.
+
+Preserve the distinction between creating new fire and manipulating existing heat.
+
+Evaluate how the effect can remain visually convincing when interacting with burning enemies, heat patches, steam and other compatible phenomena.
+
+### F06 — Infernal Tide
+
+Explore an extraordinary battlefield-scale firebending technique.
+
+The Ultimate must feel like the culmination of Fire mastery.
+
+Investigate:
+
+- Monumental casting gestures.
+- Deep preparation and breath-inspired movement.
+- Full-body energy generation.
+- Large-scale flame formation.
+- Advancing fire fronts.
+- Expanding combustion.
+- Rolling flame bodies.
+- Persistent burning aftermath.
+- Interaction with existing elemental phenomena.
+
+The character should appear to command an enormous advancing inferno.
+
+The primary flame body must be grand, full and extraordinary.
+
+Avoid presenting the Ultimate as merely a larger version of F03.
+
+Explore whether the current advancing fire front remains the strongest artistic and mechanical expression of Fire.
+
+Preserve the ability for the character to continue fighting while the established phenomenon propagates.
+
+## Phase 5 — Combo choreography
+
+Develop F01, F02 and F03 as a coherent martial arts sequence.
+
+A possible movement progression is:
+
+**Generate → Rotate → Unleash**
+
+However, challenge this sequence if another arrangement better expresses Fire's personality.
+
+The player should perceive increasing momentum and force across the basic combo.
+
+Explore:
+
+- Alternating hand strikes.
+- Forward stepping.
+- Hip and torso rotation.
+- Transitions between hand and leg techniques.
+- Escalation of physical commitment.
+- Transferring rotational momentum.
+- Preparation through the preceding move's follow-through.
+- Natural transitions into evasive movement.
+
+Pay particular attention to the ending pose of each attack.
+
+The ending pose of F01 should provide a plausible starting position for F02.
+
+F02's follow-through should naturally prepare the character for F03.
+
+Avoid unnecessary returns to idle, abrupt resets and three independent casting animations.
+
+Fire should feel explosive but continuous.
+
+The choreography must also accommodate:
+
+- Interrupted combos.
+- Standalone casts.
+- Movement input.
+- Dodging.
+- Elemental switching.
+- Changes in attack direction.
+
+Do not introduce mandatory forced character movement simply to support an animation.
+
+Identify any required gameplay movement changes separately.
+
+## Phase 6 — Movement and dodge exploration
+
+Explore how Fire's personality influences ordinary locomotion and evasive movements.
+
+Compare potential dodge presentation directions, such as:
+
+- **Flame Step:** a decisive martial arts evasive step accompanied by a brief flame trail.
+- **Ember Pivot:** a rotational evasive movement with a restrained combustion effect.
+- **Blazing Retreat:** an explosive repositioning movement emphasizing rapid weight transfer.
+
+These are candidates only.
+
+Avoid turning every movement into an excessively spectacular magical effect.
+
+Fire's movement should retain its martial arts identity even when elemental effects are absent.
+
+Assess transitions between ordinary locomotion, casting, interrupted actions and dodging.
+
+## Phase 7 — Distinctiveness assessment
+
+Before finalizing the moveset, compare all six Fire techniques side by side.
+
+Ensure that:
+
+- F01 communicates immediate generation and extension.
+- F02 communicates rotational or sweeping force.
+- F03 communicates an escalating destructive release.
+- F04 communicates deliberate persistent battlefield control.
+- F05 communicates transformation of existing thermal energy.
+- F06 communicates battlefield-scale destruction.
+
+These are intended distinctions, not restrictions on creative exploration.
+
+Evaluate whether the moves remain identifiable:
+
+- Without color.
+- Without secondary particles.
+- Without sound.
+- Without character animation.
+- At the actual gameplay camera distance.
+- During combat with overlapping elemental effects.
+
+Also evaluate whether the character's choreography alone communicates Fire's identity when the VFX is removed.
+
+Compare Fire against Water, Earth and Air.
+
+Fire should not become the generic template that all other elements resemble.
+
+Revise any moves that are excessively similar.
+
+## Phase 8 — Documentation
+
+After owner approval, establish:
+
+- `docs/presentation/movesets/fire.md`
+- `docs/presentation/animation/fire.md`
+- `docs/presentation/vfx/fire.md`
+
+Preserve stable move IDs F01–F06.
+
+Update the Fire moveset specification to reflect approved creative changes.
+
+For each move, document:
+
+- Approved creative direction.
+- Gameplay intention.
+- Character choreography.
+- Starting and ending poses.
+- Footwork.
+- Weight transfer.
+- Primary flame body.
+- Shape and silhouette.
+- Internal flame motion.
+- Combustion characteristics.
+- Animation phases.
+- Timing relationships.
+- Secondary visual components.
+- Ground illumination.
+- Persistent phenomena.
+- Combo transitions.
+- Camera-readability considerations.
+- Reference images.
+- Technical considerations.
+
+Also document the approved:
+
+- Complete basic attack sequence.
+- Movement and interruption philosophy.
+- Dodge presentation.
+- Elemental distinctiveness assessment.
+- Remaining uncertainties.
+- Gameplay revision requirements.
+
+Separate creative approval from gameplay approval and production validation.
+
+If a move requires gameplay changes, identify and explain them separately. Do not silently change its intended mechanics.
+
+The target implementation is Godot 4, with an independent Rust gameplay core and an M1 iPad Pro as the primary performance reference.
+
+Prioritize reusable, procedural and scalable real-time effects over expensive one-off assets.
+
+Do not prematurely prescribe a particular combination of meshes, shaders, particles, flipbooks or simulation techniques before the creative direction is established.
+
+## Creative review protocol

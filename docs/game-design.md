@@ -54,3 +54,5 @@ Fire, Water, Earth and Air are the first four distinct disciplines. Keep IDs ext
 | Aftermath | A significant event leaves brief, readable evidence. |
 
 Choose dimensions that serve the moment and preserve responsiveness, clarity and bounded workload. R11.1 tests representative concepts before M6.5. Production rendering and asset workflow selection use matched samples, device measurements and authoring practicality.
+
+**Provisional (M6.1 documentation checkpoint).** [Moveset, choreography and VFX creative directions](presentation/movesets/README.md) for Fire, Water, Earth and Air have been selected as creative direction. They describe intended presentation and proposed changes; the playable prototype stays authoritative until each move is separately reconciled and approved. Creative approval is not mechanical approval ([M6.1](milestones/M6.1-moveset-choreography-vfx-review.md), [decisions](design-decisions.md#m61-p01)). Several proposals (a physical stone wall, a travelling vortex, a finite water pool) would need new engine capabilities and do not change the approved invariants.

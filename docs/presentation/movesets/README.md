@@ -91,7 +91,7 @@ Future VFX/animation documents must reference the move's source, revision and ap
 
 ## Shared unresolved actions and technical questions
 
-- **Repository note (M6.1, 2026-12-02): superseded in part.** M6 added a held heavy per element ([M6-D04](../../design-decisions.md#m6-d04), pack `strike_heavy` variants) and Heavy versus Repeat is still an open experiment; the recommendation below to remove it predates M6 and is **not** adopted. Element documents do not cover heavies ([review](../M6.1-creative-review.md#conflicts-between-the-handover-and-the-repository)).
+- **Repository note (M6.1, 2026-12-02): superseded in part.** M6 added a held heavy per element ([M6-D04](../../design-decisions.md#m6-d04), pack `strike_heavy` variants) and Heavy versus Repeat is still an open experiment; the recommendation below to remove it conflicts with M6-D04 and is **not** adopted (base `strike_heavy` remains the shared lunge for archetypes without an element). Element documents do not cover heavies ([review](../M6.1-creative-review.md#conflicts-between-the-handover-and-the-repository)).
 - Heavy: the prototype `strike_heavy` is a shared short-range lunge. Recommend removing it from production design, but do not delete the working prototype until hold-to-repeat vs hold-to-heavy is decided. Charged variants remain optional.
 - Dodge: preserve current gameplay for now; consider Fire's sharp burst step, Water's yielding slide, Earth's grounded sidestep and Air's rotational evade as presentation candidates. Do not promise different invulnerability or displacement.
 - Element switching: transition through compatible weight shifts; preserve already committed effects and attribution. Avoid idle resets, teleporting feet and uncommanded root motion.

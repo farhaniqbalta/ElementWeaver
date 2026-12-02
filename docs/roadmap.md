@@ -1,6 +1,6 @@
 # Development roadmap
 
-Use the linked milestones for scope and exit evidence. The [game design](game-design.md), [requirements](requirements.md), [decision register](design-decisions.md) and [gameplay gate policy](decisions/0009-gameplay-quality-gates.md) govern decisions. M4, R5.1, M5 and M6 are complete (M5 and M6 with owner exceptions); M6.5 is next.
+Use the linked milestones for scope and exit evidence. The [game design](game-design.md), [requirements](requirements.md), [decision register](design-decisions.md) and [gameplay gate policy](decisions/0009-gameplay-quality-gates.md) govern decisions. M4, R5.1, M5 and M6 are complete (M5 and M6 with owner exceptions); M6.1 is a documentation-only creative review checkpoint before M6.5; M6.5 is next for gameplay validation.
 
 ## Completed
 
@@ -19,7 +19,8 @@ Use the linked milestones for scope and exit evidence. The [game design](game-de
 
 | Milestone | Dependency and evidence |
 | --- | --- |
-| [M6.5 Magical combat vertical slice](milestones/M6.5-vertical-slice.md) | M5, M6, narrow environmental prototype and R11.1. Complete mandatory reward-free study and validate three discovery levels before substantial expansion. |
+| [M6.1 Moveset, choreography and VFX review](milestones/M6.1-moveset-choreography-vfx-review.md) | Documentation checkpoint after M6. Reconcile the reviewed Water, Earth and Air creative handovers with the actual prototype; record conflicts, engine dependencies and owner decisions. No implementation, no design lock. Does not complete or waive any M6.5, R11.1 or ADR 0009 gate. [Review](presentation/M6.1-creative-review.md) |
+| [M6.5 Magical combat vertical slice](milestones/M6.5-vertical-slice.md) | M5, M6, narrow environmental prototype and R11.1 (M6.1 informs presentation direction but is not a prerequisite for gameplay validation; production art does not block it). Complete mandatory reward-free study and validate three discovery levels before substantial expansion. |
 | [M7 Full horde combat](milestones/M7-hordes-full.md) | M6.5 gate. Run sustained representative combat at 300 enemies and characterize 500 separately. Label any team stand-in. |
 | [M8 Companion](milestones/M8-companion.md) | M7 and focused owner lifecycle decision. Validate optional supporting synergy and rerun the relevant sustained gate with real behaviour. |
 | [M9 Arena](milestones/M9-arena.md) | Expand the proven early source vocabulary on M7 navigation and combat foundations. Review gameplay visibility separately before any authoritative restrictions. |
@@ -45,6 +46,8 @@ flowchart LR
     R51 --> R111["R11.1"]
     M5 --> M6
     M5 --> Env["Early environment prototype"]
+    M6 --> R61["M6.1 docs checkpoint"]
+    R61 -.-> Slice
     M6 --> Slice["M6.5"]
     Env --> Slice
     R111 --> Slice

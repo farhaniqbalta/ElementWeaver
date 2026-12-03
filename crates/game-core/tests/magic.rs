@@ -1583,3 +1583,146 @@ fn shipped_fixtures_have_one_earth_and_one_air_carrier() {
         }
     }
 }
+
+#[test]
+fn m61_control_casts_spawn_the_selected_fields() {
+    for (element, field, offset) in [
+        ("fire", "flame_rampart", 240.0),
+        ("earth", "stone_bastion", 150.0),
+        ("water", "flood_water", 240.0),
+    ] {
+        let (mut w, p, start, _) = shipped_strike_world(element, &[]);
+        press(&mut w, p, "control", Vec2::new(1.0, 0.0));
+        steps(&mut w, 12);
+        assert!(
+            w.pack().phenomenon(field).is_some(),
+            "{element} needs {field}"
+        );
+        assert_eq!(fields_named(&w, field), [start + Vec2::new(offset, 0.0)]);
+        if element == "water" {
+            assert!(fields_named(&w, "wake").is_empty());
+        }
+        if element == "fire" {
+            assert!(fields_named(&w, "heat_patch").is_empty());
+        }
+    }
+}
+
+#[test]
+fn m61_stone_bastion_pushes_to_cast_right() {
+    for (aim, right) in [
+        (Vec2::new(1.0, 0.0), Vec2::new(0.0, 1.0)),
+        (Vec2::new(0.0, -1.0), Vec2::new(1.0, 0.0)),
+    ] {
+        let (mut w, p, start, nearby) = shipped_strike_world("earth", &[(60.0, 0.0)]);
+        let nearby_hp = hp(&w, nearby[0]);
+        let x = start.x + aim.x * 150.0;
+        let y = start.y + aim.y * 150.0;
+        let enemy = spawn(&mut w, "swarm", x, y);
+        let before = hp(&w, enemy);
+        press(&mut w, p, "control", aim);
+        steps(&mut w, 12); // fields first apply flow on the tick after spawning
+        let velocity = w.entity(enemy).unwrap().vel;
+        assert!(
+            velocity.dot(right) > 0.0,
+            "expected rightward flow for {aim:?}"
+        );
+        assert_eq!(hp(&w, enemy), before);
+        assert_eq!(hp(&w, nearby[0]), nearby_hp, "old radial hit is gone");
+    }
+}
+
+#[test]
+fn m61_rising_spring_draw_moves_the_cast_pool_without_carry() {
+    let (mut w, p, _) = shipped_loadout_world(&["water", "air"], &[]);
+    press(&mut w, p, "control", Vec2::new(0.5, 0.0));
+    steps(&mut w, 25);
+    let def = w.pack().phenomenon("flood_water").unwrap();
+    let (id, field) = w.fields().iter().find(|(_, f)| f.def == def).unwrap();
+    let original = field.pos;
+
+    cmd(&mut w, p, CommandKind::SelectElement { index: 1 });
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
+    steps(&mut w, 25);
+    assert_eq!(w.fields().get(id).unwrap().pos, original);
+
+    cmd(&mut w, p, CommandKind::SelectElement { index: 0 });
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
+    steps(&mut w, 20);
+    let drawn = w.fields().get(id).unwrap();
+    assert_eq!(drawn.def, def);
+    assert_eq!(drawn.credited, p);
+    assert!(drawn.pos.x > original.x);
+    assert!(fields_named(&w, "wake").is_empty());
+
+    let pos = drawn.pos;
+    let fault = put(&mut w, "fault_line", pos.x, pos.y, Origin::ENVIRONMENT);
+    w.step();
+    assert!(w.fields().get(id).is_none());
+    assert_eq!(
+        w.fields().get(fault).unwrap().def,
+        w.pack().phenomenon("mud_trench").unwrap()
+    );
+}
+
+#[test]
+fn m61_flame_rampart_vents_and_uses_existing_reactions() {
+    let (mut w, p, start, _) = shipped_strike_world("fire", &[]);
+    press(&mut w, p, "control", Vec2::new(0.5, 0.0));
+    steps(&mut w, 25);
+    let pos = start + Vec2::new(120.0, 0.0);
+    let rampart = w.pack().phenomenon("flame_rampart").unwrap();
+    let (id, field) = w.fields().iter().find(|(_, f)| f.def == rampart).unwrap();
+    assert_eq!(field.credited, p);
+    assert!(w.pack().phenomenon_def(rampart).unwrap().on_carry.is_none());
+
+    let wet = put(&mut w, "flood_water", pos.x, pos.y, Origin::ENVIRONMENT);
+    w.step();
+    assert_eq!(
+        w.fields().get(wet).unwrap().def,
+        w.pack().phenomenon("steam").unwrap()
+    );
+    assert!(w.fields().get(id).is_some());
+    w.end_field(wet, true);
+
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
+    steps(&mut w, 10);
+    assert!(w.fields().get(id).is_none(), "Vent consumed the curtain");
+
+    let fault = put(&mut w, "fault_line", pos.x, pos.y, Origin::ENVIRONMENT);
+    steps(&mut w, 23);
+    press(&mut w, p, "control", Vec2::new(0.5, 0.0));
+    steps(&mut w, 10);
+    assert_eq!(
+        w.fields().get(fault).unwrap().def,
+        w.pack().phenomenon("magma_seam").unwrap()
+    );
+    assert!(fields_named(&w, "flame_rampart").is_empty());
+}
+
+#[test]
+fn m61_control_fields_expire_and_respect_the_field_cap() {
+    for (element, name, lifetime) in [
+        ("fire", "flame_rampart", 420),
+        ("earth", "stone_bastion", 150),
+        ("water", "flood_water", 420),
+    ] {
+        let (mut w, p, _, _) = shipped_strike_world(element, &[]);
+        let aim = Vec2::new(1.0, 0.0);
+        press(&mut w, p, "control", aim);
+        steps(&mut w, 12);
+        let def = w.pack().phenomenon(name).unwrap();
+        let (id, field) = w.fields().iter().find(|(_, f)| f.def == def).unwrap();
+        assert_eq!(field.remaining + field.age, lifetime);
+        let remaining = field.remaining;
+        steps(&mut w, remaining);
+        assert!(w.fields().get(id).is_none());
+
+        while w.fields().len() < w.field_cap(false) {
+            put(&mut w, "crosswind", 200.0, 200.0, Origin::ENVIRONMENT);
+        }
+        press(&mut w, p, "control", aim);
+        steps(&mut w, 12);
+        assert!(fields_named(&w, name).is_empty());
+    }
+}

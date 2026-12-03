@@ -773,6 +773,10 @@ impl Sim {
                         d.set("preview_radius", radius);
                     }
                     game_core::phenomena::Shape::Line { length, width } => {
+                        d.set(
+                            "preview_at_aim_point",
+                            o.at == game_core::action::OutputWhere::AimPoint,
+                        );
                         d.set("preview_length", length);
                         d.set("preview_width", width);
                         d.set("preview_turn", o.turn); // radians from the aim

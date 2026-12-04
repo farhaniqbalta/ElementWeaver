@@ -61,6 +61,9 @@ const RING := 28
 
 var _current: MeshInstance3D
 var _breaker: MeshInstance3D
+## Game overlay (seen straight down): the breaker reads by its footprint, so it is shaped
+## as a crescent with tapered ends, a foam lip and a lighter, ragged back. Off = the lab look.
+var top_down := false
 var _floor: ShaderMaterial
 var _skins: Array[ShaderMaterial] = []
 var _drops: Array[Dictionary] = []
@@ -267,19 +270,32 @@ func _draw_breaker(t: float) -> void:
 		for j in range(RING * 2 + 1):
 			var v := float(j) / RING - 1.0
 			var shoulder := 1.0 - (pow(-v, 2.0) * 0.88 if v < 0.0 else pow(v, 4.0) * 0.22)
+			if top_down: # both ends taper to nothing: no cut end face
+				shoulder = 1.0 - pow(absf(v), 2.4)
 			var ragged := 1.0 + 0.07 * sin(v * 7.0 + t * 0.22) + 0.045 * sin(v * 17.0 - t * 0.37 + s * 9.0)
 			var px := front - 0.5 * fall + p.x * (0.55 + 0.45 * rise) * (0.45 + 0.55 * shoulder) - v * 0.2 - v * v * 0.25 + 0.12 * sin(v * 5.0 + 1.3) * p.y * (1.0 - maxf(v, 0.0))
-			px += lip * curl * (0.09 * sin(v * 23.0 + t * 0.6) + 0.05 * sin(v * 41.0 - t * 0.9))
+			if top_down:
+				px -= 0.6 * v * v * (0.6 + 0.4 * rise) # crescent: the ends trail behind the crest
+				# soft lobes on the crest and the back edge; the lab's fine jitter reads as saw teeth from above
+				px += lip * curl * 0.05 * sin(v * 7.0 + t * 0.3)
+				px += (1.0 - smoothstep(0.0, 0.3, s)) * (0.14 * sin(v * 5.0 + t * 0.15) + 0.06 * sin(v * 11.0 - t * 0.23))
+			else:
+				px += lip * curl * (0.09 * sin(v * 23.0 + t * 0.6) + 0.05 * sin(v * 41.0 - t * 0.9))
 			var z := v * spread * (1.0 + 0.12 * (1.0 - s)) * flip
 			ring.append(Vector3(maxf(px, 0.35), maxf(p.y, 0.0) * 1.22 * rise * shoulder * ragged + lip * curl * 0.07 * maxf(sin(v * 19.0 - t * 0.4), 0.0) + 0.02, z))
 			var foam := clampf(lip * (0.35 + 0.55 * curl) + toe * 0.5 + pow(maxf(-v, 0.0), 4.0) * 0.4 + fall * 0.42, 0.0, 0.88)
 			var thin := smoothstep(0.45, 0.65, s) * (1.0 - smoothstep(0.85, 1.0, s)) + smoothstep(0.22, 0.45, s) * 0.3
+			if top_down:
+				# from above: a bright foam lip along the leading edge, a lighter thinning back
+				foam = clampf(foam * 0.6 + smoothstep(0.5, 0.72, s) * (1.0 - smoothstep(0.82, 0.95, s)) * (0.55 + 0.4 * curl) + pow(absf(v), 6.0) * 0.5, 0.0, 0.9)
+				thin = clampf(thin + (1.0 - smoothstep(0.05, 0.4, s)) * 0.9, 0.0, 1.0)
 			# b pins the end column so the cross-section face stays welded to it
 			tint.append(Color(foam, clampf(thin * (0.55 + 0.45 * v), 0.0, 1.0), smoothstep(0.8, 1.0, v)))
 		grid.append(ring)
 		paint.append(tint)
 	var mesh := _surface(grid, paint)
-	_add_face(mesh, grid, paint)
+	if not top_down:
+		_add_face(mesh, grid, paint)
 	_breaker.mesh = mesh
 	var skin := _skins[1]
 	skin.set_shader_parameter("flow", t)

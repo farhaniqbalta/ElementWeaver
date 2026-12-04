@@ -115,6 +115,7 @@ func show_chain(state: Dictionary, caster: Vector2) -> void:
 			fx.free()
 		fx = FX.new()
 		fx.first = state.first
+		fx.top_down = true # seen straight down here
 		viewport.add_child(fx)
 		_set_live()
 	fx.last = state.last

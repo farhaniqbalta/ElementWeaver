@@ -1,6 +1,6 @@
 # M6.1b heavies and dodges: gameplay core design
 
-**Status:** proposed, 2026-12-04, for owner approval. Implements the [M6.1b reconciliation](../../presentation/M6.1b-heavy-dodge-reconciliation.md) under the owner decisions in [M61-D15](../../design-decisions.md#m61-d15). This round builds six moves:
+**Status:** approved and built, 2026-12-04 ([work/0023](../../work/0023-m6.1b-heavy-dodge-review.md)). Build note: AD01's dismount cancels open at the channel tick (9), not tick 0, so a held repeat strike cannot cut the dodge short before its invulnerable window. Implements the [M6.1b reconciliation](../../presentation/M6.1b-heavy-dodge-reconciliation.md) under the owner decisions in [M61-D15](../../design-decisions.md#m61-d15). This round builds six moves:
 
 - **Heavies:** FH01, WH01, AH01.
 - **Dodges:** WD01, ED01, AD01.

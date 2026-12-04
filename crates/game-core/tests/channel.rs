@@ -8,8 +8,15 @@ use game_core::{Command, CommandKind, EntityId, Pack, Vec2, World};
 use std::sync::Arc;
 
 /// The test pack with `action` (JSON object) added and bound to Control.
+/// Extra phenomena for these tests: a small bolt and a flowing gust.
+const EXTRA: &str = r#""phenomena": [
+    { "id": "bolt", "shape": { "circle": { "radius": 8 } }, "lifetime": 30,
+      "projectile": { "damage": 1 } },
+    { "id": "gust", "shape": { "line": { "length": 100, "width": 40 } }, "lifetime": 20, "flow": 100 },"#;
+
 fn world_with(action: &str) -> World {
     let json = TEST_PACK_JSON
+        .replace(r#""phenomena": ["#, EXTRA)
         .replace(r#""actions": ["#, &format!("\"actions\": [\n    {action},"))
         .replace(
             r#""control": "control_placeholder""#,
@@ -20,15 +27,16 @@ fn world_with(action: &str) -> World {
 
 fn pack_error(action: &str) -> String {
     let json = TEST_PACK_JSON
+        .replace(r#""phenomena": ["#, EXTRA)
         .replace(r#""actions": ["#, &format!("\"actions\": [\n    {action},"))
         .replace(
             r#""control": "control_placeholder""#,
             r#""control": "held""#,
         );
-    format!(
-        "{:?}",
-        Pack::from_json(&json).err().expect("pack must be rejected")
-    )
+    match Pack::from_json(&json) {
+        Err(e) => format!("{e:?}"),
+        Ok(_) => panic!("pack must be rejected"),
+    }
 }
 
 fn spawn(w: &mut World, name: &str, x: f32, y: f32) -> EntityId {
@@ -215,4 +223,158 @@ fn held_invulnerability_must_end_before_channel_tick() {
 fn channel_turn_rate_is_bounded() {
     let bad = BEAM.replace(r#""turn_deg": 5"#, r#""turn_deg": 270"#);
     assert!(pack_error(&bad).contains("channel"));
+}
+
+// --- Task 2: re-emission and attached outputs ---
+
+const BARRAGE: &str = r#"{ "id": "held", "windup": 1, "active": 1, "recovery": 4,
+      "outputs": [ { "spawn": "bolt", "at": "actor", "offset": 20, "speed": 300 } ],
+      "channel": { "turn_deg": 10, "emit_every": 6 } }"#;
+
+const WIND: &str = r#"{ "id": "held", "windup": 1, "active": 2, "recovery": 8,
+      "outputs": [ { "spawn": "gust", "at": "actor", "offset": 60, "attach": true } ],
+      "cancels": [ { "from": 0, "to": 10, "into": ["dodge"] } ],
+      "channel": { "turn_deg": 10 } }"#;
+
+fn of(w: &World, name: &str) -> Vec<game_core::field::Field> {
+    let def = w.pack().phenomenon(name).unwrap();
+    w.fields()
+        .iter()
+        .filter(|(_, f)| f.def == def)
+        .map(|(_, f)| f.clone())
+        .collect()
+}
+
+#[test]
+fn channel_reemits_outputs_along_current_aim() {
+    let mut w = world_with(BARRAGE);
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    hold(&mut w, p, 1.0, 0.0);
+    steps(&mut w, 2);
+    assert_eq!(of(&w, "bolt").len(), 1, "first bolt on the active tick");
+    steps(&mut w, 6);
+    assert_eq!(
+        of(&w, "bolt").len(),
+        2,
+        "again after emit_every channel ticks"
+    );
+    drag(&mut w, p, 0.0, 1.0);
+    steps(&mut w, 12);
+    let newest = of(&w, "bolt").into_iter().max_by_key(|f| f.serial).unwrap();
+    assert!(
+        newest.vel.y > 290.0,
+        "fired along the steered aim: {:?}",
+        newest.vel
+    );
+}
+
+#[test]
+fn held_barrage_live_projectiles_stay_bounded() {
+    let mut w = world_with(BARRAGE);
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    hold(&mut w, p, 1.0, 0.0);
+    let mut most = 0;
+    for _ in 0..3600 {
+        w.step();
+        most = most.max(of(&w, "bolt").len());
+    }
+    assert_eq!(most, 5, "ceil(lifetime 30 / every 6)");
+}
+
+#[test]
+fn attached_field_follows_caster_and_aim() {
+    let mut w = world_with(WIND);
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    hold(&mut w, p, 1.0, 0.0);
+    submit(&mut w, p, CommandKind::Move { x: 0.0, y: 1.0 });
+    drag(&mut w, p, 0.0, 1.0);
+    steps(&mut w, 30);
+    let e = w.entity(p).unwrap();
+    let aim = now(&w, p).unwrap().2;
+    let g = of(&w, "gust");
+    assert_eq!(g.len(), 1);
+    assert!(
+        (g[0].pos - (e.pos + aim * 60.0)).length() < 1e-3,
+        "{:?} vs {:?}",
+        g[0].pos,
+        e.pos
+    );
+    assert!((g[0].angle - aim.y.atan2(aim.x)).abs() < 1e-4);
+    assert!(e.pos.y > 520.0, "the caster moved");
+}
+
+#[test]
+fn attached_field_outlives_its_lifetime_while_held() {
+    let mut w = world_with(WIND);
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    hold(&mut w, p, 1.0, 0.0);
+    steps(&mut w, 100);
+    assert_eq!(of(&w, "gust").len(), 1, "lifetime 20, held 100");
+}
+
+#[test]
+fn attached_field_ends_on_release() {
+    let mut w = world_with(WIND);
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    hold(&mut w, p, 1.0, 0.0);
+    steps(&mut w, 10);
+    release(&mut w, p);
+    w.step();
+    assert!(of(&w, "gust").is_empty(), "the wind stops with the channel");
+    assert_eq!(now(&w, p).unwrap().0, Phase::Recovery);
+}
+
+#[test]
+fn attached_field_ends_on_dodge_cancel() {
+    let mut w = world_with(WIND);
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    hold(&mut w, p, 1.0, 0.0);
+    steps(&mut w, 10);
+    let slot = w.pack().slot("dodge").unwrap();
+    submit(
+        &mut w,
+        p,
+        CommandKind::SlotPress {
+            slot,
+            aim_x: 0.0,
+            aim_y: 0.0,
+        },
+    );
+    w.step();
+    assert!(of(&w, "gust").is_empty());
+}
+
+#[test]
+fn attached_field_ends_on_death() {
+    let mut w = world_with(WIND);
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    hold(&mut w, p, 1.0, 0.0);
+    steps(&mut w, 10);
+    w.despawn(p);
+    w.step();
+    assert!(of(&w, "gust").is_empty());
+}
+
+#[test]
+fn attached_field_survives_an_element_swap_while_held() {
+    // Ruling: a swap never ends an action (the element is bound at windup), so the
+    // channel and its field go on until release.
+    let mut w = world_with(WIND);
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    hold(&mut w, p, 1.0, 0.0);
+    steps(&mut w, 10);
+    submit(&mut w, p, CommandKind::CycleElement);
+    steps(&mut w, 10);
+    assert_eq!(of(&w, "gust").len(), 1);
+    release(&mut w, p);
+    w.step();
+    assert!(of(&w, "gust").is_empty());
+}
+
+#[test]
+fn attached_outputs_are_validated() {
+    let launched = WIND.replace(r#""attach": true"#, r#""attach": true, "speed": 100"#);
+    assert!(pack_error(&launched).contains("attach"));
+    let at_point = WIND.replace(r#""at": "actor""#, r#""at": "aim_point""#);
+    assert!(pack_error(&at_point).contains("attach"));
 }

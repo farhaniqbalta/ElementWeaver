@@ -71,6 +71,8 @@ pub struct Field {
     pub push: f32,
     /// Actors a piercing projectile already hit (generation-safe ids; kept when carried).
     pub hit: Vec<EntityId>,
+    /// Follows its caster's active action (M6.1b `attach`); ends when that action does.
+    pub attached: bool,
 }
 
 /// Default hit limit of a piercing wave (`projectile.max_hits`); it ends at the limit.
@@ -218,6 +220,7 @@ impl Fields {
             mix(f.serial);
             mix(f.drag.to_bits() as u64);
             mix(f.push.to_bits() as u64);
+            mix(f.attached as u64);
             mix(f.hit.len() as u64);
             for &h in &f.hit {
                 mix(id(h));
@@ -307,6 +310,7 @@ impl World {
             drag: 0.0,
             push: 0.0,
             hit: Vec::new(),
+            attached: false,
         });
         self.events.push(Event::FieldSpawned { field: id, def });
         if solid {

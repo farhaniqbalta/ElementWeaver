@@ -351,6 +351,9 @@ pub struct Output {
     pub speed: f32,
     /// Orientation relative to the aim, radians (velocity still follows the aim).
     pub turn: f32,
+    /// The field follows the caster at `offset` along the current aim and ends when the
+    /// action leaves its active phase (M6.1b). Fires once, never on re-emission.
+    pub attach: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -512,6 +515,8 @@ pub(crate) struct RawOutput {
     speed: f32,
     #[serde(default)]
     turn_deg: f32,
+    #[serde(default)]
+    attach: bool,
 }
 
 fn aim_point() -> OutputWhere {
@@ -768,6 +773,11 @@ pub(crate) fn build_actions(
                     "{at}: outputs[{oi}]: count in [1, 8], |offset| <= 1024, spacing in [0, 512], speed in [0, 4000], |turn_deg| <= 360"
                 ));
             }
+            if o.attach && (o.speed != 0.0 || o.at != OutputWhere::Actor || o.count != 1) {
+                errors.push(format!(
+                    "{at}: outputs[{oi}]: attach needs speed 0, at \"actor\" and count 1"
+                ));
+            }
             if let Some(d) = p.map(|i| &phenomena[i]) {
                 if d.projectile.is_some() && o.speed > d.shape.max_untunnelled_speed() {
                     errors.push(format!(
@@ -792,6 +802,7 @@ pub(crate) fn build_actions(
                 spacing: o.spacing,
                 speed: o.speed,
                 turn: o.turn_deg.to_radians(),
+                attach: o.attach,
             });
         }
         let manipulate = a.manipulate.as_ref().map(|m| {
@@ -924,6 +935,9 @@ pub struct ActionInstance {
     pub outputs_done: bool,
     /// Ticks spent held on the channel tick (M6.1b).
     pub ct: u32,
+    /// Fields this instance attached: (field, offset along aim, turn). They follow it
+    /// while it is active and end when it leaves its active phase.
+    pub attached: Vec<(crate::field::FieldId, f32, f32)>,
     /// Targets already hit by this instance (each at most once).
     pub hit: Vec<EntityId>,
     /// Tick of this instance's first landed hit: the only tick that freezes the attacker.

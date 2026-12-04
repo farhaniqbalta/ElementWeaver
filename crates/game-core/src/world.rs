@@ -646,7 +646,60 @@ impl World {
                 }
             }
         }
+        self.sync_attached();
         self.tick += 1;
+    }
+
+    /// Attached fields follow their caster's active action, along its current aim; any
+    /// whose action has left its active phase (released, cancelled, finished, or the
+    /// caster gone) ends. While attached, a field never expires by lifetime.
+    fn sync_attached(&mut self) {
+        if !self.fields.iter().any(|(_, f)| f.attached) {
+            return;
+        }
+        let (w, h) = (self.cfg.width, self.cfg.height);
+        let mut live: Vec<(crate::field::FieldId, Vec2, f32)> = Vec::new();
+        for (_, e) in self.entities.iter() {
+            let Some(c) = e.actions.as_ref().and_then(|a| a.current.as_ref()) else {
+                continue;
+            };
+            let active = self
+                .pack
+                .action_def(c.action)
+                .is_some_and(|d| d.phase_at(c.t) == Some(Phase::Active));
+            if active {
+                for &(id, offset, turn) in &c.attached {
+                    let p = e.pos + c.aim * offset;
+                    live.push((
+                        id,
+                        Vec2::new(p.x.clamp(0.0, w), p.y.clamp(0.0, h)),
+                        c.aim.y.atan2(c.aim.x) + turn,
+                    ));
+                }
+            }
+        }
+        let mut ended = Vec::new();
+        let ids: Vec<crate::field::FieldId> = self
+            .fields
+            .iter()
+            .filter(|(_, f)| f.attached)
+            .map(|(id, _)| id)
+            .collect();
+        for id in ids {
+            let f = self.fields.get_mut(id).expect("live");
+            match live.iter().find(|l| l.0 == id) {
+                Some(&(_, pos, angle)) => {
+                    f.prev_pos = f.pos;
+                    f.pos = pos;
+                    f.angle = angle;
+                    f.remaining = f.remaining.max(2);
+                }
+                None => ended.push(id),
+            }
+        }
+        for id in ended {
+            self.end_field(id, false);
+        }
     }
 
     /// Action update, in phases so no actor reads another's half-updated state:
@@ -859,6 +912,7 @@ impl World {
                 base: r.base,
                 outputs_done: false,
                 ct: 0,
+                attached: Vec::new(),
                 hit: Vec::new(),
                 first_hit_tick: None,
             });
@@ -873,7 +927,8 @@ impl World {
 
         // C2) outputs: spawn phenomena once, when the action reaches its active phase.
         // (phenomenon, position, origin, aim, launch speed, turn)
-        // (phenomenon, caster position, spawn position, origin, aim, speed, turn)
+        // (phenomenon, caster position, spawn position, origin, aim, speed, turn, attach)
+        #[allow(clippy::type_complexity)]
         let mut spawns: Vec<(
             crate::phenomena::PhenomenonId,
             Vec2,
@@ -882,6 +937,7 @@ impl World {
             Vec2,
             f32,
             f32,
+            Option<f32>,
         )> = Vec::new();
         let mut manips: Vec<(EntityId, ActionId, ResolvedAim)> = Vec::new();
         for idx in 0..self.entities.capacity() as u32 {
@@ -904,6 +960,7 @@ impl World {
                 continue;
             }
             c.outputs_done = true;
+            let again = c.ct > 0; // channel re-emission: attached outputs fire once only
             if def.manipulate.is_some() {
                 manips.push((
                     actor,
@@ -921,7 +978,7 @@ impl World {
                 credited: actor,
                 lineage: 0,
             };
-            for o in &def.outputs {
+            for o in def.outputs.iter().filter(|o| !(again && o.attach)) {
                 let base = match o.at {
                     crate::action::OutputWhere::AimPoint => pos + c.aim * c.reach,
                     crate::action::OutputWhere::Actor => pos,
@@ -935,11 +992,12 @@ impl World {
                         c.aim,
                         o.speed,
                         o.turn,
+                        o.attach.then_some(o.offset),
                     ));
                 }
             }
         }
-        for (def, from, pos, origin, aim, speed, turn) in spawns {
+        for (def, from, pos, origin, aim, speed, turn, attach) in spawns {
             let angle = aim.y.atan2(aim.x) + turn;
             let pos = if speed > 0.0 {
                 match self.short_of_walls(def, from, pos, angle) {
@@ -953,6 +1011,19 @@ impl World {
                 if speed > 0.0 {
                     if let Some(f) = self.fields.get_mut(id) {
                         f.vel = aim * speed;
+                    }
+                }
+                if let Some(offset) = attach {
+                    if let Some(f) = self.fields.get_mut(id) {
+                        f.attached = true;
+                    }
+                    if let Some(c) = self
+                        .entities
+                        .get_mut(origin.owner)
+                        .and_then(|e| e.actions.as_mut())
+                        .and_then(|a| a.current.as_mut())
+                    {
+                        c.attached.push((id, offset, turn));
                     }
                 }
             }
@@ -1598,6 +1669,12 @@ impl World {
                             mix(c.base.0 as u64);
                             mix(c.outputs_done as u64);
                             mix(c.ct as u64);
+                            mix(c.attached.len() as u64);
+                            for (f, off, turn) in &c.attached {
+                                mix(((f.index as u64) << 32) | f.generation as u64);
+                                mix(off.to_bits() as u64);
+                                mix(turn.to_bits() as u64);
+                            }
                             mix(c.hit.len() as u64);
                             for h in &c.hit {
                                 mix(((h.index as u64) << 32) | h.generation as u64);

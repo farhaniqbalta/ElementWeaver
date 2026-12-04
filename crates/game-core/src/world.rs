@@ -588,7 +588,7 @@ impl World {
                 continue; // frozen: velocity (incl. pending knockback) is kept for after
             }
             // Current action's movement policy (speed scale, lunge) for this tick.
-            let (acting, mul, lunge) = match e
+            let (acting, mul, lunge, passing) = match e
                 .actions
                 .as_ref()
                 .and_then(|a| a.current.as_ref())
@@ -597,9 +597,10 @@ impl World {
                 Some((c, d)) => (
                     true,
                     d.movement.speed_mul,
-                    d.lunging_at(c.t).then(|| c.aim * d.movement.lunge_speed),
+                    d.lunging_at(c.t).then(|| c.aim * d.lunge_speed_at(c.t)),
+                    d.passing_at(c.t),
                 ),
-                None => (false, 1.0, None),
+                None => (false, 1.0, None, false),
             };
             match e.motion {
                 Motion::Steered => {
@@ -614,7 +615,9 @@ impl World {
             }
             e.pos += e.vel * DT;
             keep_in_bounds(e, w, h, true);
-            push_out_of(e, &colliders, true);
+            if !passing {
+                push_out_of(e, &colliders, true);
+            }
             // While acting, facing stays on the action's aim.
             if !acting && e.vel.length_squared() > 1.0 {
                 e.facing = e.vel.y.atan2(e.vel.x);
@@ -627,7 +630,9 @@ impl World {
         }
         if !colliders.is_empty() {
             for e in self.entities.iter_mut() {
-                push_out_of(e, &colliders, false);
+                if collision_mode(&pack, e) != Collide::Pass {
+                    push_out_of(e, &colliders, false);
+                }
                 keep_in_bounds(e, w, h, false);
             }
         }
@@ -637,10 +642,78 @@ impl World {
                 continue;
             }
             if let Some(c) = e.actions.as_mut().and_then(|a| a.current.as_mut()) {
-                c.t += 1;
+                // A held channel stays on its channel tick.
+                let def = pack.action_def(c.action).expect("pack action");
+                if c.held && def.channel_tick() == Some(c.t) {
+                    c.ct += 1;
+                    // Re-arm here, once per channel tick: never again after a hitstop pause.
+                    if let Some(ch) = def.channel {
+                        if ch.rehit_every > 0 && c.ct.is_multiple_of(ch.rehit_every) {
+                            c.hit.clear();
+                        }
+                        if ch.emit_every > 0 && c.ct.is_multiple_of(ch.emit_every) {
+                            c.outputs_done = false;
+                        }
+                    }
+                } else {
+                    c.t += 1;
+                }
             }
         }
+        self.sync_attached();
         self.tick += 1;
+    }
+
+    /// Attached fields follow their caster's active action, along its current aim; any
+    /// whose action has left its active phase (released, cancelled, finished, or the
+    /// caster gone) ends. While attached, a field never expires by lifetime.
+    pub(crate) fn sync_attached(&mut self) {
+        if !self.fields.iter().any(|(_, f)| f.attached) {
+            return;
+        }
+        let (w, h) = (self.cfg.width, self.cfg.height);
+        let mut live: Vec<(crate::field::FieldId, Vec2, f32)> = Vec::new();
+        for (_, e) in self.entities.iter() {
+            let Some(c) = e.actions.as_ref().and_then(|a| a.current.as_ref()) else {
+                continue;
+            };
+            let active = self
+                .pack
+                .action_def(c.action)
+                .is_some_and(|d| d.phase_at(c.t) == Some(Phase::Active));
+            if active {
+                for &(id, offset, turn) in &c.attached {
+                    let p = e.pos + c.aim * offset;
+                    live.push((
+                        id,
+                        Vec2::new(p.x.clamp(0.0, w), p.y.clamp(0.0, h)),
+                        c.aim.y.atan2(c.aim.x) + turn,
+                    ));
+                }
+            }
+        }
+        let mut ended = Vec::new();
+        let ids: Vec<crate::field::FieldId> = self
+            .fields
+            .iter()
+            .filter(|(_, f)| f.attached)
+            .map(|(id, _)| id)
+            .collect();
+        for id in ids {
+            let f = self.fields.get_mut(id).expect("live");
+            match live.iter().find(|l| l.0 == id) {
+                Some(&(_, pos, angle)) => {
+                    f.prev_pos = f.pos;
+                    f.pos = pos;
+                    f.angle = angle;
+                    f.remaining = f.remaining.max(2);
+                }
+                None => ended.push(id),
+            }
+        }
+        for id in ended {
+            self.end_field(id, false);
+        }
     }
 
     /// Action update, in phases so no actor reads another's half-updated state:
@@ -653,6 +726,36 @@ impl World {
         let mut events = Vec::new();
         let mut starts: Vec<StartRequest> = Vec::new();
         let repeat = self.cfg.strike_hold == 1;
+
+        // Channel ticks (M6.1b): steer toward the held drag or move intent. Rehit and
+        // re-emission re-arm where `ct` advances, at the end of the step.
+        for e in self.entities.iter_mut() {
+            if e.hitstop > 0 {
+                continue;
+            }
+            let intent = e.move_intent;
+            let Some(st) = e.actions.as_mut() else {
+                continue;
+            };
+            let Some(cur) = st.current.as_mut() else {
+                continue;
+            };
+            let def = pack.action_def(cur.action).expect("pack action");
+            let Some(ch) = def.channel else {
+                continue;
+            };
+            if def.phase_at(cur.t) != Some(Phase::Active) {
+                continue;
+            }
+            let want = match def.aim {
+                AimMode::Movement => intent,
+                _ => cur.steer,
+            };
+            if ch.turn_deg > 0.0 && want.length_squared() > 1e-12 {
+                cur.aim = turn_toward(cur.aim, want, ch.turn_deg.to_radians());
+                e.facing = cur.aim.y.atan2(cur.aim.x);
+            }
+        }
 
         // A) own-state transitions only.
         for idx in 0..self.entities.capacity() as u32 {
@@ -802,6 +905,9 @@ impl World {
                 held,
                 base: r.base,
                 outputs_done: false,
+                ct: 0,
+                steer: Vec2::ZERO,
+                attached: Vec::new(),
                 hit: Vec::new(),
                 first_hit_tick: None,
             });
@@ -816,7 +922,8 @@ impl World {
 
         // C2) outputs: spawn phenomena once, when the action reaches its active phase.
         // (phenomenon, position, origin, aim, launch speed, turn)
-        // (phenomenon, caster position, spawn position, origin, aim, speed, turn)
+        // (phenomenon, caster position, spawn position, origin, aim, speed, turn, attach)
+        #[allow(clippy::type_complexity)]
         let mut spawns: Vec<(
             crate::phenomena::PhenomenonId,
             Vec2,
@@ -825,6 +932,7 @@ impl World {
             Vec2,
             f32,
             f32,
+            Option<f32>,
         )> = Vec::new();
         let mut manips: Vec<(EntityId, ActionId, ResolvedAim)> = Vec::new();
         for idx in 0..self.entities.capacity() as u32 {
@@ -847,6 +955,7 @@ impl World {
                 continue;
             }
             c.outputs_done = true;
+            let again = c.ct > 0; // channel re-emission: attached outputs fire once only
             if def.manipulate.is_some() {
                 manips.push((
                     actor,
@@ -864,7 +973,7 @@ impl World {
                 credited: actor,
                 lineage: 0,
             };
-            for o in &def.outputs {
+            for o in def.outputs.iter().filter(|o| !(again && o.attach)) {
                 let base = match o.at {
                     crate::action::OutputWhere::AimPoint => pos + c.aim * c.reach,
                     crate::action::OutputWhere::Actor => pos,
@@ -878,11 +987,12 @@ impl World {
                         c.aim,
                         o.speed,
                         o.turn,
+                        o.attach.then_some(o.offset),
                     ));
                 }
             }
         }
-        for (def, from, pos, origin, aim, speed, turn) in spawns {
+        for (def, from, pos, origin, aim, speed, turn, attach) in spawns {
             let angle = aim.y.atan2(aim.x) + turn;
             let pos = if speed > 0.0 {
                 match self.short_of_walls(def, from, pos, angle) {
@@ -896,6 +1006,19 @@ impl World {
                 if speed > 0.0 {
                     if let Some(f) = self.fields.get_mut(id) {
                         f.vel = aim * speed;
+                    }
+                }
+                if let Some(offset) = attach {
+                    if let Some(f) = self.fields.get_mut(id) {
+                        f.attached = true;
+                    }
+                    if let Some(c) = self
+                        .entities
+                        .get_mut(origin.owner)
+                        .and_then(|e| e.actions.as_mut())
+                        .and_then(|a| a.current.as_mut())
+                    {
+                        c.attached.push((id, offset, turn));
                     }
                 }
             }
@@ -988,7 +1111,7 @@ impl World {
                         .actions
                         .as_ref()
                         .and_then(|st| st.current.as_ref())
-                        .is_none_or(|c| c.hit.is_empty() || c.first_hit_tick == Some(tick));
+                        .is_none_or(|c| c.first_hit_tick.is_none_or(|t| t == tick));
                     if first {
                         a.hitstop = a.hitstop.max(on_hit.hitstop);
                     }
@@ -1238,13 +1361,26 @@ impl World {
                 if !(aim_x.is_finite() && aim_y.is_finite()) || raw.length_squared() <= 1e-12 {
                     return;
                 }
-                if self.slot_has_hold(c.actor, slot) {
-                    if let Some(st) = self
-                        .entities
-                        .get_mut(c.actor)
-                        .and_then(|e| e.actions.as_mut())
-                    {
+                let channel = self
+                    .entities
+                    .get(c.actor)
+                    .and_then(|e| e.actions.as_ref())
+                    .and_then(|a| a.current.as_ref())
+                    .filter(|cur| cur.slot == slot)
+                    .and_then(|cur| self.pack.action_def(cur.action))
+                    .is_some_and(|d| d.channel.is_some());
+                let holds = self.slot_has_hold(c.actor, slot);
+                if let Some(st) = self
+                    .entities
+                    .get_mut(c.actor)
+                    .and_then(|e| e.actions.as_mut())
+                {
+                    // The held aim belongs to the hold slot only; a channel keeps its own.
+                    if holds {
                         st.held_aim = raw;
+                    }
+                    if let Some(cur) = st.current.as_mut().filter(|_| channel) {
+                        cur.steer = raw;
                     }
                 }
                 let windup = self
@@ -1255,7 +1391,9 @@ impl World {
                     .filter(|cur| cur.slot == slot)
                     .and_then(|cur| {
                         let d = self.pack.action_def(cur.action)?;
-                        (d.phase_at(cur.t) == Some(Phase::Windup)).then_some(cur.action)
+                        // A lunge is never steered by a drag (it would bend a dodge mid-flight).
+                        (d.phase_at(cur.t) == Some(Phase::Windup) && !d.lunging_at(cur.t))
+                            .then_some(cur.action)
                     });
                 let resolved = windup.map(|a| self.resolve_aim(c.actor, a, raw, None));
                 if let Some(e) = self.entities.get_mut(c.actor) {
@@ -1351,16 +1489,30 @@ impl World {
         corr.clear();
         corr.resize(ents.capacity(), Vec2::ZERO);
         let max_r = self.max_radius;
+        let pack = &self.pack;
         let weight = |e: &Entity| if e.motion == Motion::Static { 0.0 } else { 1.0 };
         for (id, e) in ents.iter() {
             let i = id.index;
-            let (er, ew) = (e.radius(), weight(e));
+            let (er, em) = (e.radius(), collision_mode(pack, e));
+            if em == Collide::Pass {
+                continue;
+            }
             self.grid.query(e.pos, er + max_r, |j| {
                 if j <= i {
                     return;
                 }
                 let Some(o) = ents.by_index(j) else { return };
-                let ow = weight(o);
+                let om = collision_mode(pack, o);
+                if om == Collide::Pass {
+                    return;
+                }
+                // A yielding body takes the whole correction (unless both yield).
+                let (mut ew, mut ow) = (weight(e), weight(o));
+                match (em, om) {
+                    (Collide::Yield, Collide::Normal) if ew > 0.0 => ow = 0.0,
+                    (Collide::Normal, Collide::Yield) if ow > 0.0 => ew = 0.0,
+                    _ => {}
+                }
                 if ew + ow == 0.0 {
                     return;
                 }
@@ -1532,6 +1684,15 @@ impl World {
                             mix(c.first_hit_tick.unwrap_or(u64::MAX));
                             mix(c.base.0 as u64);
                             mix(c.outputs_done as u64);
+                            mix(c.ct as u64);
+                            mix(c.steer.x.to_bits() as u64);
+                            mix(c.steer.y.to_bits() as u64);
+                            mix(c.attached.len() as u64);
+                            for (f, off, turn) in &c.attached {
+                                mix(((f.index as u64) << 32) | f.generation as u64);
+                                mix(off.to_bits() as u64);
+                                mix(turn.to_bits() as u64);
+                            }
                             mix(c.hit.len() as u64);
                             for h in &c.hit {
                                 mix(((h.index as u64) << 32) | h.generation as u64);
@@ -1633,6 +1794,45 @@ fn ready(st: &crate::action::ActionState, pack: &Pack, action: ActionId, tick: u
 /// Re-establish invariants after any stat change: health clamped to the new max (never
 /// refilled), and return the new radius so the caller keeps the collision
 /// broad-phase bound (`max_radius`) >= every live radius.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Collide {
+    Normal,
+    /// `movement.yields`: takes the whole body-collision correction.
+    Yield,
+    /// A pass-through lunge before its last tick: no bodies, colliders or solids.
+    Pass,
+}
+
+fn collision_mode(pack: &Pack, e: &Entity) -> Collide {
+    let Some((c, d)) = e
+        .actions
+        .as_ref()
+        .and_then(|a| a.current.as_ref())
+        .and_then(|c| pack.action_def(c.action).map(|d| (c, d)))
+    else {
+        return Collide::Normal;
+    };
+    if d.passing_at(c.t) {
+        Collide::Pass
+    } else if d.movement.yields {
+        Collide::Yield
+    } else {
+        Collide::Normal
+    }
+}
+
+/// `from` rotated toward `to`'s direction by at most `max` radians (both non-zero).
+fn turn_toward(from: Vec2, to: Vec2, max: f32) -> Vec2 {
+    let (a, b) = (from.y.atan2(from.x), to.y.atan2(to.x));
+    let mut d = b - a;
+    if d > std::f32::consts::PI {
+        d -= std::f32::consts::TAU;
+    } else if d < -std::f32::consts::PI {
+        d += std::f32::consts::TAU;
+    }
+    Vec2::from_angle(a + d.clamp(-max, max))
+}
+
 fn after_stats_change(e: &mut Entity) -> f32 {
     e.health = e.health.min(e.max_health());
     e.radius()

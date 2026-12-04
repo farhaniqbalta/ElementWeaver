@@ -177,6 +177,14 @@ pub struct Movement {
     pub lunge_speed: f32,
     pub lunge_from: u32,
     pub lunge_ticks: u32,
+    /// Ticks the lunge speed ramps up over at its start and down over at its end (M6.1b).
+    pub lunge_ease_in: u32,
+    pub lunge_ease_out: u32,
+    /// While lunging, ignore map colliders, solid fields and other bodies, except on the
+    /// last lunge tick, which resolves the landing normally. Arena bounds still apply.
+    pub pass_through: bool,
+    /// While this action runs, body collisions move only this body, never the other.
+    pub yields: bool,
 }
 
 impl Default for Movement {
@@ -186,6 +194,10 @@ impl Default for Movement {
             lunge_speed: 0.0,
             lunge_from: 0,
             lunge_ticks: 0,
+            lunge_ease_in: 0,
+            lunge_ease_out: 0,
+            pass_through: false,
+            yields: false,
         }
     }
 }
@@ -228,6 +240,21 @@ pub struct Cancel {
 pub struct Hold {
     pub ticks: u32,
     pub into: ActionId,
+}
+
+/// Held channel (M6.1b): while the slot that started the action is held, the action
+/// stays on its last active tick (`Action::channel_tick`); releasing it moves on to
+/// recovery. On channel ticks the aim steers toward the held drag (or, for movement-aim
+/// actions, the move intent), targets can be hit again and outputs can fire again.
+#[derive(Clone, Copy, Debug, PartialEq, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Channel {
+    /// Most the aim turns per tick while active, degrees (0 = fixed aim).
+    pub turn_deg: f32,
+    /// Every N channel ticks the hit list clears, so targets inside are hit again (0 = once).
+    pub rehit_every: u32,
+    /// Every N channel ticks non-attached outputs fire again along the current aim (0 = once).
+    pub emit_every: u32,
 }
 
 /// Manipulate verb (R51-D01). Each verb reads its own consequence block on the selected
@@ -336,6 +363,9 @@ pub struct Output {
     pub speed: f32,
     /// Orientation relative to the aim, radians (velocity still follows the aim).
     pub turn: f32,
+    /// The field follows the caster at `offset` along the current aim and ends when the
+    /// action leaves its active phase (M6.1b). Fires once, never on re-emission.
+    pub attach: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -372,6 +402,7 @@ pub struct Action {
     pub outputs: Vec<Output>,
     /// Present for Manipulate actions: executes once at the start of the active phase.
     pub manipulate: Option<Manipulate>,
+    pub channel: Option<Channel>,
 }
 
 impl Action {
@@ -408,9 +439,38 @@ impl Action {
         self.invulnerable.is_some_and(|(a, b)| a <= t && t <= b)
     }
 
+    /// The tick a held channel stays on (its last active tick).
+    pub fn channel_tick(&self) -> Option<u32> {
+        self.channel
+            .filter(|_| self.active > 0)
+            .map(|_| self.windup + self.active - 1)
+    }
+
     pub fn lunging_at(&self, t: u32) -> bool {
         let m = &self.movement;
         m.lunge_ticks > 0 && t >= m.lunge_from && t < m.lunge_from + m.lunge_ticks
+    }
+
+    /// Lunge speed at `t` (0 when not lunging), with the ease ramps applied.
+    pub fn lunge_speed_at(&self, t: u32) -> f32 {
+        if !self.lunging_at(t) {
+            return 0.0;
+        }
+        let m = &self.movement;
+        let (k, n) = ((t - m.lunge_from) as f32, m.lunge_ticks as f32);
+        let ramp = |len: u32, x: f32| {
+            if len == 0 {
+                1.0
+            } else {
+                (x / len as f32).min(1.0)
+            }
+        };
+        m.lunge_speed * ramp(m.lunge_ease_in, k + 1.0) * ramp(m.lunge_ease_out, n - k)
+    }
+
+    /// Ignoring obstacles and bodies at `t`: a pass-through lunge, except its last tick.
+    pub fn passing_at(&self, t: u32) -> bool {
+        self.movement.pass_through && self.lunging_at(t) && self.lunging_at(t + 1)
     }
 }
 
@@ -451,6 +511,8 @@ pub(crate) struct RawAction {
     outputs: Vec<RawOutput>,
     #[serde(default)]
     manipulate: Option<RawManipulate>,
+    #[serde(default)]
+    channel: Option<Channel>,
 }
 
 #[derive(Deserialize)]
@@ -487,6 +549,8 @@ pub(crate) struct RawOutput {
     speed: f32,
     #[serde(default)]
     turn_deg: f32,
+    #[serde(default)]
+    attach: bool,
 }
 
 fn aim_point() -> OutputWhere {
@@ -628,6 +692,9 @@ pub(crate) fn build_actions(
         if !(0.0..=4.0).contains(&m.speed_mul) || !(0.0..=10_000.0).contains(&m.lunge_speed) {
             err("movement speed_mul must be in [0, 4] and lunge_speed in [0, 10000]".into());
         }
+        if m.lunge_ease_in.saturating_add(m.lunge_ease_out) > m.lunge_ticks {
+            err("movement lunge_ease_in + lunge_ease_out must be <= lunge_ticks".into());
+        }
         let mut cancels = Vec::new();
         for (ci, c) in a.cancels.iter().enumerate() {
             if c.from > c.to || c.to as u64 >= total.max(1) {
@@ -671,6 +738,26 @@ pub(crate) fn build_actions(
         if let Some([x, y]) = a.invulnerable {
             if x > y || y as u64 >= total.max(1) {
                 errors.push(format!("{at}: invulnerable {x}..={y} outside action"));
+            }
+        }
+        if let Some(ch) = &a.channel {
+            if a.active == 0
+                || !(0.0..=180.0).contains(&ch.turn_deg)
+                || ch.rehit_every > 3600
+                || ch.emit_every > 3600
+                || (ch.emit_every > 0 && a.outputs.is_empty())
+            {
+                errors.push(format!(
+                    "{at}: channel needs active > 0, turn_deg in [0, 180], rehit_every and \
+                     emit_every <= 3600, and outputs to emit"
+                ));
+            }
+            // A held action must never be invulnerable for as long as it is held.
+            let channel_tick = a.windup + a.active.max(1) - 1;
+            if a.invulnerable.is_some_and(|[_, y]| y >= channel_tick) {
+                errors.push(format!(
+                    "{at}: invulnerable must end before the channel tick {channel_tick}"
+                ));
             }
         }
         if a.aim == AimMode::Point && !(a.point_range > 0.0 && a.point_range <= 1024.0) {
@@ -723,6 +810,28 @@ pub(crate) fn build_actions(
                     "{at}: outputs[{oi}]: count in [1, 8], |offset| <= 1024, spacing in [0, 512], speed in [0, 4000], |turn_deg| <= 360"
                 ));
             }
+            if o.attach && (o.speed != 0.0 || o.at != OutputWhere::Actor || o.count != 1) {
+                errors.push(format!(
+                    "{at}: outputs[{oi}]: attach needs speed 0, at \"actor\" and count 1"
+                ));
+            }
+            if let Some(d) = p.map(|i| &phenomena[i]).filter(|_| o.attach) {
+                // An attached field is moved only by its caster: nothing that moves, blocks
+                // or transforms fields on its own (walls never move; tags would let
+                // reactions and Manipulate verbs select it).
+                if d.solid
+                    || d.projectile.is_some()
+                    || d.on_draw.is_some()
+                    || d.on_carry.is_some()
+                    || d.tags.0 != 0
+                {
+                    errors.push(format!(
+                        "{at}: outputs[{oi}]: attach target {:?} may not be solid, a projectile, \
+                         have on_draw or on_carry, or have tags",
+                        o.spawn
+                    ));
+                }
+            }
             if let Some(d) = p.map(|i| &phenomena[i]) {
                 if d.projectile.is_some() && o.speed > d.shape.max_untunnelled_speed() {
                     errors.push(format!(
@@ -747,6 +856,7 @@ pub(crate) fn build_actions(
                 spacing: o.spacing,
                 speed: o.speed,
                 turn: o.turn_deg.to_radians(),
+                attach: o.attach,
             });
         }
         let manipulate = a.manipulate.as_ref().map(|m| {
@@ -833,6 +943,7 @@ pub(crate) fn build_actions(
             aim: a.aim,
             point_range: a.point_range,
             on_hit: a.on_hit,
+            channel: a.channel,
         });
     }
     // Readiness and cost come from the resolved (variant) action, so a variant with a
@@ -873,8 +984,19 @@ pub struct ActionInstance {
     /// Chain position this instance plays (equals `action` unless it is an element
     /// variant): combo continuation follows the base chain across element swaps.
     pub base: ActionId,
-    /// Outputs have been emitted (once, at the start of the active phase).
+    /// Outputs have been emitted (once, at the start of the active phase; again on
+    /// channel ticks with `emit_every`).
     pub outputs_done: bool,
+    /// Ticks spent held on the channel tick (M6.1b). One per tick: a u32 wraps only
+    /// after ~2.27 years held at 60 Hz, so no saturation (overflow policy, PR #18).
+    pub ct: u32,
+    /// Channel steering target from drags on this instance's own slot (zero: keep the
+    /// current aim). Instance-local, so other slots and earlier holds never steer it,
+    /// and the archetype's single `held_aim` stays with its hold slot (M6 invariant).
+    pub steer: Vec2,
+    /// Fields this instance attached: (field, offset along aim, turn). They follow it
+    /// while it is active and end when it leaves its active phase.
+    pub attached: Vec<(crate::field::FieldId, f32, f32)>,
     /// Targets already hit by this instance (each at most once).
     pub hit: Vec<EntityId>,
     /// Tick of this instance's first landed hit: the only tick that freezes the attacker.
@@ -1057,6 +1179,7 @@ mod tests {
             variants: Vec::new(),
             outputs: Vec::new(),
             manipulate: None,
+            channel: None,
         };
         let phases: Vec<_> = (0..10).map(|t| a.phase_at(t)).collect();
         use Phase::*;

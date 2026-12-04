@@ -1,6 +1,6 @@
 # Fire animation direction
 
-**Revision:** 1.0 · Owner-approved creative choreography; motion blocking and gameplay validation pending.  
+**Revision:** 1.1 · 2026-12-04 (M6.1b adds FH01 and FD01) · Owner-approved creative choreography; motion blocking and gameplay validation pending.  
 [Moveset authority](../movesets/fire.md) · [VFX](../vfx/fire.md)
 
 ## Movement grammar
@@ -58,9 +58,19 @@ Start: compact guard, orient toward selected phenomenon. Anticipation: short inw
 ## F06 — Solar Inferno (AC)
 Start: grounded guard. Anticipation: deliberate breath and broad hand draw, visible composure. Generate: rotate through a broad arm sweep, coordinate hip and torso, maintain planted/stepping support consistent with core movement. Commit: settle and redirect forward with decisive full-body release. Follow-through: return to mobile guard as front independently advances. Longer perceived preparation than basics but no numerical timing, invulnerability, forced root travel or cinematic camera lock approved. [Visual study](../references/fire/elemental-vfx/F06-study.png).
 
-## Locomotion and dodge — approved principles
+<a id="fh01"></a>
+## FH01 — Dragon's Breath (Sovereign Palm)
+Owner-approved creative direction, M6.1b ([moveset](../movesets/fire.md#fh01), [source](../references/heavy-dodge/fire-handover.md)). Reference (plain description, OD-16): a climactic one-on-one duel between two fire users at the peak of their power, with enormous, continuous flame bodies thrown from the hands and short fire-propelled dashes. Use it for the scale of the fire and the feel of fire-powered movement only; the choreography is original. Start: compact staggered combat stance. Anticipation: briefly chamber one hand with coordinated hip and torso rotation. Commit: explosively extend a single open palm to initiate combustion. Sustain: keep the palm extended for the whole channel, with the opposite hand chambered or counterbalancing. Controlled stepping and subtle upper-body adjustment follow the authoritative slow movement and limited steering. Release: retract the casting hand and recover directly into a mobile combat stance. A martial artist commanding a natural force, not someone operating a flamethrower. The channel loop must not drive root motion; movement and aim come from the core.
 
-Staggered mobile guard; slightly lowered center, relaxed shoulders, short decisive steps, compact pivots, purposeful torso rotation. Normal locomotion does not require flame trails. Fire's **Flame Step** uses a decisive weight transfer and brief foot-origin combustion on push-off. The effect dissipates quickly and is cosmetic. Preserve shared dodge distance, duration, invulnerability and steering rules; no damage, knockback, extra propulsion or fire field implied. Can transition out of supported strike recoveries or compatible airborne/one-leg recovery without gating actual dodge. [Dodge schematic](../references/fire/choreography/flame-step.svg).
+<a id="fd01"></a>
+## FD01 — Flame Jet (Dual Palm Jet)
+Owner-approved creative direction, M6.1b ([moveset](../movesets/fire.md#fd01)). 1. Preparation: economical weight transfer, both palms oriented opposite the dodge direction. It must add no input latency, so it overlaps the authoritative start. 2. Ignition: two short concentrated jets at once. 3. Propulsion: lean into the movement, both feet briefly lifting. Airborne is visual only, with no vertical gameplay. 4. Termination: the jets cut out as the authoritative displacement completes. 5. Landing: absorb through the legs into a combat-ready posture. Adapt body orientation and arm placement for forward, backward and lateral dodges relative to facing. Avoid foot-generated propulsion, rocket-boot poses and hovering.
+
+## Locomotion and dodge
+
+Staggered mobile guard; slightly lowered center, relaxed shoulders, short decisive steps, compact pivots, purposeful torso rotation. Normal locomotion does not require flame trails. Fire's dodge is [FD01 Flame Jet](#fd01). Transitions: FH01 → FD01 on an authoritative cancel, with combustion stopping immediately. FD01 recovers directly into locomotion or the next permitted attack. The Flame Fist → Flame Sweep → Twin Inferno sequence is preserved.
+
+**Historical (superseded by FD01, M6.1b):** *Flame Step*: decisive weight transfer and brief foot-origin combustion on push-off, cosmetic only. [Schematic](../references/fire/choreography/flame-step.svg) kept for history.
 
 ## Timing and animation event contract (proposed, not implementation)
 

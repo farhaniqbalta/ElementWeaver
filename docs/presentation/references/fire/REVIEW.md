@@ -2,7 +2,7 @@
 
 ## Creative decisions closed
 
-The owner initially reopened combo and distinctiveness, clarified that F03 and F06 were fine, selected the Blazing Dragon route (fist → compact kick → twin palms), then approved the integrated re-exploration. Final: F01 Flame Fist (lead punch primary, rear punch standalone-compatible); F02 Flame Sweep (compact roundhouse, broad rolling outward flame); F03 Twin Inferno unchanged except entry/exit posture. Prior palm/wheel and grounded arm-sweep alternatives are not production candidates unless reopened. F04 Flame Rampart, F05 Vent adaptive, F06 Solar Inferno extended, Sunforge Tempest + Living Inferno and Flame Step remain approved. Creative distinctiveness and continuity are approved at concept level, not empirically demonstrated.
+The owner initially reopened combo and distinctiveness, clarified that F03 and F06 were fine, selected the Blazing Dragon route (fist → compact kick → twin palms), then approved the integrated re-exploration. Final: F01 Flame Fist (lead punch primary, rear punch standalone-compatible); F02 Flame Sweep (compact roundhouse, broad rolling outward flame); F03 Twin Inferno unchanged except entry/exit posture. Prior palm/wheel and grounded arm-sweep alternatives are not production candidates unless reopened. F04 Flame Rampart, F05 Vent adaptive, F06 Solar Inferno extended, Sunforge Tempest + Living Inferno remain approved; Flame Step was approved here but is **historical** since 2026-12-04, superseded by [FD01 Flame Jet](../../movesets/fire.md#fd01) (M6.1b). Creative distinctiveness and continuity are approved at concept level, not empirically demonstrated.
 
 ## Future validation gates — not performed
 

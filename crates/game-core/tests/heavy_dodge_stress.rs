@@ -1,0 +1,251 @@
+//! PR #18 review: the M6.1b heavies and dodges under the `horde500` fixture, each run
+//! twice for replay. Ability use is checked in authoritative state and events, not
+//! assumed from the input script. Not part of the benchmark workload list, so existing
+//! workloads and baselines are unchanged; not a device gate (M6.5). For timings:
+//! `cargo test --release -p game-core --test heavy_dodge_stress -- --nocapture`
+
+use game_core::field::Origin;
+use game_core::workload::{self, Workload};
+use game_core::{Command, CommandKind, EntityId, Event, Pack, Vec2, World};
+use std::sync::Arc;
+use std::time::Instant;
+
+const SHIPPED: &str = include_str!("../../../packs/gameplay/elemental/pack.json");
+const SEED: u32 = 42;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Case {
+    FireBreath,
+    WaterBarrage,
+    AirHeavyCrowdedFields,
+    AirDodgeRide,
+    EarthDodgeWalls,
+}
+
+#[derive(Default)]
+struct Tally {
+    hash: u64,
+    /// Ticks the expected action was the player's current action.
+    in_action: u64,
+    /// Starts of the expected action.
+    starts: u32,
+    hits_dealt: u32,
+    peak_fields: usize,
+    peak_projectiles: usize,
+    peak_enemies: usize,
+    /// Ticks with the Air heavy's attached wind live.
+    wind: u64,
+    /// Times a finished Earth leap left the player inside a wall.
+    stuck: u32,
+    tick_us: Vec<f32>,
+}
+
+fn run(case: Case, ticks: u64) -> Tally {
+    let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
+    let wl = Workload {
+        name: "m61b",
+        encounter: "bench_500",
+        moving: true,
+        magic: false,
+        player: "bench_mage",
+        seed_fields: case == Case::AirHeavyCrowdedFields,
+        top_up_meter: false,
+    };
+    let (mut w, p): (World, EntityId) = workload::setup(pack.clone(), wl, SEED).unwrap();
+    let (element, slot, expect) = match case {
+        Case::FireBreath => ("fire", "strike", "fire_strike_heavy"),
+        Case::WaterBarrage => ("water", "strike", "water_strike_heavy"),
+        Case::AirHeavyCrowdedFields => ("air", "strike", "air_strike_heavy"),
+        Case::AirDodgeRide => ("air", "dodge", "air_dodge"),
+        Case::EarthDodgeWalls => ("earth", "dodge", "earth_dodge"),
+    };
+    w.set_loadout(p, &[pack.element(element).unwrap()]);
+    let slot = pack.slot(slot).unwrap();
+    let wall = pack.phenomenon("stone_bastion").unwrap();
+    let breath = pack.phenomenon("heaven_breath").unwrap();
+    let projectiles: Vec<_> = (0..pack.phenomena().len())
+        .filter(|&i| pack.phenomena()[i].projectile.is_some())
+        .map(|i| game_core::phenomena::PhenomenonId(i as u16))
+        .collect();
+    let mut t = Tally::default();
+    let mut events = Vec::new();
+    for tick in 0..ticks {
+        workload::maintain(&mut w, wl);
+        let send = |w: &mut World, kind| {
+            w.submit(Command {
+                tick,
+                actor: p,
+                kind,
+            })
+        };
+        let turn = Vec2::from_angle(tick as f32 * 0.03);
+        match case {
+            Case::EarthDodgeWalls => {
+                // A wall across the path every 40 ticks, then a leap at it every 30.
+                let ahead = Vec2::from_angle(tick as f32 * 0.01);
+                if tick % 40 == 0 {
+                    let at = w.entity(p).unwrap().pos + ahead * 80.0;
+                    let angle = ahead.y.atan2(ahead.x) + std::f32::consts::FRAC_PI_2;
+                    w.spawn_field_oriented(wall, at, angle, Origin::ENVIRONMENT);
+                }
+                if tick % 30 == 0 {
+                    send(
+                        &mut w,
+                        CommandKind::SlotPress {
+                            slot,
+                            aim_x: ahead.x,
+                            aim_y: ahead.y,
+                        },
+                    );
+                    send(&mut w, CommandKind::SlotRelease { slot });
+                }
+            }
+            _ => {
+                // Hold from the first tick; steer by drag (heavies) or movement (ride).
+                if tick == 0 {
+                    send(
+                        &mut w,
+                        CommandKind::SlotPress {
+                            slot,
+                            aim_x: 1.0,
+                            aim_y: 0.0,
+                        },
+                    );
+                }
+                if case == Case::AirDodgeRide {
+                    send(
+                        &mut w,
+                        CommandKind::Move {
+                            x: turn.x,
+                            y: turn.y,
+                        },
+                    );
+                } else if tick % 4 == 0 {
+                    send(
+                        &mut w,
+                        CommandKind::SlotAim {
+                            slot,
+                            aim_x: turn.x,
+                            aim_y: turn.y,
+                        },
+                    );
+                }
+            }
+        }
+        let start = Instant::now();
+        w.step();
+        t.tick_us.push(start.elapsed().as_secs_f32() * 1e6);
+        w.drain_events(&mut events);
+        for e in &events {
+            match *e {
+                Event::ActionStarted { actor, action, .. } if actor == p => {
+                    t.starts += u32::from(pack.action_def(action).unwrap().name == expect);
+                }
+                Event::Damaged { credited, .. } if credited == p => t.hits_dealt += 1,
+                _ => {}
+            }
+        }
+        let cur = w
+            .entity(p)
+            .and_then(|e| e.actions.as_ref())
+            .and_then(|a| a.current.as_ref())
+            .map(|c| pack.action_def(c.action).unwrap().name.as_str());
+        t.in_action += u64::from(cur == Some(expect));
+        if case == Case::EarthDodgeWalls && tick % 30 == 20 && inside_a_wall(&w, p, wall) {
+            t.stuck += 1;
+        }
+        t.wind += u64::from(w.fields().iter().any(|(_, f)| f.def == breath));
+        t.peak_fields = t.peak_fields.max(w.fields().len());
+        let live = w
+            .fields()
+            .iter()
+            .filter(|(_, f)| projectiles.contains(&f.def))
+            .count();
+        t.peak_projectiles = t.peak_projectiles.max(live);
+        t.peak_enemies = t.peak_enemies.max(w.entities().len().saturating_sub(1));
+    }
+    t.hash = w.state_hash();
+    t
+}
+
+/// Stone Bastion: half-length 130, half-width 40 (capsule); player radius 14.
+fn inside_a_wall(w: &World, p: EntityId, wall: game_core::phenomena::PhenomenonId) -> bool {
+    let pos = w.entity(p).unwrap().pos;
+    w.fields()
+        .iter()
+        .filter(|(_, f)| f.def == wall)
+        .any(|(_, f)| {
+            let axis = Vec2::from_angle(f.angle);
+            let along = (pos - f.pos).dot(axis).clamp(-130.0, 130.0);
+            (pos - (f.pos + axis * along)).length() < 40.0 + 14.0 - 0.5
+        })
+}
+
+#[test]
+fn heavies_and_dodges_under_a_500_horde_replay() {
+    // Short in debug (check.sh); 3600 ticks (one minute) with --release.
+    let ticks = if cfg!(debug_assertions) { 300 } else { 3600 };
+    for case in [
+        Case::FireBreath,
+        Case::WaterBarrage,
+        Case::AirHeavyCrowdedFields,
+        Case::AirDodgeRide,
+        Case::EarthDodgeWalls,
+    ] {
+        let mut t = run(case, ticks);
+        let again = run(case, ticks);
+        t.tick_us.sort_by(f32::total_cmp);
+        let q = |p: f32| t.tick_us[((t.tick_us.len() - 1) as f32 * p) as usize];
+        println!(
+            "m61b_stress {case:?} ticks={ticks} in_action={} starts={} hits={} wind={} peak_fields={} peak_projectiles={} peak_enemies={} stuck={} tick_us p50={:.0} p99={:.0} max={:.0} hash={:016x} replay={}",
+            t.in_action,
+            t.starts,
+            t.hits_dealt,
+            t.wind,
+            t.peak_fields,
+            t.peak_projectiles,
+            t.peak_enemies,
+            t.stuck,
+            q(0.5),
+            q(0.99),
+            q(1.0),
+            t.hash,
+            t.hash == again.hash
+        );
+        assert_eq!(t.hash, again.hash, "{case:?}: replay");
+        match case {
+            Case::EarthDodgeWalls => {
+                assert!(
+                    t.starts as u64 >= ticks / 30 - 1,
+                    "{case:?}: leaps {}",
+                    t.starts
+                );
+                assert_eq!(t.stuck, 0, "{case:?}: a leap ended inside a wall");
+            }
+            _ => {
+                // Held from tick 0: only the hold-upgrade lead-in (strike_1 + windup)
+                // is outside the channel.
+                assert_eq!(t.starts, 1, "{case:?}: one held action for the whole run");
+                assert!(
+                    t.in_action >= ticks - 30,
+                    "{case:?}: held {} ticks",
+                    t.in_action
+                );
+            }
+        }
+        match case {
+            // The wind blows the crowd out of its 280 px damage arc: check the wind.
+            Case::AirHeavyCrowdedFields => {
+                assert!(t.wind >= ticks - 40, "{case:?}: wind live {} ticks", t.wind)
+            }
+            Case::AirDodgeRide => {}
+            _ => assert!(t.hits_dealt > 0, "{case:?}: the ability hit the horde"),
+        }
+        if case == Case::WaterBarrage {
+            assert!(t.peak_projectiles >= 5, "{case:?}: barrage live");
+        }
+        if case == Case::AirHeavyCrowdedFields {
+            assert!(t.peak_fields >= 150, "{case:?}: field storage populated");
+        }
+    }
+}

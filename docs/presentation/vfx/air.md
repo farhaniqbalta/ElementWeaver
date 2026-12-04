@@ -1,6 +1,6 @@
 # ElementWeaver — Air VFX direction
 
-**Revision:** 1.0 · 2026-12-02  
+**Revision:** 1.1 · 2026-12-04 (M6.1b: AH01, AD01)  
 **Status:** Owner-approved creative direction; gameplay reconciliation and design lock pending. Not implementation authorized or validated.  
 **Source:** [Air moveset, revision 0.2](../movesets/air.md) · [Master moveset, revision 0.2](../movesets/README.md)  
 **Companion:** [Air animation](../animation/air.md) · [Reference register](../references/air/README.md)
@@ -141,6 +141,29 @@ Preserve mobile eligibility, fallback and attribution; do not broaden to arbitra
 
 Preserve documented approximately 10-second prototype baseline for comparison (not a final tuning value), stationary source, enemy pulling/swirl and enemy-projectile redirection. Mobile fields drift inward according to approved rules, not necessarily orbit. [Integrated study](../references/air/a06-integrated.png) is illustrative; ignore timings and any implied caster-centered or sustained control behavior.
 
+<a id="ah01"></a>
+
+### AH01 — Heaven's Breath (Atmospheric Torrent, A)
+
+Owner-approved creative direction, M6.1b ([moveset](../movesets/air.md#ah01), [animation](../animation/air.md#ah01)).
+
+- **Body:** A massive expanding body of mainly forward-flowing air. It has broad coverage, clear directional propagation, continuous forward currents, translucent layered bodies, readable pressure and flow direction, and subtle internal turbulence in the established Air material.
+- **Support:** Restrained ground dust, leaves and entrained particles. Affected enemies and eligible phenomena visibly move, following their authoritative motion.
+- **Phases:** Expansion on commit → sustained torrent that follows steering → natural atmospheric dispersal after the channel ends.
+- **Selected shape:** Atmospheric Torrent. Organic motion is part of Air's style, but do not replace the directional shape with the alternative Living Wind formation.
+- **Avoid:** horizontal tornado silhouettes, constant-width rotating cylinders (A03), rigid drills, laser beams, thin crescents, opaque white or blue cones, particles replacing the body, pressure-wave barrages as the default.
+
+<a id="ad01"></a>
+
+### AD01 — Whirling Sphere
+
+Owner-approved creative direction, M6.1b ([moveset](../movesets/air.md#ad01), [animation](../animation/air.md#ad01)). Supersedes the Rotational Evade wind trail (historical).
+
+- **Body:** A compact sphere of rapidly circulating air beneath the character. It has translucent layers, clear rotational flow and organic turbulence, with restrained ground interaction and local distortion.
+- **Behaviour:** It persists for the whole ride and deforms with movement and direction changes. It disperses rapidly when the ride ends. It must read as moving air, not a solid magical ball.
+- **Aftermath:** none persistent or reactive.
+- **Avoid:** solid glowing spheres, mechanical wheels, water-like platforms, prolonged flight, persistent tornado trails, damaging airflow, enemy displacement visuals, and any cue implying continuous invulnerability.
+
 ## 3. Combo VFX relationships — approved
 
 A01 → A02 → A03: **Sweep → Expand → Concentrate**. The character's motion provides continuity; already committed effects need not transfer material, momentum resources or state between actions. A01 moves away as A02 gathers; A02 expands and dissipates as A03 coils; A03 propagates independently. No idle resets, mandatory combo order or visual overlap that falsely implies extra hits. Preserve independent standalone casts, whiffs, repeated casts, interrupted actions, movement, dodge and switching. Visuals obey authoritative phases, target state and field expiry. See [animation combo](../animation/air.md#3-integrated-combo--approved).
@@ -159,6 +182,8 @@ The image is a concept review, not validated gameplay or a timing sheet. A03's n
 | A04 | Vertical vortex | Moving local disruption | Independent persistent phenomenon |
 | A05 | Target wrap/curved current | Deliberate redirection | Brief; target continues |
 | A06 | Broad regional spiral | Persistent inward gathering | Independent stationary storm |
+| AH01 | Broad forward torrent | Sustained directional push | Only while held |
+| AD01 | Compact rotating sphere under the rider | Mobility only | Only while riding |
 
 Body-only, grayscale, no-secondary-particle and sound-off tests should preserve these distinctions. Particularly test A01 versus A02, A03 versus A04, A04 versus A06, A05 versus A03, and A02 versus A06. A05 subtlety and Tempest's density/steam overlap are highest-priority readability risks. Earlier qualitative design scores are not empirical validation.
 
@@ -177,6 +202,8 @@ The supplied revision 0.2 source is the baseline, not a fresh audit of current r
 | A04 | Stationary directional crosswind | Straight travelling field (M61-D07; passes through walls, stops at the arena edge), speed, lifetime, force, target/field interactions and active limits |
 | A05 | Existing mobile eligibility and fallback | Confirm target eligibility, actual velocity/orientation result, fallback appearance, attribution and interaction semantics |
 | A06 | Stationary source, ~10 s baseline | Confirm coverage, pull/swirl, projectile redirection, field drift, lifetime and visual formation; no cosmetic extra sources |
+| AH01 | `air_strike_heavy` (full-circle burst today) | Held channel, steering, caster-attached flow, flow on eligible mobile fields ([M6.1b](../M6.1b-heavy-dodge-reconciliation.md#ah01--heavens-breath)) |
+| AD01 | Shared `dodge` | Held ride, initial-only invulnerability, Air dodge variant and cooldown ([M6.1b](../M6.1b-heavy-dodge-reconciliation.md#ad01--whirling-sphere)) |
 | All | Current authoritative actions, movement and reactions | Aim sampling, phase/commit/contact, cancellation, movement permissions, expiry, ownership, reaction timing and event mapping |
 
 No new damage, knockback, resource, cooldown, range, targeting, duration, reaction or collision rules are approved here. Rust owns authoritative gameplay. Godot only presents confirmed state/results; no visual-driven hits. Do not alter committed effects due to animation reset or element switch unless actual rules require it.
@@ -190,6 +217,7 @@ Consider shared deformable geometry/mesh or other suitable presentation techniqu
 ## 7. Review and validation gate
 
 - [x] Owner approved all six individual creative directions, Hybrid C+B, Atmospheric Dominion, integrated combo, Rotational Evade presentation and distinctiveness.
+- [x] Owner approved AH01 and AD01 creative directions (2026-12-04, M6.1b); AD01 supersedes Rotational Evade.
 - [ ] Produce/review missing dedicated references where needed: A03 isolated C and body-only variants, A04 dissipation, A05 pose alternatives and eligible steam-field example, A06 isolated storm/alternatives. Correct generated visual discrepancies.
 - [ ] Review actual animated body-only and integrated effects at wide gameplay camera, same relative scale, grayscale, no particles, muted audio and overlapping combat. Confirm distinct shapes, threat readability, release/expiry alignment and reactive field continuity.
 - [ ] Reconcile all gameplay dependencies above and test responsiveness on target iPad; obtain design lock and separate implementation authorization.

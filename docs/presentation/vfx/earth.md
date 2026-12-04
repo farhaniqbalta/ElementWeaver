@@ -1,6 +1,6 @@
 # ElementWeaver — Earth VFX direction
 
-**Revision:** 0.3 · 2026-12-02  
+**Revision:** 0.4 · 2026-12-04 (M6.1b: EH01, ED01)  
 **Status:** Owner-selected creative direction; in review for design lock. No production implementation authorized.  
 **Source:** [Earth moveset v0.3](../movesets/earth.md). **Companion:** [Earth animation](../animation/earth.md).
 
@@ -83,6 +83,27 @@ Wide 3/4 top-down gameplay view; assess at actual camera scale with enemies pres
 - **Secondary components and aftermath:** Heavy selected fragments and localized dust; fault and crater markers reflect actual gameplay state; no new persistent mountains or damage field.
 - **Technical/readability constraints:** No new collapse stage, radial expansion mandate, hits, reaction behavior or duration. Source baseline ~3 s, verify core. Align animation to existing commit/propagation rather than delay the sequence for new wind-up.
 - **Reference status:** Isolated E06 visual study outstanding; previous A+C collapse proposal superseded.
+
+<a id="eh01"></a>
+
+### EH01 — Monument Drive
+
+[Move specification](../movesets/earth.md#eh01) · [Animation](../animation/earth.md#eh01) · Owner-approved creative concept (M6.1b)
+
+- **Shape and peak silhouette:** One massive upright geological formation, broad and wall-like, with substantial thickness and coherent mass. Natural irregular surfaces show layered bedrock and strata. The recommended formation is a Layered Bedrock Wall with the readable silhouette of a Flat Monolith.
+- **Major phases and motion:** Ground fractures and restrained debris as it rises → heavy horizontal surge (Heavy Sudden Surge) with ground-contact dust and displaced fragments, staying upright → crushing interaction with enemies and ground → settles into a stationary physical wall → collapses or fragments naturally on authoritative expiry or removal.
+- **Technical/readability constraints:** The visual footprint must match the authoritative moving and settled collider. Dust must not obscure the stone body. The settled wall should read as related to E04's wall but distinct in proportion (monolith vs bastion).
+- **Avoid:** ballistic trajectories, catapult motion, falling meteors, rolling boulders, detached small rock projectiles, thin rectangular magical barriers, excessive dust, repeated eruptions resembling E03 or E06, continuous channelling.
+
+<a id="ed01"></a>
+
+### ED01 — Seismic Leap
+
+[Move specification](../movesets/earth.md#ed01) · [Animation](../animation/earth.md#ed01) · Owner-approved creative direction (M6.1b)
+
+- **Launch:** A compact, substantial angled pillar bursts from fractured ground with clear physical propulsion and small fragments, then crumbles shortly after. Cosmetic; no solid or hit.
+- **Airborne:** A clear directional leap silhouette with visible ground separation, reading clearly as passing over enemies and walls it crosses; no flight trails; momentum and weight.
+- **Landing:** A compact radial seismic shockwave with ground fractures from the landing point, small stones and restrained dust. Strong and brief. Coverage matches the authoritative damage and knockback radius. Must not resemble a large-scale Earth Ultimate.
 
 ## Reference register
 

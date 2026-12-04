@@ -1,6 +1,6 @@
 # Fire moveset
 
-**Revision:** 1.0 · 2026-12-03  
+**Revision:** 1.1 · 2026-12-04 (M6.1b: FH01, FD01)  
 **Status:** Owner-approved creative direction; gameplay reconciliation and production validation pending.  
 **Related:** [Animation](../animation/fire.md) · [VFX](../vfx/fire.md) · [Review](../references/fire/REVIEW.md)
 
@@ -18,6 +18,8 @@ Northern Shaolin-inspired original fantasy choreography: passionate, assertive, 
 | F04 | Flame Rampart | Control | `fire_patch` | Replace Scorched Path |
 | F05 | Vent | Manipulate | `fire_vent` | Preserve intent; refine presentation |
 | F06 | Solar Inferno | Ultimate | `ult_fire` | Evolve Infernal Tide |
+| FH01 | Dragon's Breath | Heavy (hold Strike) | `fire_strike_heavy` | New (M6.1b); replaces the prototype arc heavy's presentation |
+| FD01 | Flame Jet | Dodge | `dodge` (shared) | New (M6.1b); supersedes Flame Step |
 
 Prototype IDs and behavior are from the supplied v0.2 document, not a current code audit. Do not rename Rust IDs on the basis of this document. The final integrated combo is owner-approved; earlier palm/wheel and arm-sweep candidates are historical only. F03–F06 retain their approved intent. See [Review](../references/fire/REVIEW.md).
 
@@ -87,6 +89,29 @@ Prototype IDs and behavior are from the supplied v0.2 document, not a current co
 
 [Animation](../animation/fire.md#f06) · [VFX](../vfx/fire.md#f06)
 
+<a id="fh01"></a>
+## FH01 — Dragon's Breath
+
+**Status:** Owner-approved creative direction (M6.1b, [M61-C03](../../design-decisions.md#m61-c03)). Not design-locked; gameplay reconciliation, architecture, numbers, motion and performance validation pending. Source: [handover](../references/heavy-dodge/fire-handover.md). Action: `fire_strike_heavy` (entered by holding Strike).
+**Intent:** A massive, continuous flame torrent generated from one palm, sustained while held. **Reference (plain description, OD-16):** a climactic one-on-one duel between two fire users at the peak of their power, with enormous, continuous flame bodies thrown from the hands and short fire-propelled dashes. Use it for the scale of the fire and the feel of fire-powered movement only; the choreography is original. Unlike F03, which releases an independent flame mass, the fire stays connected to the palm and stops when the channel ends.
+**Approved gameplay direction:** Hold to sustain; slow movement while channelling; limited steering; rapid expansion to full size; continuous pressure; generation stops at channel end; dodge can interrupt (subject to reconciliation); no indefinite growth or resource depletion.
+**Choreography:** Sovereign Palm: see [animation](../animation/fire.md#fh01).
+**Manifestation:** Expanding Inferno + Rolling Combustion: see [VFX](../vfx/fire.md#fh01).
+**Undecided:** Duration, damage interval, movement speed, steering limit, hit geometry, reaction eligibility, Heavy/Repeat input compatibility. Core needs: held channel, steering, repeated contact damage or a caster-attached field ([reconciliation](../M6.1b-heavy-dodge-reconciliation.md#fh01--dragons-breath)).
+
+[Animation](../animation/fire.md#fh01) · [VFX](../vfx/fire.md#fh01)
+
+<a id="fd01"></a>
+## FD01 — Flame Jet
+
+**Status:** Owner-approved creative direction (M6.1b). Source: [handover](../references/heavy-dodge/fire-handover.md). Action: `dodge`. **Supersedes Flame Step** and all foot-propelled dodge concepts (now historical).
+**Intent:** An extremely quick evasion propelled by two concentrated palm jets, the character moving opposite the combustion. Brief, low airborne movement; immediate explosive acceleration; rapid recovery.
+**Aftermath:** Cosmetic only. No damage, persistent heat field or reactions.
+**Choreography:** Dual Palm Jet: see [animation](../animation/fire.md#fd01). **VFX:** see [VFX](../vfx/fire.md#fd01).
+**Gameplay:** The existing constant-speed lunge already reads as explosive; airborne is visual only, and walls still stop it. Any change to acceleration, displacement, invulnerability or steering needs separate reconciliation ([reconciliation](../M6.1b-heavy-dodge-reconciliation.md#fd01--flame-jet)).
+
+[Animation](../animation/fire.md#fd01) · [VFX](../vfx/fire.md#fd01)
+
 ## Shared rules
 
-Fire's dodge is Flame Step (approved presentation only). The revised combo and sequence-level distinctiveness are creatively approved; technical validation remains pending. Preserve movement intent, aim, action commitments, cancellation rules and attribution. Effects already committed can resolve independently when animation changes. No magic resource, additional hits, root movement, collision, status or damage changes are authorized. Compare to Water/Earth/Air at the actual gameplay camera; see [review gates](../references/fire/REVIEW.md).
+Fire's dodge is FD01 Flame Jet (M6.1b). Flame Step (approved presentation only, M6.1) is **historical**. The revised combo and sequence-level distinctiveness are creatively approved; technical validation remains pending. Both FH01 and FD01 preserve Flame Fist → Flame Sweep → Twin Inferno, avoid compulsory idle, and support standalone casts and compatible transitions; FH01 → FD01 must not show combustion after the authoritative cancel. Preserve movement intent, aim, action commitments, cancellation rules and attribution. Effects already committed can resolve independently when animation changes. No magic resource, additional hits, root movement, collision, status or damage changes are authorized. Compare to Water/Earth/Air at the actual gameplay camera; see [review gates](../references/fire/REVIEW.md).

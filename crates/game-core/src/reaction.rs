@@ -424,6 +424,8 @@ impl World {
         };
         let old = f.def;
         f.def = into;
+        // The product is a new phenomenon: it no longer follows the caster.
+        f.attached = false;
         f.remaining = d.lifetime;
         f.age = 0;
         f.lineage = origin.lineage;

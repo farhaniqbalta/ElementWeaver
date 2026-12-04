@@ -1,6 +1,6 @@
 # ElementWeaver — Water VFX direction
 
-**Revision:** 0.5 · 2026-12-02  
+**Revision:** 0.6 · 2026-12-04 (M6.1b: WH01, WD01)  
 **Status:** Owner-selected move intentions; revised basic-attack blocking pending motion review and design lock. No production implementation authorized.  
 **Source:** [Water moveset v0.5](../movesets/water.md). **Companion:** [Water animation](../animation/water.md).
 
@@ -83,6 +83,29 @@ Wide 3/4 top-down gameplay view; assess with enemies and overlapping reactions. 
 - **Secondary components and aftermath:** Ground splashes, overlapping ripples, moving shallow water, restrained mist and local darkening. No decorative lightning.
 - **Technical/readability constraints:** No lightning, tornado, water meteors, wave attacks, magic circles, opaque full-screen cloud or sustained channel. Preserve enemy telegraphs, silhouettes and actual source footprint; no new mechanics.
 - **Reference status:** Correct isolated study outstanding. Both W06 generations reproduced W05 boards, excluded. Cumulonimbus is inspiration, not a copied shot or runtime reference.
+
+<a id="wh01"></a>
+
+### WH01 — Raging Current (Horizontal Orbit and Liquid Water Bolts)
+
+[Move specification](../movesets/water.md#wh01) · [Animation](../animation/water.md#wh01) · Owner-approved creative direction (M6.1b)
+
+- **Shape and peak silhouette:** A substantial horizontal water ring circulates around the caster at about waist height. It keeps recognisable ring geometry for the whole channel, with organic internal movement and subtle surface deformation.
+- **Major phases and motion:** Gather → ring establishes → portions separate, compress and accelerate toward the aim as rapid successive bolts → release stops new bolts and the ring disperses. Bolts already launched resolve under authoritative rules.
+- **Bolts:** Substantial, irregular, elongated liquid bodies with visible volume, flowing tails and restrained droplets. Bolts originate from the ring, not the hands. They splash and disperse on impact, and on a Stone Bastion where a wall stops them. **Splash is cosmetic only:** no impact pool, wet field or soaked status.
+- **Technical/readability constraints:** Bolt count follows authoritative emission and live caps. Use pooled, bounded bolt visuals sized to the live bolts the core allows. The ring must not read as a shield or radial hit. No visual depletion of the reservoir.
+- **Avoid:** ice shards, blue energy bullets, rigid magical rings, gun muzzle flashes, hand-origin bolts, persistent impact pools, shield visuals.
+
+<a id="wd01"></a>
+
+### WD01 — Water Ski
+
+[Move specification](../movesets/water.md#wd01) · [Animation](../animation/water.md#wd01) · Owner-approved creative direction (M6.1b)
+
+- **Shape:** One cohesive shallow body of flowing water beneath and around the feet; natural liquid deformation, flowing edges, restrained foam and spray.
+- **Motion:** The current's movement shows the authoritative acceleration and deceleration. Spray must not obscure the character.
+- **Aftermath:** A small visible pool at the **authoritative** destination, shown from the real wet field for its gameplay lifetime. That field is the only persistent element; there is no reactive trail along the path. Draw relocation moves the visual with the field.
+- **Avoid:** solid blue platforms, ice surfboards, separate roller-skate shapes, excessive spray, a persistent trail.
 
 ## Basic combo continuity
 

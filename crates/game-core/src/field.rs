@@ -264,7 +264,7 @@ impl World {
             .pack
             .phenomenon_def(def)
             .expect("phenomenon id from this pack");
-        let (source, lifetime) = (d.source, d.lifetime);
+        let (source, lifetime, solid, shape) = (d.source, d.lifetime, d.solid, d.shape);
         if source && origin.owner != EntityId::NONE {
             // One live source per (owner, definition): a new cast ends the old one.
             let old: Vec<FieldId> = self
@@ -309,7 +309,47 @@ impl World {
             hit: Vec::new(),
         });
         self.events.push(Event::FieldSpawned { field: id, def });
+        if solid {
+            self.clear_rising_wall(shape, pos, angle, origin.owner);
+        }
         Some(id)
+    }
+
+    /// A rising solid field moves bodies it lands on to its far side from the owner, so
+    /// the wall ends up between them (M61-D11). Without a live owner: the nearest side.
+    fn clear_rising_wall(
+        &mut self,
+        shape: crate::phenomena::Shape,
+        pos: Vec2,
+        angle: f32,
+        owner: EntityId,
+    ) {
+        let owner_pos = self.entities.get(owner).map(|e| e.pos);
+        let (a, b, half) = shape.core(pos, angle);
+        let ab = b - a;
+        let touched: Vec<EntityId> = self
+            .entities
+            .iter()
+            .filter(|(id, e)| {
+                e.motion != crate::entity::Motion::Static
+                    && *id != owner
+                    && shape.touches(pos, angle, e.pos, e.radius())
+            })
+            .map(|(id, _)| id)
+            .collect();
+        for id in touched {
+            let e = self.entities.get_mut(id).expect("live");
+            let side = match owner_pos {
+                Some(o) => shape.away(pos, angle, o) * -1.0,
+                None => shape.away(pos, angle, e.pos),
+            };
+            let t = if ab.length_squared() > 1e-12 {
+                ((e.pos - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            e.pos = a + ab * t + side * (half + e.radius() + 0.01);
+        }
     }
 
     /// Spawns refused because the store was full (hashed).

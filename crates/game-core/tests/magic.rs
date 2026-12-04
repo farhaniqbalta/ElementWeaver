@@ -1835,3 +1835,29 @@ fn solid_phenomena_reject_movement() {
         assert!(e.contains("solid"), "{e}");
     }
 }
+
+#[test]
+fn stone_bastion_rises_and_moves_enemies_to_the_far_side() {
+    let (mut w, p, start, _) = shipped_strike_world("earth", &[]);
+    press(&mut w, p, "control", Vec2::new(1.0, 0.0));
+    steps(&mut w, 8);
+    assert!(fields_named(&w, "stone_bastion").is_empty());
+    // On the axis, on the caster's side, and on the far side of where the wall will rise.
+    let swarms = [(150.0, 0.0), (130.0, 30.0), (170.0, -50.0)]
+        .map(|(dx, dy)| spawn(&mut w, "swarm", start.x + dx, start.y + dy));
+    for _ in 0..6 {
+        w.step();
+        if !fields_named(&w, "stone_bastion").is_empty() {
+            break;
+        }
+    }
+    assert!(!fields_named(&w, "stone_bastion").is_empty(), "wall rose");
+    for s in swarms {
+        let e = w.entity(s).unwrap();
+        assert!(
+            e.pos.x >= start.x + 150.0 + 40.0 + e.radius() - 0.5,
+            "{s:?} left on the caster's side: {:?}",
+            e.pos
+        );
+    }
+}

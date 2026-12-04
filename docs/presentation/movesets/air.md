@@ -1,6 +1,6 @@
 # ElementWeaver — Air moveset
 
-**Revision:** 0.3 (M6.1 reconciliation draft) · 2026-12-02  
+**Revision:** 0.4 · 2026-12-04 (M6.1b: AH01, AD01)  
 **Status:** Owner-approved creative direction; gameplay reconciliation and design lock pending. No production implementation authorized.  
 **Parent:** [Moveset design](README.md)  
 **VFX:** [air.md](../vfx/air.md)  
@@ -116,9 +116,40 @@
 - **Gameplay compatibility / open design:** Baseline stationary target-area source lasts about 10 s, pulls/swirls bodies and redirects enemy projectiles; mobile fields drift inward, not necessarily orbit. Preserve actual semantics.
 - **Transition and continuity:** Player resumes combat while cyclone persists; distinguish from moving smaller A04.
 
+<a id="ah01"></a>
+
+### AH01 — Heaven's Breath
+
+**Slot:** Heavy (hold Strike) · **Status:** Owner-approved creative direction (M6.1b, [M61-C03](../../design-decisions.md#m61-c03)); design lock pending  
+**Prototype mapping:** `air_strike_heavy`  
+**References:** [Animation](../animation/air.md#ah01) · [VFX](../vfx/air.md#ah01) · [Source](../references/heavy-dodge/air-handover.md)
+
+**Owner selections:** choreography Open Heaven + Endless Circulation (AC); VFX Atmospheric Torrent (A); scope: enemies and eligible mobile phenomena (B); movement: reduced speed with steering (B); damage: minor damage with strong displacement (A).
+
+- **Intent:** An enormous sustained directional torrent that continuously pushes enemies and eligible mobile phenomena away from the caster, mainly for positioning rather than damage.
+- **Gameplay direction:** Hold to maintain until release or valid interruption; reduced movement with steering; continuous directional force that respects mass and resistance; eligible mobile phenomena are affected through existing systemic rules. **Not included:** enemy projectile redirection, anchored fields, solid Earth walls, arbitrary projectiles. Continuous force is preferred to repeated knockback.
+- **Distinction:** A03 is a released rotating column; A05 Carry captures and launches; AH01 is a held, broad, caster-connected airflow. It must stay distinct from both.
+- **Gameplay compatibility / open design:** Needs a held channel, steering, and a caster-attached flow body. It also needs flow that also moves eligible mobile fields ([reconciliation](../M6.1b-heavy-dodge-reconciliation.md#ah01--heavens-breath)). Open: force, damage cadence, range, coverage, steering limit, movement speed, channel limit, hit eligibility, Heavy/Repeat compatibility.
+- **Transition and continuity:** Wind generation stops when the channel ends; can cancel into AD01 where permitted.
+
+<a id="ad01"></a>
+
+### AD01 — Air Scooter
+
+**Slot:** Dodge · **Status:** Owner-approved creative direction (M6.1b); design lock pending  
+**Prototype mapping:** `dodge` (shared)  
+**References:** [Animation](../animation/air.md#ad01) · [VFX](../vfx/air.md#ad01)
+
+**Owner selections:** manifestation Air Scooter (A); choreography Classic Scooter (A); defence: initial invulnerability with unlimited held mobility (A); enemy interaction: pure mobility (A). **Supersedes Rotational Evade.**
+
+- **Intent:** Ride a continuously rotating sphere of air for as long as the dodge input is held: a sustained mobility technique rather than a single displacement.
+- **Gameplay direction:** Starts immediately; one initial invulnerability window, never renewed; accelerated, steerable movement while held; vulnerable after the window; ends on release or valid interruption; **no maximum duration**; no damage, enemy displacement or collision impact. Repeated activation or input transitions must not grant permanent invulnerability.
+- **Gameplay compatibility / open design:** Needs a held channel, an Air dodge variant and steering by movement intent. Swapping elements and reactivating must not chain invulnerability, because dodge cooldowns would be per element ([reconciliation](../M6.1b-heavy-dodge-reconciliation.md#ad01--air-scooter)). Open: speed, acceleration, deceleration, steering response, cooldown, reactivation, obstacle traversal, interruption.
+- **Transition and continuity:** Dismount responsively when another permitted action starts; committed phenomena are unaffected.
+
 ## Integrated creative review
 
-Owner-approved Sweep → Expand → Concentrate, continuous rotation without forced idle, independent casting and responsive interruption. Rotational Evade is approved presentation only, not a change to dodge mechanics. All six manifestations approved for creative distinctiveness. Written specifications supersede generated visual annotations. See [animation](../animation/air.md) and [VFX](../vfx/air.md) for detailed motion and unresolved gameplay dependencies.
+Owner-approved Sweep → Expand → Concentrate, continuous rotation without forced idle, independent casting and responsive interruption. Air's dodge is [AD01 Air Scooter](#ad01) (M6.1b); the earlier Rotational Evade presentation is **historical**. All six manifestations approved for creative distinctiveness. Written specifications supersede generated visual annotations. See [animation](../animation/air.md) and [VFX](../vfx/air.md) for detailed motion and unresolved gameplay dependencies.
 
 ## Discipline review gate
 
@@ -132,5 +163,6 @@ Owner-approved Sweep → Expand → Concentrate, continuous rotation without for
 
 ## Change history
 
+- v0.4 (2026-12-04, M6.1b): Add AH01 Heaven's Breath (heavy) and AD01 Air Scooter (dodge) as owner-approved creative directions; Rotational Evade made historical. A01–A06 unchanged.
 - v0.3 consolidation draft: Reconciled supplied v0.2 moveset with Air 1.0 animation/VFX and handover; activated links and recorded approval scope. No new gameplay approval.
 - v0.2: Initial six-move candidate set transcribed from the choreography discussion, with provisional movement and gameplay notes. No approval, code modification or animation production.

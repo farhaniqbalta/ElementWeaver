@@ -1,6 +1,6 @@
 # ElementWeaver — Air animation direction
 
-**Revision:** 1.0 · 2026-12-02  
+**Revision:** 1.1 · 2026-12-04 (M6.1b: AH01, AD01)  
 **Status:** Owner-approved creative direction; gameplay reconciliation and design lock pending. Not implementation authorized or validated.  
 **Source:** [Air moveset, revision 0.2](../movesets/air.md) · [Master moveset, revision 0.2](../movesets/README.md)  
 **Companion:** [Air VFX](../vfx/air.md) · [Reference register](../references/air/README.md)
@@ -145,6 +145,35 @@ No explosive thrust or maintained channel. Do not animate a grab of an ineligibl
 
 The relaxed finish is a supporting recommendation, not an adoption of D as a separate casting sequence. Avoid a long stationary channel, compulsory full revolution, or the caster remaining at the eye. More elaborate than a basic strike but no fixed wind-up time is approved. [Integrated reference](../references/air/a06-integrated.png) blends gestures rather than comparing all four alternatives; ignore timings and any implication of maintained caster control.
 
+<a id="ah01"></a>
+
+### AH01 — Heaven's Breath (Open Heaven + Endless Circulation, AC)
+
+Owner-approved creative direction, M6.1b ([moveset](../movesets/air.md#ah01)). Baguazhang circular movement, open palms, waist-led rotation.
+
+1. **Yield:** relaxed open stance, light weight shift, arms prepare for circular gathering.
+2. **Gather:** broad rounded arm movements; hips, waist and shoulders establish circulation.
+3. **Release:** both palms open forward and outward as the torrent expands on authoritative commit.
+4. **Sustain:** continuous rounded palm changes, subtle waist rotation and controlled stepping at the authoritative reduced speed; loops while held.
+5. **Redirect:** upper-body rotation and open-palm guidance follow the authoritative steering.
+6. **Recover:** wind generation stops on channel end; return to mobile stance.
+
+Effortless guidance of an enormous current, not struggle. **Avoid:** rigid beam-firing poses, repeated punching or thrusting, excessive exertion, mandatory full spins, forced character movement, compulsory idle.
+
+<a id="ad01"></a>
+
+### AD01 — Air Scooter (Classic Scooter)
+
+Owner-approved creative direction, M6.1b ([moveset](../movesets/air.md#ad01)). No added input latency: gather overlaps the authoritative start.
+
+1. **Gather:** compact circular palm movement; rotating air forms beneath the character.
+2. **Mount:** quickly into a compact seated or crouched posture atop the sphere.
+3. **Ride:** hold the Classic Scooter posture while travelling; loops while the dodge is held.
+4. **Steer:** natural leaning and small balancing adjustments follow the authoritative direction changes.
+5. **Dismount:** sphere dissipates; return directly to a mobile combat stance, or into another permitted action.
+
+Keep the Classic Scooter silhouette: not a standing surfing posture, not an acrobatic riding sequence. The pose must not suggest invulnerability after the initial window.
+
 ## 3. Integrated combo — approved
 
 **A01 → A02 → A03: Sweep → Expand → Concentrate.** This is presentation continuity, not a mandatory cast order or a physical transfer of a persistent game resource.
@@ -174,14 +203,14 @@ Key transition A01→A02: reuse lateral follow-through as gathering entry. A02�
 | Interrupted before commit | Follow core outcome; no committed attack from cosmetic release |
 | Interrupted after commit | Follow core outcome; already committed effects remain independent where rules allow |
 | Whiff | Complete/recover through compatible pose; no fake contact feedback |
-| Dodge | Transition into rotational evade only when authorized by gameplay |
+| Dodge | Transition into [AD01 Air Scooter](#ad01) only when authorized by gameplay |
 | Element switch | Compatible weight shift into new discipline; preserve committed effects and attribution |
 
 Do not impose animation-controlled aim sampling, input buffering, lockout, displacement, hit timing or cancellation. Specific transition/cancel windows, aim rules, movement and event ordering are unresolved gameplay contracts. Angle bands shown in earlier diagrams were illustrative only.
 
-### Approved dodge presentation — Rotational Evade
+### Historical — Rotational Evade (superseded by AD01, M6.1b)
 
-Light curving sidestep with shoulders turning away from danger and relaxed open palms following movement. Foot placement must match the actual authoritative path; if dodge is linear, suggest rotation through body orientation rather than changing path. A brief restrained wind trail may support the motion; no additional damage, invulnerability, speed, distance or movement changes are authorized. Shared dodge timing and collision remain authoritative.
+Light curving sidestep with shoulders turning away from danger and relaxed open palms following movement; brief restrained wind trail. Approved as presentation only in M6.1; no longer the Air dodge.
 
 ## 5. Event relationships and technical handoff
 
@@ -192,6 +221,7 @@ Godot 4 presentation should remain replaceable; Rust gameplay remains independen
 ## 6. Validation and lock gate
 
 - [x] Owner approved A01–A06 creative directions and integrated combo, interruption philosophy, Rotational Evade and distinctiveness (2026-12-02).
+- [x] Owner approved AH01 and AD01 creative directions (2026-12-04, M6.1b); AD01 supersedes Rotational Evade.
 - [ ] Review body-only moving clips, including A03 and A05 missing dedicated alternatives, and A06 separate choreography variants if needed.
 - [ ] Test integrated and standalone casts, repeats, whiffs, direction reversals, interrupted casts, recovery, dodge and pairwise element swaps; inspect foot sliding and uncommanded root motion.
 - [ ] Reconcile contact, movement, timing and field behavior with actual Rust core; see [VFX gameplay dependencies](../vfx/air.md#gameplay-dependencies).

@@ -1,6 +1,6 @@
 # Fire VFX direction
 
-**Revision:** 1.0 · Owner-approved style, manifestations and revised combo distinctiveness. Creative handover, not production instructions. [Moveset](../movesets/fire.md) · [Animation](../animation/fire.md) · [Review](../references/fire/REVIEW.md).
+**Revision:** 1.1 · 2026-12-04 (M6.1b adds FH01 and FD01) · Owner-approved style, manifestations and revised combo distinctiveness. Creative handover, not production instructions. [Moveset](../movesets/fire.md) · [Animation](../animation/fire.md) · [Review](../references/fire/REVIEW.md).
 
 ## Shared style — Sunforge Tempest + Living Inferno (AB)
 
@@ -32,6 +32,14 @@ Anticipation: selected source signals response; no connecting fire beam. Manifes
 ## F06 — Solar Inferno (AB, extended; unchanged)
 Anticipation: controlled breath and small cosmetic flames around caster. Manifestation: broad rotational generation feeds monumental advancing front. Expansion: rolling, continually renewing combustion moves outward. Peak: grand directional inferno with brilliant core accents, not generic meteor or dragon. Sustain: extensive active burning wake remains while player resumes combat. Dissipation: diminish to actual residual heat and embers as fields expire. Preserve approved advancing front and extended aftermath; no new shape proposal. [Study](../references/fire/elemental-vfx/F06-study.png) shows A and B separately; not final combined effect.
 
+<a id="fh01"></a>
+## FH01 — Dragon's Breath (Expanding Inferno + Rolling Combustion)
+Owner-approved creative direction, M6.1b ([moveset](../movesets/fire.md#fh01)). Manifestation: one palm-origin source generates an enormous, coherent, continuous flame body. Expansion: rapid progressive growth from the palm into a broad torrent, then a stable full size with no indefinite growth. Sustain: bright inner core, substantial golden-orange flames, continuous internal rolling combustion and turbulence, and irregular evolving tongues and leading edges. The palm-to-flame connection stays visible throughout. Support: embers, restrained smoke, heat distortion, ground illumination. Release: new combustion stops on the authoritative channel end (release or cancel), and the existing body dissipates naturally. Avoid detached fireballs, repeated projectiles, static cones, laser-like beams, thin energy effects, indefinite expansion and particles replacing the body. The visible body must match the authoritative hit geometry and steering ([reconciliation](../M6.1b-heavy-dodge-reconciliation.md#fh01--dragons-breath)).
+
+<a id="fd01"></a>
+## FD01 — Flame Jet
+Owner-approved creative direction, M6.1b. Two distinct palm-origin jets: short, concentrated, high-pressure, directed opposite the authoritative displacement. Brief bright inner cores with turbulent orange outer bodies; restrained embers and heat distortion; rapid dissipation after propulsion. Cosmetic only: no damage, heat field or reactive residue. Avoid foot propulsion, rocket boots, hovering, persistent trails.
+
 ## Dodge and overlap
 
-Flame Step: short foot-origin combustion, cosmetic only, fades rapidly. Normal locomotion does not need constant flames. Visual distinction: F01 direct, F02 lateral, F03 convergence, F04 stationary, F05 remote transformation, F06 advancing and persistent. Sequence-level distinction is creatively approved: fist-origin single forward plume, leg-origin sweeping sector, and two hand-origin converging bodies. Test it at wide gameplay camera with grayscale, no particles and overlapping effects. Use reference images for volume/style, not authoritative scale, duration, geometry or rendering cost. Test with multiple elemental fields and dense hordes on reference device after approval; no production implementation performed.
+Fire's dodge is FD01. *Flame Step* (short foot-origin combustion) is **historical**, superseded in M6.1b. Normal locomotion does not need constant flames. Visual distinction: F01 direct, F02 lateral, F03 convergence, F04 stationary, F05 remote transformation, F06 advancing and persistent, FH01 continuous palm-connected torrent (F03 is released and independent). Sequence-level distinction is creatively approved: fist-origin single forward plume, leg-origin sweeping sector, and two hand-origin converging bodies. Test it at wide gameplay camera with grayscale, no particles and overlapping effects. Use reference images for volume/style, not authoritative scale, duration, geometry or rendering cost. Test with multiple elemental fields and dense hordes on reference device after approval; no production implementation performed.

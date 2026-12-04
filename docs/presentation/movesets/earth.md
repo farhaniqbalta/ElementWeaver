@@ -1,6 +1,6 @@
 # ElementWeaver — Earth moveset
 
-**Revision:** 0.3 · 2026-12-02  
+**Revision:** 0.4 · 2026-12-04 (M6.1b: EH01, ED01)  
 **Status:** Owner-selected creative direction; in review for design lock. No production implementation authorized.  
 **Parent:** [Moveset design](README.md)  
 **Animation:** [earth.md](../animation/earth.md)  
@@ -102,6 +102,37 @@ Hung Gar-inspired original fictional movement language; see parent research foun
 - **Gameplay compatibility / open design:** Source baseline approximately 3 s of sequential bursts, fault lines and crater markers; verify current core before implementation. No new hits, footprint, duration, targeting, field types or reactions. Outward gesture is visual, not a radial geometry mandate.
 - **Transition and continuity:** Recover independently of the remaining eruptions as current gameplay permits; avoid mandatory channeling.
 
+<a id="eh01"></a>
+
+### EH01 — Monument Drive
+
+**Slot:** Heavy (hold Strike) · **Status:** Owner-approved creative concept (M6.1b, [M61-C03](../../design-decisions.md#m61-c03)); design lock pending  
+**Prototype mapping:** `earth_strike_heavy`  
+**Change:** New; replaces the prototype remote-circle heavy's presentation  
+**References:** [Animation](../animation/earth.md#eh01) · [VFX](../vfx/earth.md#eh01) · [Source](../references/heavy-dodge/earth-handover.md)
+
+- **Intent:** Raise one enormous upright stone monument, then drive it horizontally across the ground. It behaves as a travelling physical wall that crushes and displaces enemies along its path, then stops and stays for a time as a functional stone barrier. It is a one-time cast, not a channel. It moves independently once released, with no ballistic or arcing path. Combines the scale of the earlier *Mountainfall* idea with the independent travelling mass of *Boulder Catapult* (owner-conversation concepts, not recorded in this repository).
+- **Traversal profile:** Heavy Sudden Surge: a powerful initial acceleration, then substantial momentum.
+- **Choreography:** Raise and Drive (Double Palm Drive is the initial candidate).
+- **Distinction:** E04 is a stationary barrier; EH01 is a one-shot advancing monumental wall that persists at its endpoint. Not E01's small projectile, E03's upheaval or E06's eruptions.
+- **Gameplay compatibility / open design:** Reuses the stationary-wall capabilities of E04 ([M61-D11](../../design-decisions.md#m61-d11)). Motion is new: solid phenomena never move today, and moving one raises navigation, sweep, anti-trap and endpoint questions. This is the largest new capability in M6.1b ([reconciliation](../M6.1b-heavy-dodge-reconciliation.md#eh01--monument-drive)). Open: dimensions, speed, distance, damage, collision response, endpoint lifetime, destructibility, projectile blocking.
+- **Transition and continuity:** The monument continues independently after the character recovers or changes element.
+
+<a id="ed01"></a>
+
+### ED01 — Seismic Leap
+
+**Slot:** Dodge · **Status:** Owner-approved creative direction (M6.1b); design lock pending  
+**Prototype mapping:** `dodge` (shared)  
+**Change:** New; supersedes the grounded-sidestep and stone-platform dodge concepts  
+**References:** [Animation](../animation/earth.md#ed01) · [VFX](../vfx/earth.md#ed01)
+
+- **Intent:** An angled stone pillar launches the character into a quick directional leap. On landing, one fist strikes the ground for a compact seismic impact with small radial damage and knockback. Primarily evasion; the landing is secondary.
+- **Recommended initial behavior (handover):** No damage from the launch pillar; no persistent solid pillar; no persistent damaging landing field; one landing impact per completed dodge.
+- **Choreography:** Ground Breaker.
+- **Gameplay compatibility / open design:** Candidate with existing primitives: an Earth dodge variant whose movement precedes a short active phase with a circle hitbox on the actor, so the impact lands where the dodge actually stops (unverified). Airborne is visual only. Open: obstacle traversal, airborne collision, invulnerability, height (visual), displacement, impact radius, damage, knockback ([reconciliation](../M6.1b-heavy-dodge-reconciliation.md#ed01--seismic-leap)).
+- **Transition and continuity:** Recovers into locomotion or the next permitted attack without unnecessary delay.
+
 ## Decision history and superseded concepts
 
 - E01: initial B stomp/punch with medium rock superseded by owner correction to small raise/palm thrust. No charged/larger variant approved.
@@ -109,6 +140,7 @@ Hung Gar-inspired original fictional movement language; see parent research foun
 - E03: A stomp/punch selected; double-palm and stomp-alone alternatives not selected. Tectonic Overturn is current working name; stable E03 retained. Parent catalog still says Earth's Wrath; reconcile label only if integrating this package.
 - E04: A Great Stone Wall and temporary physical barrier selected, not B Bedrock Rampart. Broken Ground/displacement remains fallback only if wall feasibility fails; return to owner before substitution.
 - E05: AB separation with hip shear, BC displaced fault with secondary fractures. Open deep fissure and chopping gesture not selected.
+- Dodge: the M6.1 grounded-sidestep candidate and the stone-platform dodge concept are **historical**, superseded by ED01 Seismic Leap (M6.1b).
 - E06: D seismic hammer + outward command selected. Owner explicitly retained original Cataclysm behavior; A+C regional uplift/collapse redesign and Mountain Sovereign not selected.
 
 ## Review gate
@@ -124,4 +156,5 @@ Hung Gar-inspired original fictional movement language; see parent research foun
 ## Change history
 
 - v0.2: Initial candidate set.
+- v0.4 (2026-12-04, M6.1b): Add EH01 Monument Drive (heavy) and ED01 Seismic Leap (dodge) as owner-approved creative directions; earlier dodge concepts made historical. E01–E06 unchanged.
 - v0.3: Consolidated owner selections from Earth creative review and E01–E06 checkpoints. No code, production assets, gameplay pack, or repository changes. This handover is a local document package, not a repository commit.

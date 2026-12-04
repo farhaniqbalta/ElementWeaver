@@ -1294,8 +1294,8 @@ fn shipped_earth_strikes_roll_out_then_erupt_remote() {
 }
 
 #[test]
-fn shipped_air_strikes_sweep_wide_then_send_a_wave_out() {
-    // +-60 deg at 100 px (sweep only); 220 px on the axis (beyond the sweep: wave only).
+fn shipped_air_strikes_sweep_wide_then_raise_a_dome() {
+    // +-60 deg at 100 px: the sweep, then the dome. 220 px on the axis: beyond the dome.
     let (mut w, p, _, d) =
         shipped_strike_world("air", &[(50.0, -86.6), (50.0, 86.6), (220.0, 0.0)]);
     let full = hp(&w, d[0]);
@@ -1305,13 +1305,13 @@ fn shipped_air_strikes_sweep_wide_then_send_a_wave_out() {
         Some("air_strike_2"),
         "stage 2 chains from the cancel window"
     );
-    assert_eq!(full - hp(&w, d[0]), 9.0, "the sweep reached one side");
-    assert_eq!(full - hp(&w, d[1]), 9.0, "and the other");
     assert_eq!(
-        full - hp(&w, d[2]),
-        10.0,
-        "the pressure wave travelled to 220 px"
+        full - hp(&w, d[0]),
+        9.0 + 10.0,
+        "sweep and dome on one side"
     );
+    assert_eq!(full - hp(&w, d[1]), 9.0 + 10.0, "and the other");
+    assert_eq!(full - hp(&w, d[2]), 0.0, "the dome stops at 180 px");
 }
 
 #[test]
@@ -1364,8 +1364,10 @@ fn chain_to_finisher(w: &mut World, p: EntityId) -> Vec<String> {
 }
 
 #[test]
-fn shipped_fire_and_water_stage_one_extend_as_narrow_streams() {
-    for (el, reach) in [("fire", 150.0), ("water", 170.0)] {
+fn shipped_fire_stage_one_extends_as_a_narrow_stream() {
+    // Water stage 1 became a sweep (M61-D12): `water_strikes_sweep_left_to_right_then_back`.
+    {
+        let (el, reach) = ("fire", 150.0);
         // On the axis at `reach` (hit); 60 px out at 40 deg (outside the narrow stream).
         let side = Vec2::from_angle(40f32.to_radians()) * 60.0;
         let (mut w, p, d) = shipped_loadout_world(&[el], &[(reach, 0.0), (side.x, side.y)]);
@@ -1386,8 +1388,10 @@ fn shipped_fire_and_water_stage_one_extend_as_narrow_streams() {
 }
 
 #[test]
-fn shipped_fire_and_water_stage_two_sweep_both_sides() {
-    for el in ["fire", "water"] {
+fn shipped_fire_stage_two_sweeps_both_sides() {
+    // Water's return sweep is covered by `water_strikes_sweep_left_to_right_then_back`.
+    {
+        let el = "fire";
         // +-70 deg at 100 px: outside stage 1's narrow stream, inside stage 2's sweep.
         let a = Vec2::from_angle(70f32.to_radians()) * 100.0;
         let (mut w, p, d) = shipped_loadout_world(&[el], &[(a.x, a.y), (a.x, -a.y)]);
@@ -1400,7 +1404,7 @@ fn shipped_fire_and_water_stage_two_sweep_both_sides() {
 }
 
 #[test]
-fn shipped_finishers_send_waves_out_and_earth_ring_spreads() {
+fn shipped_finishers_send_waves_out() {
     // A target 330 px out on the axis is beyond every stage-1/2 shape and the finisher's
     // close hitbox: only the travelling wave reaches it, once.
     for (el, wave_dmg) in [("fire", 18.0), ("water", 14.0), ("air", 12.0)] {
@@ -1417,16 +1421,7 @@ fn shipped_finishers_send_waves_out_and_earth_ring_spreads() {
             "{el}: the wave travelled out and hit once"
         );
     }
-    // Earth: a ring spreading all round; 180 px to the side is beyond stages 1 and 2.
-    let (mut w, p, d) = shipped_loadout_world(&["earth"], &[(0.0, 180.0)]);
-    let full = hp(&w, d[0]);
-    let seen = chain_to_finisher(&mut w, p);
-    assert!(seen.contains(&"earth_strike_3".to_string()), "{seen:?}");
-    assert_eq!(
-        full - hp(&w, d[0]),
-        22.0,
-        "the seismic ring reached the side"
-    );
+    // Earth now upheaves along the aim (M61-D12): `earth_finisher_upheaves_along_the_aim_only`.
 }
 
 #[test]
@@ -1941,4 +1936,112 @@ fn a_rising_wall_never_moves_enemies_through_a_map_wall() {
     steps(&mut w, 3);
     let y = w.entity(swarm).unwrap().pos.y;
     assert!(y < 500.0, "enemy pushed through the map wall to y {y}");
+}
+
+// --- M61-D12: reconciled strike chains ---
+
+/// Strikes pressed every 2 ticks until `ticks` pass (the chain advances in its cancel
+/// windows). Returns, per dummy, the ticks on which it lost health.
+fn strike_hit_ticks(w: &mut World, p: EntityId, d: &[EntityId], ticks: u32) -> Vec<Vec<u32>> {
+    let mut out = vec![Vec::new(); d.len()];
+    let mut last: Vec<f32> = d.iter().map(|&e| hp(w, e)).collect();
+    for t in 0..ticks {
+        if t % 2 == 0 {
+            press(w, p, "strike", Vec2::new(1.0, 0.0));
+        }
+        w.step();
+        for (i, &e) in d.iter().enumerate() {
+            let now = hp(w, e);
+            if now < last[i] {
+                out[i].push(t);
+            }
+            last[i] = now;
+        }
+    }
+    out
+}
+
+/// Polar offset in the caster's frame: +deg is toward the caster's right (y down).
+fn at(deg: f32, dist: f32) -> (f32, f32) {
+    let v = Vec2::from_angle(deg.to_radians()) * dist;
+    (v.x, v.y)
+}
+
+#[test]
+fn water_strikes_sweep_left_to_right_then_back() {
+    // ±60° at 100 px: inside W01's sweep and W02's return; left is -60.
+    let (mut w, p, d) = shipped_loadout_world(&["water"], &[at(-60.0, 100.0), at(60.0, 100.0)]);
+    let hits = strike_hit_ticks(&mut w, p, &d, 30);
+    let (left, right) = (&hits[0], &hits[1]);
+    assert!(
+        left.len() >= 2 && right.len() >= 2,
+        "W01 and W02 both hit each side: {hits:?}"
+    );
+    assert!(left[0] < right[0], "W01 sweeps left to right: {hits:?}");
+    assert!(right[1] < left[1], "W02 returns right to left: {hits:?}");
+}
+
+#[test]
+fn water_finisher_breaks_as_a_broad_crest() {
+    // 80 px off the axis at 330: outside the old r52 wave, inside the 200-long crest.
+    let (mut w, p, d) = shipped_loadout_world(&["water"], &[(330.0, -80.0), (330.0, 80.0)]);
+    let full = hp(&w, d[0]);
+    let seen = chain_to_finisher(&mut w, p);
+    assert!(seen.contains(&"water_strike_3".to_string()), "{seen:?}");
+    assert_eq!(full - hp(&w, d[0]), 14.0, "crest reached the left, once");
+    assert_eq!(full - hp(&w, d[1]), 14.0, "and the right");
+}
+
+#[test]
+fn earth_second_strike_slides_a_slab_left_to_right() {
+    // (120, ±90): beside the old remote circle at 170, inside the sliding slab.
+    let (mut w, p, d) = shipped_loadout_world(&["earth"], &[(120.0, -90.0), (120.0, 90.0)]);
+    let hits = strike_hit_ticks(&mut w, p, &d, 40);
+    assert_eq!(
+        (hits[0].len(), hits[1].len()),
+        (1, 1),
+        "one slab hit each: {hits:?}"
+    );
+    assert!(
+        hits[0][0] < hits[1][0],
+        "slides from the caster's left: {hits:?}"
+    );
+}
+
+#[test]
+fn earth_finisher_upheaves_along_the_aim_only() {
+    // 25° off the aim at 225 px: only the directional upheaval reaches it. 180 px to the
+    // side: the old all-round ring reached it; the upheaval does not.
+    let (mut w, p, d) = shipped_loadout_world(&["earth"], &[at(25.0, 225.0), (0.0, 180.0)]);
+    let full = [hp(&w, d[0]), hp(&w, d[1])];
+    let seen = chain_to_finisher(&mut w, p);
+    assert!(seen.contains(&"earth_strike_3".to_string()), "{seen:?}");
+    assert_eq!(full[0] - hp(&w, d[0]), 22.0, "upheaval along the aim");
+    assert_eq!(full[1] - hp(&w, d[1]), 0.0, "nothing to the side");
+}
+
+#[test]
+fn air_second_strike_is_a_radial_dome() {
+    // Behind the caster: no A01 sweep reaches it; the dome does, once.
+    let (mut w, p, d) = shipped_loadout_world(&["air"], &[(-150.0, 0.0)]);
+    let full = hp(&w, d[0]);
+    let hits = strike_hit_ticks(&mut w, p, &d, 24);
+    assert_eq!(hits[0].len(), 1, "{hits:?}");
+    assert_eq!(full - hp(&w, d[0]), 10.0);
+}
+
+#[test]
+fn air_finisher_sends_a_full_column_along_the_aim() {
+    let (mut w, p, _) = shipped_loadout_world(&["air"], &[]);
+    let def = w.pack().phenomenon("gale_column").unwrap();
+    for _ in 0..120 {
+        press(&mut w, p, "strike", Vec2::new(1.0, 0.0));
+        w.step();
+        if let Some((_, f)) = w.fields().iter().find(|(_, f)| f.def == def) {
+            assert!(f.angle.abs() < 1e-4, "column runs along the aim");
+            assert!(f.vel.x > 0.0 && f.vel.y.abs() < 1e-3);
+            return;
+        }
+    }
+    panic!("no gale_column");
 }

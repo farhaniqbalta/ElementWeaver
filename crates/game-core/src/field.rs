@@ -398,64 +398,77 @@ impl World {
     /// Where a projectile launched from `from` toward `to` starts: `to`, or, when a wall
     /// ahead is in the way, the last point along the path (2 px steps) where its shape is
     /// still clear of that wall. Without this a point-blank cast spawns past the wall.
+    /// `None` when no clear spot exists (the shot breaks on the wall, unplaced): the final
+    /// spot must be clear of every wall and inside the arena (no later clamp moves it).
     pub(crate) fn short_of_walls(
         &self,
         def: PhenomenonId,
         from: Vec2,
         to: Vec2,
         angle: f32,
-    ) -> Vec2 {
+    ) -> Option<Vec2> {
         let Some(d) = self
             .pack
             .phenomenon_def(def)
             .filter(|d| d.projectile.is_some())
         else {
-            return to;
+            return Some(to);
         };
+        // (centre, angle, shape, ahead of the caster)
         let walls: Vec<_> = self
             .fields
             .iter()
             .filter_map(|(_, f)| {
                 let w = self.pack.phenomenon_def(f.def).filter(|w| w.solid)?;
                 let (a, b, _) = w.shape.core(f.pos, f.angle);
-                // Only walls ahead: one behind the caster must not stop a shot away from it.
                 let ab = b - a;
                 let t = if ab.length_squared() > 1e-12 {
                     ((from - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
                 } else {
                     0.0
                 };
-                ((a + ab * t - from).dot(to - from) > 0.0).then_some((f.pos, f.angle, w.shape))
+                let ahead = (a + ab * t - from).dot(to - from) > 0.0;
+                Some((f.pos, f.angle, w.shape, ahead))
             })
             .collect();
         if walls.is_empty() {
-            return to;
+            return Some(to);
         }
-        let hits = |p: Vec2| {
-            walls
-                .iter()
-                .any(|(c, a, s)| d.shape.overlaps(p, angle, s, *c, *a))
+        let meets = |p: Vec2, only_ahead: bool| {
+            walls.iter().any(|&(c, a, s, ahead)| {
+                (ahead || !only_ahead) && d.shape.overlaps(p, angle, &s, c, a)
+            })
         };
-        // A long shot already meeting the wall at the caster would reach through it:
-        // it starts behind the caster instead, so it still sweeps the near side.
-        let back = (from - to).normalize_or(Vec2::ZERO) * 2.0;
+        let (w, h) = (self.cfg.width, self.cfg.height);
+        let clear =
+            |p: Vec2| (0.0..=w).contains(&p.x) && (0.0..=h).contains(&p.y) && !meets(p, false);
+        // Only walls ahead stop the shot: one behind the caster must not stop a shot away
+        // from it. A long shot already meeting a wall ahead at the caster would reach
+        // through it: it starts behind the caster instead, so it still sweeps the near side.
+        let start = from;
         let mut from = from;
-        for _ in 0..(d.shape.reach() as u32) {
-            if !hits(from) {
-                break;
-            }
-            from += back;
+        if meets(from, true) {
+            let back = (from - to).normalize_or(Vec2::ZERO) * 2.0;
+            from = (0..=(d.shape.reach() as u32))
+                .map(|i| from + back * i as f32)
+                .find(|&p| clear(p))?;
         }
         let n = ((to - from).length() / 2.0).ceil().max(1.0) as u32;
-        let mut last = from;
+        let (mut last, mut stopped) = (from, false);
         for i in 1..=n {
             let p = from + (to - from) * (i as f32 / n as f32);
-            if hits(p) {
-                return last;
+            if meets(p, true) {
+                stopped = true;
+                break;
             }
             last = p;
         }
-        to
+        if from == start && !stopped {
+            return Some(to); // no wall ahead in the way: unchanged (the arena clamp applies)
+        }
+        // A moved spot must be clear of walls behind too and inside the arena, or the
+        // shot is not placed at all.
+        clear(last).then_some(last)
     }
 
     /// Spawns refused because the store was full (hashed).

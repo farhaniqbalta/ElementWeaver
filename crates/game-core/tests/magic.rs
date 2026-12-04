@@ -2420,3 +2420,107 @@ fn a_wall_with_no_room_on_any_side_leaves_the_body_to_push_out_in_bounds() {
         );
     }
 }
+
+// --- PR #17 final follow-up: projectile launch placement ---
+
+/// Steps `ticks`, pressing `slot` along +x every 2 ticks for the first 60 (once if `once`).
+/// Returns whether any projectile launched, and each one that appeared overlapping a wall
+/// or with its centre outside the arena (a launch must be placed clear, or not at all).
+fn launch_placements(w: &mut World, p: EntityId, slot: &str, once: bool) -> (bool, Vec<String>) {
+    let mut seen = std::collections::HashSet::new();
+    let (mut launched, mut bad) = (false, Vec::new());
+    let wall = w.pack().phenomenon("stone_bastion").unwrap();
+    for i in 0..120 {
+        if if once { i == 0 } else { i % 2 == 0 && i < 60 } {
+            press(w, p, slot, Vec2::new(1.0, 0.0));
+        }
+        w.step();
+        let walls: Vec<_> = w
+            .fields()
+            .iter()
+            .filter(|(_, f)| f.def == wall)
+            .map(|(_, f)| (f.pos, f.angle))
+            .collect();
+        let wall_shape = w.pack().phenomenon_def(wall).unwrap().shape;
+        let (cw, ch) = (w.config().width, w.config().height);
+        for (id, f) in w.fields().iter() {
+            let d = w.pack().phenomenon_def(f.def).unwrap();
+            if d.projectile.is_none() || !seen.insert(id) {
+                continue;
+            }
+            launched = true;
+            let across = walls
+                .iter()
+                .any(|&(c, a)| d.shape.overlaps(f.pos, f.angle, &wall_shape, c, a));
+            let outside = !(0.0..=cw).contains(&f.pos.x) || !(0.0..=ch).contains(&f.pos.y);
+            if across || outside {
+                bad.push(format!("tick {i}: {} placed at {:?}", d.name, f.pos));
+            }
+        }
+    }
+    (launched, bad)
+}
+
+#[test]
+fn a_long_shot_between_two_walls_is_never_placed_across_one() {
+    let (mut w, p, start, _) = shipped_strike_world("air", &[]);
+    // Hugging the wall ahead; the back-off would put the column across the one behind.
+    raise_wall(&mut w, start + Vec2::new(55.0, 0.0), 0.0, None);
+    raise_wall(&mut w, start + Vec2::new(-150.0, 0.0), 0.0, None);
+    let (_, bad) = launch_placements(&mut w, p, "strike", false);
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+#[test]
+fn a_backed_off_shot_is_never_clamped_into_a_wall_at_the_arena_edge() {
+    let pack = std::sync::Arc::new(game_core::Pack::from_json(SHIPPED).unwrap());
+    let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
+    let y = w.map().unwrap().player_start.y;
+    let p = w.spawn_actor(pack.archetype("player").unwrap(), Vec2::new(20.0, y));
+    w.set_loadout(p, &[pack.element("air").unwrap()]);
+    raise_wall(&mut w, Vec2::new(75.0, y), 0.0, None);
+    let (_, bad) = launch_placements(&mut w, p, "strike", false);
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+#[test]
+fn a_shot_with_no_clear_launch_position_is_not_placed() {
+    for element in ["fire", "water", "air"] {
+        let (mut w, p, start, _) = shipped_strike_world(element, &[]);
+        // Walls hugging the caster on both sides: no clear spot anywhere along the line.
+        raise_wall(&mut w, start + Vec2::new(55.0, 0.0), 0.0, None);
+        raise_wall(&mut w, start + Vec2::new(-55.0, 0.0), 0.0, None);
+        let (_, bad) = launch_placements(&mut w, p, "strike", false);
+        assert!(bad.is_empty(), "{element}: {bad:?}");
+    }
+}
+
+#[test]
+fn a_charged_fire_ultimate_against_a_wall_stays_on_the_near_side() {
+    let (mut w, p, start, _) = shipped_strike_world("fire", &[]);
+    raise_wall(&mut w, start + Vec2::new(55.0, 0.0), 0.0, None);
+    let behind = w.spawn_actor(
+        w.pack().archetype("dummy").unwrap(),
+        start + Vec2::new(55.0 + 40.0 + 18.0 + 1.0, 0.0),
+    );
+    // Charge the meter by dealing 100 damage to a temporary dummy.
+    let d = w.spawn_actor(
+        w.pack().archetype("dummy").unwrap(),
+        Vec2::new(100.0, 100.0),
+    );
+    let team = w.entity(p).unwrap().team;
+    w.deal_damage(game_core::Hit {
+        target: d,
+        amount: 100,
+        owner: p,
+        owner_team: Some(team),
+        credited: p,
+        meter: true,
+    });
+    w.despawn(d);
+    let before = hp(&w, behind);
+    let (launched, bad) = launch_placements(&mut w, p, "ultimate", true);
+    assert!(launched, "the Ultimate cast");
+    assert!(bad.is_empty(), "{bad:?}");
+    assert_eq!(hp(&w, behind), before, "hit behind the wall");
+}

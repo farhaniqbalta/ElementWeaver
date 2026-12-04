@@ -881,7 +881,10 @@ impl World {
         for (def, from, pos, origin, aim, speed, turn) in spawns {
             let angle = aim.y.atan2(aim.x) + turn;
             let pos = if speed > 0.0 {
-                self.short_of_walls(def, from, pos, angle)
+                match self.short_of_walls(def, from, pos, angle) {
+                    Some(p) => p,
+                    None => continue, // no clear spot: the shot breaks on the wall
+                }
             } else {
                 pos
             };

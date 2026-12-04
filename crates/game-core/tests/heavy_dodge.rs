@@ -256,7 +256,7 @@ fn air_dodge_rides_while_held_and_is_vulnerable_after_the_window() {
 fn air_dodge_dismounts_into_a_strike() {
     let (mut w, p, _) = world("air");
     hold(&mut w, p, "dodge", EAST);
-    steps(&mut w, 4);
+    steps(&mut w, 12); // riding on the channel tick, where the dismount window opens
     tap(&mut w, p, "strike", EAST);
     w.step();
     assert_eq!(action(&w, p).as_deref(), Some("air_strike_1"));
@@ -268,4 +268,56 @@ fn fire_dodge_is_unchanged() {
     tap(&mut w, p, "dodge", EAST);
     w.step();
     assert_eq!(action(&w, p).as_deref(), Some("dodge"));
+}
+
+#[test]
+fn a_held_barrage_keeps_its_rate_while_the_caster_is_bitten() {
+    // Review finding: hitstop on the caster must not fire a re-emission twice.
+    let (mut w, p, start) = world("water");
+    let full = hp(&w, p);
+    hold(&mut w, p, "strike", EAST);
+    put(&mut w, "swarm", start - Vec2::new(30.0, 0.0));
+    let bolt = w.pack().phenomenon("water_bolt").unwrap();
+    let (mut ev, mut last, mut gap, mut most) = (Vec::new(), None::<u64>, u64::MAX, 0);
+    for _ in 0..900 {
+        w.step();
+        w.drain_events(&mut ev);
+        for e in ev.drain(..) {
+            if let game_core::Event::FieldSpawned { def, .. } = e {
+                if def == bolt {
+                    if let Some(l) = last {
+                        gap = gap.min(w.tick() - l);
+                    }
+                    last = Some(w.tick());
+                }
+            }
+        }
+        most = most.max(named(&w, "water_bolt").len());
+    }
+    assert!(hp(&w, p) < full, "the caster was bitten");
+    assert!(gap >= 6, "bolts at most every 6 ticks: {gap}");
+    assert!(most <= 5, "live bolts bounded: {most}");
+}
+
+#[test]
+fn a_held_repeat_strike_does_not_cut_the_air_dodge_short() {
+    let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
+    let mut w = World::from_map(pack.clone(), "graybox", 5)
+        .unwrap()
+        .with_strike_hold(1);
+    let start = w.map().unwrap().player_start;
+    let p = w.spawn_actor(pack.archetype("player").unwrap(), start);
+    w.set_loadout(p, &[pack.element("air").unwrap()]);
+    hold(&mut w, p, "strike", EAST);
+    steps(&mut w, 30);
+    tap(&mut w, p, "dodge", EAST);
+    let mut ride = 0;
+    for _ in 0..12 {
+        w.step();
+        ride += usize::from(action(&w, p).as_deref() == Some("air_dodge"));
+    }
+    assert!(
+        ride >= 9,
+        "the dodge played through its window: {ride} ticks"
+    );
 }

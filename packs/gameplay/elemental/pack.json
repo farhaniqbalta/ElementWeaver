@@ -127,7 +127,7 @@
     { "id": "air_dodge", "windup": 0, "active": 10, "recovery": 6,
       "movement": { "speed_mul": 0.0, "lunge_speed": 420, "lunge_from": 0, "lunge_ticks": 10, "yields": true },
       "channel": { "turn_deg": 6 },
-      "cancels": [ { "from": 0, "to": 15, "into": ["strike", "control", "manipulate", "ultimate"] } ],
+      "cancels": [ { "from": 9, "to": 15, "into": ["strike", "control", "manipulate", "ultimate"] } ],
       "invulnerable": [1, 8], "cooldown": 30, "aim": "movement" },
     { "id": "control_placeholder", "windup": 6, "active": 2, "recovery": 12,
       "hitbox": { "shape": "circle", "offset": 0, "radius": 90, "damage": 4 },

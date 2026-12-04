@@ -646,6 +646,15 @@ impl World {
                 let def = pack.action_def(c.action).expect("pack action");
                 if c.held && def.channel_tick() == Some(c.t) {
                     c.ct += 1;
+                    // Re-arm here, once per channel tick: never again after a hitstop pause.
+                    if let Some(ch) = def.channel {
+                        if ch.rehit_every > 0 && c.ct.is_multiple_of(ch.rehit_every) {
+                            c.hit.clear();
+                        }
+                        if ch.emit_every > 0 && c.ct.is_multiple_of(ch.emit_every) {
+                            c.outputs_done = false;
+                        }
+                    }
                 } else {
                     c.t += 1;
                 }
@@ -718,8 +727,8 @@ impl World {
         let mut starts: Vec<StartRequest> = Vec::new();
         let repeat = self.cfg.strike_hold == 1;
 
-        // Channel ticks (M6.1b): steer toward the held drag or move intent, clear the hit
-        // list and re-arm outputs on their intervals.
+        // Channel ticks (M6.1b): steer toward the held drag or move intent. Rehit and
+        // re-emission re-arm where `ct` advances, at the end of the step.
         for e in self.entities.iter_mut() {
             if e.hitstop > 0 {
                 continue;
@@ -738,14 +747,6 @@ impl World {
             };
             if def.phase_at(cur.t) != Some(Phase::Active) {
                 continue;
-            }
-            if cur.ct > 0 {
-                if ch.rehit_every > 0 && cur.ct.is_multiple_of(ch.rehit_every) {
-                    cur.hit.clear();
-                }
-                if ch.emit_every > 0 && cur.ct.is_multiple_of(ch.emit_every) {
-                    cur.outputs_done = false;
-                }
             }
             let want = match def.aim {
                 AimMode::Movement => intent,

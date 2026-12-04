@@ -131,9 +131,9 @@ const BENCH_SECONDS := 5.0
 const HORDE_WORKLOADS := ["horde300", "horde500", "concentrated300", "dense", "dense_designed", "overlap", "concentrated_force", "horde500_fw", "horde500_ea", "ult500_fw", "ult500_ea"]
 # Quick sweep: only workloads whose content changed since the last device run (the M4
 # workloads are unchanged and already measured), one health-bar mode. ~50 s.
-# Quick mode runs only what changed since the last device run (spec v8: the six moves, plus
-# horde500 as an unchanged regression reference).
-const QUICK_WORKLOADS := ["horde500", "heavy500_fire", "heavy500_water", "heavy500_air", "dodge500_air", "dodge500_earth", "monument500"]
+# Quick mode runs only what changed since the last device run: the Water 08 effect, which
+# horde500_fw's player casts (compare runs with and without --no-water-vfx).
+const QUICK_WORKLOADS := ["horde500_fw"]
 var bench_quick := false
 const HORDE_WARMUP := 3.0
 const HORDE_SECONDS := 20.0

@@ -262,7 +262,7 @@
     { "id": "spitter", "team": "enemy", "motion": "steered",
       "stats": { "max_health": 40, "max_speed": 60, "accel": 500, "radius": 13 },
       "slots": { "strike": "spit" },
-      "ai": { "nav_class": "large", "role": "spitter", "attack_slot": "strike", "attack_range": 260 } }
+      "ai": { "nav_class": "large", "role": "spitter", "attack_slot": "strike", "attack_range": 260, "attack_needs_clear_path": false } }
   ],
   "environment": [ { "kind": "water", "phenomenon": "pool" } ],
   "statuses": [

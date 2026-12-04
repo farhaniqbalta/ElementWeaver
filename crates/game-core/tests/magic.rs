@@ -2524,3 +2524,49 @@ fn a_charged_fire_ultimate_against_a_wall_stays_on_the_near_side() {
     assert!(bad.is_empty(), "{bad:?}");
     assert_eq!(hp(&w, behind), before, "hit behind the wall");
 }
+
+// --- PR #17 owner clarification: ranged enemies keep firing at a wall ---
+
+#[test]
+fn a_spitter_keeps_firing_into_a_stone_bastion_on_its_own() {
+    let (mut w, p, start) = stone_bastion_world(); // wall at +150, standing ~138 more ticks
+    let before = hp(&w, p);
+    // In range (260 edge to edge), the wall squarely between; no commands are sent to it.
+    let s = spawn(&mut w, "spitter", start.x + 280.0, start.y);
+    let (mut fired, mut bolts_stopped) = (false, true);
+    for _ in 0..90 {
+        w.step();
+        let bolts = fields_named(&w, "spit_bolt");
+        fired |= !bolts.is_empty();
+        bolts_stopped &= bolts.iter().all(|b| b.x > start.x + 150.0 - 40.0);
+    }
+    assert!(fired, "the spitter held its fire behind the wall");
+    assert!(bolts_stopped, "a bolt passed the wall");
+    assert_eq!(hp(&w, p), before, "the player behind the wall was hit");
+    assert!(
+        w.entity(s).unwrap().pos.x > start.x + 150.0,
+        "the spitter stayed on its side"
+    );
+}
+
+/// Documents the side effect of `attack_needs_clear_path: false` on spitters: a static
+/// map wall does not stop their bolts (only solid phenomena stop projectiles, M61-D11).
+#[test]
+fn a_spitter_fires_across_a_map_wall_and_its_bolt_passes_it() {
+    // Graybox map wall AABB (300, 500)–(900, 560); the player above it, the spitter below.
+    let pack = std::sync::Arc::new(game_core::Pack::from_json(SHIPPED).unwrap());
+    let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
+    let p = w.spawn_actor(pack.archetype("player").unwrap(), Vec2::new(600.0, 440.0));
+    let before = hp(&w, p);
+    spawn(&mut w, "spitter", 600.0, 640.0);
+    let mut crossed = false;
+    for _ in 0..120 {
+        w.step();
+        crossed |= fields_named(&w, "spit_bolt").iter().any(|b| b.y < 500.0);
+    }
+    assert!(crossed, "no bolt crossed the map wall");
+    assert!(
+        hp(&w, p) < before,
+        "the player behind the map wall was not hit"
+    );
+}

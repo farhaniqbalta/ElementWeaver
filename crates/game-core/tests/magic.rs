@@ -2549,24 +2549,23 @@ fn a_spitter_keeps_firing_into_a_stone_bastion_on_its_own() {
     );
 }
 
-/// Documents the side effect of `attack_needs_clear_path: false` on spitters: a static
-/// map wall does not stop their bolts (only solid phenomena stop projectiles, M61-D11).
+/// A static map wall still holds a spitter back: it walks around instead of firing
+/// through it (map walls do not stop projectiles, so firing would pass through).
 #[test]
-fn a_spitter_fires_across_a_map_wall_and_its_bolt_passes_it() {
+fn a_spitter_does_not_fire_across_a_map_wall() {
     // Graybox map wall AABB (300, 500)–(900, 560); the player above it, the spitter below.
     let pack = std::sync::Arc::new(game_core::Pack::from_json(SHIPPED).unwrap());
     let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
     let p = w.spawn_actor(pack.archetype("player").unwrap(), Vec2::new(600.0, 440.0));
     let before = hp(&w, p);
     spawn(&mut w, "spitter", 600.0, 640.0);
-    let mut crossed = false;
-    for _ in 0..120 {
+    for i in 0..90 {
         w.step();
-        crossed |= fields_named(&w, "spit_bolt").iter().any(|b| b.y < 500.0);
+        let bolts = fields_named(&w, "spit_bolt");
+        assert!(
+            bolts.iter().all(|b| b.y > 560.0),
+            "tick {i}: a bolt crossed: {bolts:?}"
+        );
     }
-    assert!(crossed, "no bolt crossed the map wall");
-    assert!(
-        hp(&w, p) < before,
-        "the player behind the map wall was not hit"
-    );
+    assert_eq!(hp(&w, p), before);
 }

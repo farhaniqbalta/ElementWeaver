@@ -350,15 +350,19 @@ impl World {
         &self.obstacles
     }
 
-    /// Enabled map colliders, then one capsule per live solid field (store order).
-    pub(crate) fn active_colliders(&self) -> Vec<Collider> {
+    /// Enabled map colliders only (no solid phenomena).
+    pub(crate) fn map_colliders(&self) -> Vec<Collider> {
         let cs = self.map().map_or(&[][..], |m| &m.colliders[..]);
-        let mut out: Vec<Collider> = cs
-            .iter()
+        cs.iter()
             .zip(&self.obstacles)
             .filter(|(_, on)| **on)
             .map(|(c, _)| *c)
-            .collect();
+            .collect()
+    }
+
+    /// Enabled map colliders, then one capsule per live solid field (store order).
+    pub(crate) fn active_colliders(&self) -> Vec<Collider> {
+        let mut out = self.map_colliders();
         for (_, f) in self.fields.iter() {
             let Some(d) = self.pack.phenomenon_def(f.def).filter(|d| d.solid) else {
                 continue;

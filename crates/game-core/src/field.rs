@@ -267,32 +267,16 @@ impl World {
             .pack
             .phenomenon_def(def)
             .expect("phenomenon id from this pack");
-        let (source, lifetime, solid, shape) = (d.source, d.lifetime, d.solid, d.shape);
-        let limit = d.max_per_owner as usize;
-        if limit > 0 && origin.owner != EntityId::NONE {
-            // At most `limit` live per owner: the oldest ones end first (serial order).
-            let mut mine: Vec<(u64, FieldId)> = self
-                .fields
-                .iter()
-                .filter(|(_, f)| f.def == def && f.owner == origin.owner)
-                .map(|(id, f)| (f.serial, id))
-                .collect();
-            mine.sort_unstable_by_key(|m| m.0);
-            for &(_, id) in mine.iter().take((mine.len() + 1).saturating_sub(limit)) {
-                self.end_field(id, false);
-            }
+        let (source, lifetime, solid, shape, drag) =
+            (d.source, d.lifetime, d.solid, d.shape, d.drag);
+        // Replacement is atomic: what this spawn would end, ends only if it is placed.
+        let displaced = self.displaced_by(def, origin.owner);
+        if self.fields.len() - displaced.len() >= self.field_cap(source) {
+            self.refused_fields += 1;
+            return None;
         }
-        if source && origin.owner != EntityId::NONE {
-            // One live source per (owner, definition): a new cast ends the old one.
-            let old: Vec<FieldId> = self
-                .fields
-                .iter()
-                .filter(|(_, f)| f.def == def && f.owner == origin.owner)
-                .map(|(id, _)| id)
-                .collect();
-            for id in old {
-                self.end_field(id, false);
-            }
+        for id in displaced {
+            self.end_field(id, false);
         }
         if self.fields.len() >= self.field_cap(source) {
             self.refused_fields += 1;
@@ -321,7 +305,7 @@ impl World {
             lineage: origin.lineage,
             serial: 0,
             draw: None,
-            drag: 0.0,
+            drag,
             push: 0.0,
             hit: Vec::new(),
             attached: false,
@@ -331,6 +315,44 @@ impl World {
             self.clear_rising_wall(shape, pos, angle, origin.owner);
         }
         Some(id)
+    }
+
+    /// Fields a spawn of `def` for `owner` ends first: the owner's oldest beyond
+    /// `max_per_owner` (of `def`, and of what `def` settles into, so the caster's own wall
+    /// never stops the new stone; EH01) and, for a source, the owner's previous one.
+    fn displaced_by(&self, def: PhenomenonId, owner: EntityId) -> Vec<FieldId> {
+        let mut out = Vec::new();
+        if owner == EntityId::NONE {
+            return out;
+        }
+        let d = self.pack.phenomenon_def(def).expect("pack phenomenon");
+        let into = d
+            .settle
+            .and_then(|i| Some((i, self.pack.phenomenon_def(i)?.max_per_owner)));
+        for (def, limit) in [(def, d.max_per_owner)].into_iter().chain(into) {
+            if limit == 0 {
+                continue;
+            }
+            // At most `limit` live per owner: the oldest ones end first (serial order).
+            let mut mine: Vec<(u64, FieldId)> = self
+                .fields
+                .iter()
+                .filter(|(_, f)| f.def == def && f.owner == owner)
+                .map(|(id, f)| (f.serial, id))
+                .collect();
+            mine.sort_unstable_by_key(|m| m.0);
+            let n = (mine.len() + 1).saturating_sub(limit as usize);
+            out.extend(mine.iter().take(n).map(|m| m.1));
+        }
+        if d.source {
+            // One live source per (owner, definition): a new cast ends the old one.
+            for (id, f) in self.fields.iter() {
+                if f.def == def && f.owner == owner && !out.contains(&id) {
+                    out.push(id);
+                }
+            }
+        }
+        out
     }
 
     /// A rising solid field moves bodies it lands on to its far side from the owner, so
@@ -424,6 +446,7 @@ impl World {
         from: Vec2,
         to: Vec2,
         angle: f32,
+        owner: EntityId,
     ) -> Option<Vec2> {
         let Some(d) = self
             .pack
@@ -432,10 +455,13 @@ impl World {
         else {
             return Some(to);
         };
+        // Walls this launch ends (the caster's previous one) do not stop it.
+        let displaced = self.displaced_by(def, owner);
         // (centre, angle, shape, ahead of the caster)
         let walls: Vec<_> = self
             .fields
             .iter()
+            .filter(|(id, _)| !displaced.contains(id))
             .filter_map(|(_, f)| {
                 let w = self.pack.phenomenon_def(f.def).filter(|w| w.solid)?;
                 let (a, b, _) = w.shape.core(f.pos, f.angle);
@@ -449,15 +475,24 @@ impl World {
                 Some((f.pos, f.angle, w.shape, ahead))
             })
             .collect();
-        if walls.is_empty() {
+        // A field that settles into a wall must never start in a map wall either (EH01):
+        // map walls stop it wherever they are, ahead or behind.
+        let map = if d.settle.is_some() {
+            self.map_colliders()
+        } else {
+            Vec::new()
+        };
+        if walls.is_empty() && d.settle.is_none() {
             return Some(to);
         }
-        let meets = |p: Vec2, only_ahead: bool| {
-            walls.iter().any(|&(c, a, s, ahead)| {
-                (ahead || !only_ahead) && d.shape.overlaps(p, angle, &s, c, a)
-            })
-        };
         let (w, h) = (self.cfg.width, self.cfg.height);
+        let meets = |p: Vec2, only_ahead: bool| {
+            (d.settle.is_some() && !shape_in_arena(d.shape, p, angle, w, h))
+                || shape_hits_colliders(d.shape, p, angle, &map)
+                || walls.iter().any(|&(c, a, s, ahead)| {
+                    (ahead || !only_ahead) && d.shape.overlaps(p, angle, &s, c, a)
+                })
+        };
         let clear =
             |p: Vec2| (0.0..=w).contains(&p.x) && (0.0..=h).contains(&p.y) && !meets(p, false);
         // Only walls ahead stop the shot: one behind the caster must not stop a shot away
@@ -466,6 +501,9 @@ impl World {
         let start = from;
         let mut from = from;
         if meets(from, true) {
+            if d.settle.is_some() {
+                return None; // no room in front: a wall must not rise behind the caster
+            }
             let back = (from - to).normalize_or(Vec2::ZERO) * 2.0;
             from = (0..=(d.shape.reach() as u32))
                 .map(|i| from + back * i as f32)
@@ -502,6 +540,37 @@ impl World {
     }
 
     /// Remove a field. `consumed` distinguishes reactions/manipulation from expiry.
+    /// Replaces a settling field with its `settle.into`, at its position and angle and
+    /// with its origin, through the normal spawn path (rising-wall clearing, limits).
+    /// Its own slot is freed first, so a full store still takes the new field.
+    fn settle_field(&mut self, id: FieldId) {
+        let Some(f) = self.fields.get(id) else {
+            return;
+        };
+        let Some(into) = self.pack.phenomenon_def(f.def).and_then(|d| d.settle) else {
+            return;
+        };
+        let (pos, angle) = (f.pos, f.angle);
+        // The replacement's whole shape must fit: inside the arena, clear of map walls and
+        // of solid fields, including walls risen earlier this tick (two stones settling
+        // into one spot: the later one, in id order, leaves no wall).
+        let (w, h) = (self.cfg.width, self.cfg.height);
+        let blocked = self.pack.phenomenon_def(into).is_none_or(|d| {
+            !shape_in_arena(d.shape, pos, angle, w, h)
+                || shape_hits_colliders(d.shape, pos, angle, &self.active_colliders())
+        });
+        let origin = Origin {
+            owner: f.owner,
+            owner_team: f.owner_team,
+            credited: f.credited,
+            lineage: f.lineage,
+        };
+        self.end_field(id, false);
+        if !blocked {
+            self.spawn_field_oriented(into, pos, angle, origin);
+        }
+    }
+
     pub fn end_field(&mut self, id: FieldId, consumed: bool) -> bool {
         match self.fields.remove(id) {
             Some(f) => {
@@ -586,6 +655,9 @@ impl World {
                 d.solid.then_some((f.pos, f.angle, d.shape))
             })
             .collect();
+        // Settling fields also stop in front of map walls (EH01).
+        let map_walls = self.map_colliders();
+        let mut settling: Vec<FieldId> = Vec::new();
         // Attraction wells: (centre, angle, shape, pull, team, own id)
         let mut wells: Vec<(
             Vec2,
@@ -662,7 +734,26 @@ impl World {
                 ));
             }
             let to = f.pos + f.vel * crate::clock::DT;
-            f.pos = Vec2::new(to.x.clamp(0.0, w), to.y.clamp(0.0, h));
+            if def.settle.is_some() {
+                // Stops at its last clear position: in front of a wall, at the arena edge,
+                // or at rest; then it is replaced where it stands.
+                // The arena edge is a wall too: the replacement must fit wholly inside,
+                // or bodies between it and the edge have nowhere to go.
+                let blocked = !shape_in_arena(def.shape, to, f.angle, w, h)
+                    || solids
+                        .iter()
+                        .any(|(c, a, s)| def.shape.overlaps(to, f.angle, s, *c, *a))
+                    || shape_hits_colliders(def.shape, to, f.angle, &map_walls);
+                if !blocked {
+                    f.pos = to;
+                }
+                if blocked || f.vel == Vec2::ZERO {
+                    f.vel = Vec2::ZERO;
+                    settling.push(id);
+                }
+            } else {
+                f.pos = Vec2::new(to.x.clamp(0.0, w), to.y.clamp(0.0, h));
+            }
             // A travelling source that reaches the arena edge is over: it stops emitting
             // and lives one more tick, so this tick's hits still land.
             let walled = def.source && def.projectile.is_some() && f.pos != to;
@@ -711,7 +802,13 @@ impl World {
             if !def.permanent {
                 f.remaining = f.remaining.saturating_sub(1);
                 if f.remaining == 0 {
-                    expired.push(id);
+                    if def.settle.is_some() {
+                        if !settling.contains(&id) {
+                            settling.push(id);
+                        }
+                    } else {
+                        expired.push(id);
+                    }
                 }
             }
             if def.turns_projectiles {
@@ -749,6 +846,7 @@ impl World {
                 let def = pack.phenomenon_def(f.def).expect("pack phenomenon");
                 if def.projectile.is_none()
                     || def.source
+                    || settling.contains(&id) // stopped: keeps its caster's side
                     || f.owner_team == team
                     || !shape.touches(c, angle, f.pos, 0.0)
                 {
@@ -814,9 +912,27 @@ impl World {
                 credited: f.credited,
                 lineage: f.lineage,
             };
-            let dir = f.vel.normalize_or(Vec2::from_angle(f.angle));
+            let fwd = f.vel.normalize_or(Vec2::from_angle(f.angle));
+            let axis = Vec2::from_angle(f.angle);
+            let half = match def.shape {
+                crate::phenomena::Shape::Line { length, .. } => length * 0.5,
+                crate::phenomena::Shape::Circle { radius } => radius,
+            };
             for &i in touched.iter().take(room) {
                 let target = self.entities.id_at(i).expect("live");
+                let mut dir = fwd;
+                if pr.impulse_spread_deg > 0.0 {
+                    // Outward from the centre line, by the target's share of the half-length.
+                    let pos = self.entities.by_index(i).expect("live").pos;
+                    let frac = ((pos - f.pos).dot(axis) / half.max(1e-3)).clamp(-1.0, 1.0);
+                    let side = if axis.dot(Vec2::new(-fwd.y, fwd.x)) >= 0.0 {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                    let a = pr.impulse_spread_deg.to_radians() * frac * side;
+                    dir = Vec2::from_angle(fwd.y.atan2(fwd.x) + a);
+                }
                 proj_hits.push((fid, target, pr, dir, origin, def.meter));
             }
         }
@@ -842,8 +958,22 @@ impl World {
                 _ => true,
             };
             if spent {
-                self.end_field(fid, true);
+                if self.fields.get(fid).is_some_and(|f| {
+                    pack.phenomenon_def(f.def)
+                        .is_some_and(|d| d.settle.is_some())
+                }) {
+                    if !settling.contains(&fid) {
+                        settling.push(fid);
+                    }
+                } else {
+                    self.end_field(fid, true);
+                }
             }
+        }
+        // Settling after every projectile hit of this tick: a stopping field's final
+        // impact lands before its wall rises (hit history and credit unchanged).
+        for id in settling {
+            self.settle_field(id);
         }
         // Attraction: bodies inside a well move toward its centre at least at pull / mass;
         // movable fields (those with on_carry) drift toward it at `pull` (no new reaction
@@ -1057,5 +1187,51 @@ impl World {
         for hit in status_hits {
             self.deal_damage(hit);
         }
+    }
+}
+
+/// Whether `shape` at (`pos`, `angle`) overlaps any collider (exact capsule test).
+fn shape_hits_colliders(
+    shape: crate::phenomena::Shape,
+    pos: Vec2,
+    angle: f32,
+    colliders: &[crate::map::Collider],
+) -> bool {
+    let (a, b, t) = shape.core(pos, angle);
+    colliders.iter().any(|c| c.overlaps_capsule(a, b, t))
+}
+
+/// Whether `shape` at (`pos`, `angle`) lies wholly inside a `w` × `h` arena.
+fn shape_in_arena(shape: crate::phenomena::Shape, pos: Vec2, angle: f32, w: f32, h: f32) -> bool {
+    let (a, b, t) = shape.core(pos, angle);
+    [a, b]
+        .iter()
+        .all(|p| (t..=w - t).contains(&p.x) && (t..=h - t).contains(&p.y))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::map::Collider;
+    use crate::phenomena::Shape;
+
+    #[test]
+    fn shape_hits_colliders_catches_a_grazing_corner() {
+        // Core (-130,0)..(130,0), radius 40. A box corner 39.5 px from the core, midway
+        // between where a sampled check would place circles (every 20 px from -130).
+        let line = Shape::Line {
+            length: 260.0,
+            width: 80.0,
+        };
+        let corner = Collider::Aabb {
+            min: [-120.5, 39.5],
+            max: [-119.5, 60.0],
+        };
+        assert!(shape_hits_colliders(line, Vec2::ZERO, 0.0, &[corner]));
+        let clear = Collider::Aabb {
+            min: [-120.5, 40.5],
+            max: [-119.5, 60.0],
+        };
+        assert!(!shape_hits_colliders(line, Vec2::ZERO, 0.0, &[clear]));
     }
 }

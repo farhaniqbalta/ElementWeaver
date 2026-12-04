@@ -416,3 +416,279 @@ fn a_wall_rising_on_the_landing_point_mid_leap_still_lands_clear() {
         assert!(in_arena(&w, p));
     }
 }
+
+// --- EH01 Monument Drive ---
+
+/// Hold Strike long enough for the hold upgrade, then let go.
+fn cast_monument(w: &mut World, p: EntityId, aim: Vec2) {
+    hold(w, p, "strike", aim);
+    steps(w, 20);
+    release(w, p, "strike");
+}
+
+fn walls_of(w: &World, name: &str) -> Vec<game_core::field::Field> {
+    let def = w.pack().phenomenon(name).unwrap();
+    w.fields()
+        .iter()
+        .filter(|(_, f)| f.def == def)
+        .map(|(_, f)| f.clone())
+        .collect()
+}
+
+#[test]
+fn earth_heavy_drives_a_monument_and_leaves_a_wall() {
+    let (mut w, p, start) = world("earth");
+    // Past the Earth light strike's reach (it rolls out to 220 px before the upgrade).
+    let ds: Vec<_> = [(300.0, 0.0), (340.0, 90.0)]
+        .iter()
+        .map(|&(x, y)| put(&mut w, "dummy", start + Vec2::new(x, y)))
+        .collect();
+    let full = hp(&w, ds[0]);
+    cast_monument(&mut w, p, EAST);
+    steps(&mut w, 10); // the heavy's 12-tick windup ends after the hold upgrade
+    assert_eq!(
+        walls_of(&w, "monument").len(),
+        1,
+        "the monument is travelling"
+    );
+    steps(&mut w, 110);
+    for &d in &ds {
+        assert_eq!(full - hp(&w, d), 30, "hit once");
+    }
+    assert!(walls_of(&w, "monument").is_empty());
+    let walls = walls_of(&w, "monument_wall");
+    assert_eq!(walls.len(), 1, "it settled into a wall");
+    let ahead = walls[0].pos.x - start.x;
+    assert!(
+        (380.0..=500.0).contains(&ahead),
+        "about 400 px out: {ahead}"
+    );
+    assert_eq!(walls[0].owner, p);
+}
+
+#[test]
+fn earth_heavy_throws_rushers_aside() {
+    let (mut w, p, start) = world("earth");
+    let at = |dy: f32| start + Vec2::new(300.0, dy); // past the light strike's reach
+    let (mid, top, bottom) = (
+        put(&mut w, "rusher", at(0.0)),
+        put(&mut w, "rusher", at(-100.0)),
+        put(&mut w, "rusher", at(100.0)),
+    );
+    cast_monument(&mut w, p, EAST);
+    // Furthest sideways displacement over the impact (their AI then walks them back).
+    let (mut up, mut down, mut mid_side) = (0.0f32, 0.0f32, 0.0f32);
+    for _ in 0..30 {
+        w.step();
+        let y = |e: EntityId| w.entity(e).unwrap().pos.y - start.y;
+        up = up.min(y(top) + 100.0);
+        down = down.max(y(bottom) - 100.0);
+        mid_side = mid_side.max(y(mid).abs());
+    }
+    assert!(up < -10.0, "top thrown up: {up}");
+    assert!(down > 10.0, "bottom thrown down: {down}");
+    assert!(
+        mid_side < down.min(-up),
+        "middle mostly forward: {mid_side}"
+    );
+}
+
+#[test]
+fn earth_heavy_stops_in_front_of_stone_bastion() {
+    let (mut w, p, start) = world("earth");
+    let def = w.pack().phenomenon("stone_bastion").unwrap();
+    let bastion = start + Vec2::new(300.0, 0.0);
+    w.spawn_field_oriented(
+        def,
+        bastion,
+        std::f32::consts::FRAC_PI_2,
+        Origin::ENVIRONMENT,
+    )
+    .unwrap();
+    cast_monument(&mut w, p, EAST);
+    steps(&mut w, 120);
+    let walls = walls_of(&w, "monument_wall");
+    assert_eq!(walls.len(), 1);
+    assert!(
+        walls[0].pos.x <= bastion.x - 75.0 + 0.01,
+        "in front: {}",
+        walls[0].pos.x - start.x
+    );
+}
+
+#[test]
+fn a_second_monument_replaces_the_first_wall() {
+    let (mut w, p, _) = world("earth");
+    cast_monument(&mut w, p, EAST);
+    steps(&mut w, 100);
+    cast_monument(&mut w, p, Vec2::new(0.0, 1.0));
+    steps(&mut w, 100);
+    let walls = walls_of(&w, "monument_wall");
+    assert_eq!(walls.len(), 1, "one wall per caster");
+    // East cast: a vertical wall; south cast: a horizontal one.
+    assert!(
+        walls[0].angle.cos().abs() > 0.999,
+        "the newer (southward-cast) wall stands"
+    );
+}
+
+/// Whether a field's capsule overlaps any map collider (sampled along its core).
+fn overlaps_map(w: &World, f: &game_core::field::Field) -> bool {
+    let axis = Vec2::from_angle(f.angle);
+    (0..=18).any(|i| {
+        let p = f.pos + axis * (-90.0 + 10.0 * i as f32);
+        w.map()
+            .unwrap()
+            .colliders
+            .iter()
+            .any(|c| c.push_out(p, 35.0).is_some())
+    })
+}
+
+fn monument_at(at: Vec2, aim: Vec2) -> (World, EntityId) {
+    let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
+    let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
+    let p = w.spawn_actor(pack.archetype("player").unwrap(), at);
+    w.set_loadout(p, &[pack.element("earth").unwrap()]);
+    cast_monument(&mut w, p, aim);
+    (w, p)
+}
+
+#[test]
+fn a_point_blank_monument_places_nothing() {
+    // graybox bar: x 300..900, y 500..560; the player just below it, casting north.
+    let (mut w, _) = monument_at(Vec2::new(600.0, 576.0), Vec2::new(0.0, -1.0));
+    for _ in 0..120 {
+        w.step();
+        assert!(walls_of(&w, "monument").is_empty() && walls_of(&w, "monument_wall").is_empty());
+    }
+}
+
+#[test]
+fn a_monument_cast_too_close_along_a_corridor_wall_places_nothing() {
+    // 90 px below the bar, casting east: the monument's ends would reach into it.
+    let (mut w, _) = monument_at(Vec2::new(450.0, 650.0), EAST);
+    for _ in 0..120 {
+        w.step();
+        assert!(walls_of(&w, "monument").is_empty() && walls_of(&w, "monument_wall").is_empty());
+    }
+}
+
+#[test]
+fn a_monument_fits_a_corridor_140_px_from_its_wall() {
+    let (mut w, _) = monument_at(Vec2::new(450.0, 700.0), EAST);
+    steps(&mut w, 120);
+    let walls = walls_of(&w, "monument_wall");
+    assert_eq!(walls.len(), 1);
+    assert!(
+        walls[0].pos.x - 450.0 > 350.0,
+        "travelled: {:?}",
+        walls[0].pos
+    );
+    assert!(!overlaps_map(&w, &walls[0]));
+}
+
+#[test]
+fn a_second_monument_travels_its_full_distance() {
+    let (mut w, p, _) = world("earth");
+    cast_monument(&mut w, p, EAST);
+    steps(&mut w, 100);
+    let first = walls_of(&w, "monument_wall")[0].pos;
+    cast_monument(&mut w, p, EAST);
+    steps(&mut w, 10);
+    assert!(
+        walls_of(&w, "monument_wall").is_empty(),
+        "the old wall ends at launch"
+    );
+    steps(&mut w, 100);
+    let walls = walls_of(&w, "monument_wall");
+    assert_eq!(walls.len(), 1);
+    assert!(
+        (walls[0].pos.x - first.x).abs() < 20.0,
+        "{:?} vs {:?}",
+        walls[0].pos,
+        first
+    );
+}
+
+// --- PR #20 hardening: launch atomicity and saturation ---
+
+/// Fills the store to its absolute limit with long-lived environment sources, far away.
+fn fill_with_sources(w: &mut World) {
+    let torrent = w.pack().phenomenon("torrent").unwrap();
+    let far = Vec2::new(150.0, 1450.0);
+    while w
+        .spawn_field_oriented(torrent, far, 0.0, Origin::ENVIRONMENT)
+        .is_some()
+    {}
+}
+
+#[test]
+fn a_refused_monument_launch_keeps_the_previous_wall() {
+    let (mut w, p, _) = world("earth");
+    cast_monument(&mut w, p, EAST);
+    steps(&mut w, 100);
+    let wall = walls_of(&w, "monument_wall")[0].serial;
+    // Sources fill the reserved slots too: no non-source field can be placed.
+    fill_with_sources(&mut w);
+    let refused = w.refused_fields();
+    cast_monument(&mut w, p, Vec2::new(0.0, 1.0));
+    steps(&mut w, 12);
+    assert!(w.refused_fields() > refused, "the launch was refused");
+    assert!(walls_of(&w, "monument").is_empty());
+    let walls: Vec<_> = walls_of(&w, "monument_wall")
+        .iter()
+        .map(|f| f.serial)
+        .collect();
+    assert_eq!(walls, vec![wall], "the previous wall still stands");
+}
+
+#[test]
+fn a_full_non_source_store_still_launches_by_replacing_the_wall() {
+    let (mut w, p, _) = world("earth");
+    cast_monument(&mut w, p, EAST);
+    steps(&mut w, 100);
+    let wall = walls_of(&w, "monument_wall")[0].serial;
+    // Fill exactly to the non-source cap: only the old wall's own slot can make room.
+    let steam = w.pack().phenomenon("steam").unwrap();
+    while w.fields().len() < w.field_cap(false) {
+        w.spawn_field_oriented(steam, Vec2::new(150.0, 1450.0), 0.0, Origin::ENVIRONMENT);
+    }
+    cast_monument(&mut w, p, Vec2::new(0.0, 1.0));
+    steps(&mut w, 12);
+    assert_eq!(walls_of(&w, "monument").len(), 1, "launched");
+    assert!(walls_of(&w, "monument_wall")
+        .iter()
+        .all(|f| f.serial != wall));
+}
+
+#[test]
+fn a_monument_settling_into_a_source_saturated_store_leaves_no_wall() {
+    // Reserved slots belong to sources: a wall is never placed in them.
+    let (mut w, p, _) = world("earth");
+    cast_monument(&mut w, p, EAST);
+    steps(&mut w, 14);
+    assert_eq!(walls_of(&w, "monument").len(), 1);
+    fill_with_sources(&mut w);
+    steps(&mut w, 110);
+    assert!(walls_of(&w, "monument").is_empty(), "the stone ended");
+    assert!(walls_of(&w, "monument_wall").is_empty());
+}
+
+#[test]
+fn a_point_blank_recast_beside_your_own_wall_launches() {
+    // East edge of graybox (2400 wide): the first stone stops at once against the edge.
+    let (mut w, p) = monument_at(Vec2::new(2300.0, 300.0), EAST);
+    steps(&mut w, 30);
+    let first = walls_of(&w, "monument_wall");
+    assert_eq!(first.len(), 1);
+    // The player's own capsule-sized spot overlaps that wall: only launching ends it.
+    cast_monument(&mut w, p, EAST);
+    steps(&mut w, 30);
+    let walls = walls_of(&w, "monument_wall");
+    assert_eq!(walls.len(), 1);
+    assert_ne!(
+        walls[0].serial, first[0].serial,
+        "a new wall replaced the old one"
+    );
+}

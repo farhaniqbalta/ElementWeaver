@@ -20,6 +20,7 @@ enum Case {
     AirHeavyCrowdedFields,
     AirDodgeRide,
     EarthDodgeWalls,
+    EarthMonument,
 }
 
 #[derive(Default)]
@@ -37,6 +38,14 @@ struct Tally {
     wind: u64,
     /// Times a finished Earth leap left the player inside a wall.
     stuck: u32,
+    /// EH01: stones launched, walls settled, most standing at once, and bodies found
+    /// inside one.
+    launched: u32,
+    settled: u32,
+    /// Spawns of any field refused because the store was full.
+    capacity_refused: u64,
+    peak_walls: usize,
+    inside: u32,
     tick_us: Vec<f32>,
 }
 
@@ -58,7 +67,10 @@ fn run(case: Case, ticks: u64) -> Tally {
         Case::AirHeavyCrowdedFields => ("air", "strike", "air_strike_heavy"),
         Case::AirDodgeRide => ("air", "dodge", "air_dodge"),
         Case::EarthDodgeWalls => ("earth", "dodge", "earth_dodge"),
+        Case::EarthMonument => ("earth", "strike", "earth_strike_heavy"),
     };
+    let monument_wall = pack.phenomenon("monument_wall").unwrap();
+    let monument = pack.phenomenon("monument").unwrap();
     w.set_loadout(p, &[pack.element(element).unwrap()]);
     let slot = pack.slot(slot).unwrap();
     let wall = pack.phenomenon("stone_bastion").unwrap();
@@ -97,6 +109,20 @@ fn run(case: Case, ticks: u64) -> Tally {
                             aim_y: ahead.y,
                         },
                     );
+                    send(&mut w, CommandKind::SlotRelease { slot });
+                }
+            }
+            Case::EarthMonument => {
+                // A heavy every 60 ticks (held 20 for the upgrade), aimed around the player.
+                if tick % 60 == 0 {
+                    let aim = CommandKind::SlotPress {
+                        slot,
+                        aim_x: turn.x,
+                        aim_y: turn.y,
+                    };
+                    send(&mut w, aim);
+                }
+                if tick % 60 == 20 {
                     send(&mut w, CommandKind::SlotRelease { slot });
                 }
             }
@@ -142,6 +168,8 @@ fn run(case: Case, ticks: u64) -> Tally {
                     t.starts += u32::from(pack.action_def(action).unwrap().name == expect);
                 }
                 Event::Damaged { credited, .. } if credited == p => t.hits_dealt += 1,
+                Event::FieldSpawned { def, .. } if def == monument_wall => t.settled += 1,
+                Event::FieldSpawned { def, .. } if def == monument => t.launched += 1,
                 _ => {}
             }
         }
@@ -162,8 +190,28 @@ fn run(case: Case, ticks: u64) -> Tally {
             .filter(|(_, f)| projectiles.contains(&f.def))
             .count();
         t.peak_projectiles = t.peak_projectiles.max(live);
+        if case == Case::EarthMonument {
+            let walls: Vec<_> = w
+                .fields()
+                .iter()
+                .filter(|(_, f)| f.def == monument_wall)
+                .collect();
+            t.peak_walls = t.peak_walls.max(walls.len());
+            // Every tick, outside the timed step.
+            for (_, e) in w.entities().iter() {
+                t.inside += walls
+                    .iter()
+                    .filter(|(_, f)| {
+                        let axis = Vec2::from_angle(f.angle);
+                        let along = (e.pos - f.pos).dot(axis).clamp(-90.0, 90.0);
+                        (e.pos - (f.pos + axis * along)).length() < 35.0 + e.radius() - 0.5
+                    })
+                    .count() as u32;
+            }
+        }
         t.peak_enemies = t.peak_enemies.max(w.entities().len().saturating_sub(1));
     }
+    t.capacity_refused = w.refused_fields();
     t.hash = w.state_hash();
     t
 }
@@ -191,17 +239,29 @@ fn heavies_and_dodges_under_a_500_horde_replay() {
         Case::AirHeavyCrowdedFields,
         Case::AirDodgeRide,
         Case::EarthDodgeWalls,
+        Case::EarthMonument,
     ] {
         let mut t = run(case, ticks);
         let again = run(case, ticks);
         t.tick_us.sort_by(f32::total_cmp);
         let q = |p: f32| t.tick_us[((t.tick_us.len() - 1) as f32 * p) as usize];
         println!(
-            "m61b_stress {case:?} ticks={ticks} in_action={} starts={} hits={} wind={} peak_fields={} peak_projectiles={} peak_enemies={} stuck={} tick_us p50={:.0} p99={:.0} max={:.0} hash={:016x} replay={}",
+            "m61b_stress {case:?} ticks={ticks} in_action={} starts={} hits={} wind={} launched={} rejected_no_room={} capacity_refused={} settled={} peak_walls={} inside={} peak_fields={} peak_projectiles={} peak_enemies={} stuck={} tick_us p50={:.0} p99={:.0} max={:.0} hash={:016x} replay={}",
             t.in_action,
             t.starts,
             t.hits_dealt,
             t.wind,
+            t.launched,
+            // EH01: a cast that launched nothing, less any the store refused.
+            if case == Case::EarthMonument {
+                (u64::from(t.starts.saturating_sub(t.launched))).saturating_sub(t.capacity_refused)
+            } else {
+                0
+            },
+            t.capacity_refused,
+            t.settled,
+            t.peak_walls,
+            t.inside,
             t.peak_fields,
             t.peak_projectiles,
             t.peak_enemies,
@@ -221,6 +281,26 @@ fn heavies_and_dodges_under_a_500_horde_replay() {
                     t.starts
                 );
                 assert_eq!(t.stuck, 0, "{case:?}: a leap ended inside a wall");
+            }
+            Case::EarthMonument => {
+                assert!(
+                    t.starts as u64 >= ticks / 60 - 1,
+                    "{case:?}: casts {}",
+                    t.starts
+                );
+                // A cast with no room in front places nothing; every stone launched settles.
+                assert!(
+                    t.launched * 2 >= t.starts,
+                    "{case:?}: launched {}",
+                    t.launched
+                );
+                assert!(
+                    t.settled + 1 >= t.launched,
+                    "{case:?}: settled {}",
+                    t.settled
+                );
+                assert_eq!(t.peak_walls, 1, "{case:?}: one wall per caster");
+                assert_eq!(t.inside, 0, "{case:?}: a body inside a monument wall");
             }
             _ => {
                 // Held from tick 0: only the hold-upgrade lead-in (strike_1 + windup)

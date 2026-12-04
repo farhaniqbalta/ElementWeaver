@@ -268,6 +268,20 @@ impl World {
             .phenomenon_def(def)
             .expect("phenomenon id from this pack");
         let (source, lifetime, solid, shape) = (d.source, d.lifetime, d.solid, d.shape);
+        let limit = d.max_per_owner as usize;
+        if limit > 0 && origin.owner != EntityId::NONE {
+            // At most `limit` live per owner: the oldest ones end first (serial order).
+            let mut mine: Vec<(u64, FieldId)> = self
+                .fields
+                .iter()
+                .filter(|(_, f)| f.def == def && f.owner == origin.owner)
+                .map(|(id, f)| (f.serial, id))
+                .collect();
+            mine.sort_unstable_by_key(|m| m.0);
+            for &(_, id) in mine.iter().take((mine.len() + 1).saturating_sub(limit)) {
+                self.end_field(id, false);
+            }
+        }
         if source && origin.owner != EntityId::NONE {
             // One live source per (owner, definition): a new cast ends the old one.
             let old: Vec<FieldId> = self
@@ -587,6 +601,9 @@ impl World {
             f32,
             Option<TeamId>,
         )> = Vec::new();
+        // Flows that also carry movable fields: (position, angle, shape, direction, speed, own id)
+        let mut field_flows: Vec<(Vec2, f32, crate::phenomena::Shape, Vec2, f32, FieldId)> =
+            Vec::new();
         for &id in &ids {
             let f = self.fields.get_mut(id).expect("live");
             let def = pack.phenomenon_def(f.def).expect("pack phenomenon");
@@ -619,6 +636,16 @@ impl World {
                     f.vel.normalize_or(Vec2::ZERO),
                     f.push,
                     f.owner_team,
+                ));
+            }
+            if def.flow_fields {
+                field_flows.push((
+                    f.pos,
+                    f.angle,
+                    def.shape,
+                    Vec2::from_angle(f.angle),
+                    def.flow,
+                    id,
                 ));
             }
             if def.flow > 0.0 {
@@ -877,6 +904,30 @@ impl World {
                 let along = e.vel.dot(dir);
                 if along < target {
                     e.vel += dir * (target - along);
+                }
+            }
+        }
+
+        // Field flows (M6.1b): movable fields inside drift along the flow. Projectiles,
+        // sources and fields being drawn are left alone.
+        for (pos, angle, shape, dir, speed, own) in field_flows {
+            let movable: Vec<FieldId> = self
+                .fields
+                .iter()
+                .filter(|(id, f)| {
+                    *id != own
+                        && f.draw.is_none()
+                        && pack.phenomenon_def(f.def).is_some_and(|d| {
+                            d.on_carry.is_some() && d.projectile.is_none() && !d.source
+                        })
+                        && shape.touches(pos, angle, f.pos, 0.0)
+                })
+                .map(|(id, _)| id)
+                .collect();
+            for id in movable {
+                if let Some(f) = self.fields.get_mut(id) {
+                    let to = f.pos + dir * (speed * crate::clock::DT);
+                    f.pos = Vec2::new(to.x.clamp(0.0, w), to.y.clamp(0.0, h));
                 }
             }
         }

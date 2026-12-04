@@ -293,6 +293,12 @@ pub struct PhenomenonDef {
     /// A wall while it lives: blocks bodies, navigation and projectile fields (E04,
     /// M61-D11). Never moves.
     pub solid: bool,
+    /// `flow` also carries movable fields (those with `on_carry`; never projectiles or
+    /// sources) at `flow` px/s (M6.1b, Air heavy). Off: flow moves bodies only.
+    pub flow_fields: bool,
+    /// Live fields of this definition per owner; a new one ends the owner's oldest
+    /// (0 = no limit; environment fields are never limited).
+    pub max_per_owner: u32,
 }
 
 #[derive(Deserialize)]
@@ -387,6 +393,10 @@ pub(crate) struct RawPhenomenon {
     turns_projectiles: bool,
     #[serde(default)]
     solid: bool,
+    #[serde(default)]
+    flow_fields: bool,
+    #[serde(default)]
+    max_per_owner: u32,
 }
 
 /// Resolve tag names to a mask, reporting unknown names.
@@ -573,6 +583,9 @@ pub(crate) fn build_phenomena(
             if !(0.0..=5000.0).contains(&p.flow) || !(0.0..=5000.0).contains(&p.pull) {
                 errors.push(format!("{at}: flow and pull in [0, 5000]"));
             }
+            if (p.flow_fields && p.flow <= 0.0) || p.max_per_owner > 64 {
+                errors.push(format!("{at}: flow_fields needs flow > 0; max_per_owner <= 64"));
+            }
             PhenomenonDef {
                 on_carry: p.on_carry,
                 projectile: p.projectile,
@@ -584,6 +597,8 @@ pub(crate) fn build_phenomena(
                 swirl: p.swirl,
                 turns_projectiles: p.turns_projectiles,
                 solid: p.solid,
+                flow_fields: p.flow_fields,
+                max_per_owner: p.max_per_owner,
                 emit: p
                     .emit
                     .iter()

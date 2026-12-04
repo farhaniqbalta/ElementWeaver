@@ -12,7 +12,12 @@ use std::sync::Arc;
 const EXTRA: &str = r#""phenomena": [
     { "id": "bolt", "shape": { "circle": { "radius": 8 } }, "lifetime": 30,
       "projectile": { "damage": 1 } },
-    { "id": "gust", "shape": { "line": { "length": 100, "width": 40 } }, "lifetime": 20, "flow": 100 },"#;
+    { "id": "gust", "shape": { "line": { "length": 100, "width": 40 } }, "lifetime": 20, "flow": 100 },
+    { "id": "breath", "shape": { "line": { "length": 400, "width": 200 } }, "lifetime": 600,
+      "flow": 120, "flow_fields": true },
+    { "id": "carried_bolt", "shape": { "circle": { "radius": 10 } }, "lifetime": 600,
+      "projectile": { "damage": 1 }, "on_carry": { "speed": 300 } },
+    { "id": "puddle", "shape": { "circle": { "radius": 30 } }, "lifetime": 600, "max_per_owner": 1 },"#;
 
 fn world_with(action: &str) -> World {
     let json = TEST_PACK_JSON
@@ -377,4 +382,70 @@ fn attached_outputs_are_validated() {
     assert!(pack_error(&launched).contains("attach"));
     let at_point = WIND.replace(r#""at": "actor""#, r#""at": "aim_point""#);
     assert!(pack_error(&at_point).contains("attach"));
+}
+
+// --- Task 3: flow that moves fields, per-owner limit ---
+
+use game_core::field::Origin;
+
+fn place(w: &mut World, name: &str, x: f32, y: f32, origin: Origin) -> game_core::field::FieldId {
+    let def = w.pack().phenomenon(name).unwrap();
+    w.spawn_field_oriented(def, Vec2::new(x, y), 0.0, origin)
+        .unwrap()
+}
+
+fn pos_of(w: &World, id: game_core::field::FieldId) -> Vec2 {
+    w.fields().get(id).unwrap().pos
+}
+
+#[test]
+fn flow_fields_moves_mobile_fields_not_projectiles() {
+    let mut w = world_with(BEAM);
+    place(&mut w, "breath", 500.0, 500.0, Origin::ENVIRONMENT);
+    let steam = place(&mut w, "steam", 450.0, 500.0, Origin::ENVIRONMENT);
+    let bolt = place(&mut w, "carried_bolt", 450.0, 540.0, Origin::ENVIRONMENT);
+    steps(&mut w, 30);
+    let moved = pos_of(&w, steam).x - 450.0;
+    assert!(
+        (moved - 60.0).abs() < 3.0,
+        "steam carried at flow 120 px/s: {moved}"
+    );
+    assert_eq!(
+        pos_of(&w, bolt),
+        Vec2::new(450.0, 540.0),
+        "projectiles are not pushed"
+    );
+}
+
+#[test]
+fn plain_flow_still_leaves_fields_alone() {
+    // The A04 cyclone and crosswind keep their behaviour: flow without flow_fields.
+    let mut w = world_with(BEAM);
+    place(&mut w, "gust", 500.0, 500.0, Origin::ENVIRONMENT);
+    let steam = place(&mut w, "steam", 480.0, 500.0, Origin::ENVIRONMENT);
+    steps(&mut w, 15);
+    assert_eq!(pos_of(&w, steam), Vec2::new(480.0, 500.0));
+}
+
+#[test]
+fn max_per_owner_ends_the_oldest() {
+    let mut w = world_with(BEAM);
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    let team = w.entity(p).unwrap().team;
+    let mine = Origin {
+        owner: p,
+        owner_team: Some(team),
+        credited: p,
+        lineage: 0,
+    };
+    let first = place(&mut w, "puddle", 100.0, 100.0, mine);
+    let second = place(&mut w, "puddle", 300.0, 100.0, mine);
+    place(&mut w, "puddle", 600.0, 600.0, Origin::ENVIRONMENT);
+    assert!(w.fields().get(first).is_none(), "the older one ended");
+    assert!(w.fields().get(second).is_some());
+    assert_eq!(
+        of(&w, "puddle").len(),
+        2,
+        "other owners are not limited by it"
+    );
 }

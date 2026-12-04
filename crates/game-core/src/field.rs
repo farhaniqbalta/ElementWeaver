@@ -267,7 +267,8 @@ impl World {
             .pack
             .phenomenon_def(def)
             .expect("phenomenon id from this pack");
-        let (source, lifetime, solid, shape) = (d.source, d.lifetime, d.solid, d.shape);
+        let (source, lifetime, solid, shape, drag) =
+            (d.source, d.lifetime, d.solid, d.shape, d.drag);
         let limit = d.max_per_owner as usize;
         if limit > 0 && origin.owner != EntityId::NONE {
             // At most `limit` live per owner: the oldest ones end first (serial order).
@@ -321,7 +322,7 @@ impl World {
             lineage: origin.lineage,
             serial: 0,
             draw: None,
-            drag: 0.0,
+            drag,
             push: 0.0,
             hit: Vec::new(),
             attached: false,
@@ -814,9 +815,27 @@ impl World {
                 credited: f.credited,
                 lineage: f.lineage,
             };
-            let dir = f.vel.normalize_or(Vec2::from_angle(f.angle));
+            let fwd = f.vel.normalize_or(Vec2::from_angle(f.angle));
+            let axis = Vec2::from_angle(f.angle);
+            let half = match def.shape {
+                crate::phenomena::Shape::Line { length, .. } => length * 0.5,
+                crate::phenomena::Shape::Circle { radius } => radius,
+            };
             for &i in touched.iter().take(room) {
                 let target = self.entities.id_at(i).expect("live");
+                let mut dir = fwd;
+                if pr.impulse_spread_deg > 0.0 {
+                    // Outward from the centre line, by the target's share of the half-length.
+                    let pos = self.entities.by_index(i).expect("live").pos;
+                    let frac = ((pos - f.pos).dot(axis) / half.max(1e-3)).clamp(-1.0, 1.0);
+                    let side = if axis.dot(Vec2::new(-fwd.y, fwd.x)) >= 0.0 {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                    let a = pr.impulse_spread_deg.to_radians() * frac * side;
+                    dir = Vec2::from_angle(fwd.y.atan2(fwd.x) + a);
+                }
                 proj_hits.push((fid, target, pr, dir, origin, def.meter));
             }
         }

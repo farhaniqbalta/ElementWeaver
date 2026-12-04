@@ -204,6 +204,10 @@ pub struct Projectile {
     /// Actors a piercing wave hits before it ends (default 16, 1–1024).
     #[serde(default = "default_max_hits")]
     pub max_hits: u32,
+    /// The push turns away from the field's centre line by up to this angle (0–90),
+    /// in proportion to the target's offset along the long axis (EH01).
+    #[serde(default)]
+    pub impulse_spread_deg: f32,
 }
 
 fn default_max_hits() -> u32 {
@@ -299,6 +303,8 @@ pub struct PhenomenonDef {
     /// Live fields of this definition per owner; a new one ends the owner's oldest
     /// (0 = no limit; environment fields are never limited).
     pub max_per_owner: u32,
+    /// Launch velocity decays at this rate per second until rest (0–20; EH01 surge).
+    pub drag: f32,
 }
 
 #[derive(Deserialize)]
@@ -397,6 +403,8 @@ pub(crate) struct RawPhenomenon {
     flow_fields: bool,
     #[serde(default)]
     max_per_owner: u32,
+    #[serde(default)]
+    drag: f32,
 }
 
 /// Resolve tag names to a mask, reporting unknown names.
@@ -583,6 +591,12 @@ pub(crate) fn build_phenomena(
             if !(0.0..=5000.0).contains(&p.flow) || !(0.0..=5000.0).contains(&p.pull) {
                 errors.push(format!("{at}: flow and pull in [0, 5000]"));
             }
+            if !(0.0..=20.0).contains(&p.drag) {
+                errors.push(format!("{at}: drag in [0, 20]"));
+            }
+            if p.projectile.is_some_and(|pr| !(0.0..=90.0).contains(&pr.impulse_spread_deg)) {
+                errors.push(format!("{at}: projectile impulse_spread_deg in [0, 90]"));
+            }
             if (p.flow_fields && p.flow <= 0.0) || p.max_per_owner > 64 {
                 errors.push(format!("{at}: flow_fields needs flow > 0; max_per_owner <= 64"));
             }
@@ -599,6 +613,7 @@ pub(crate) fn build_phenomena(
                 solid: p.solid,
                 flow_fields: p.flow_fields,
                 max_per_owner: p.max_per_owner,
+                drag: p.drag,
                 emit: p
                     .emit
                     .iter()

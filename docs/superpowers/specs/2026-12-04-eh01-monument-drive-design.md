@@ -1,6 +1,6 @@
 # EH01 Monument Drive: gameplay core design
 
-**Status:** proposed, 2026-12-04, for owner approval. This is the separate EH01 design that OD-13 requires ([M61-D15](../../design-decisions.md#m61-d15)). Source: the [Earth handover](../../presentation/references/heavy-dodge/earth-handover.md) and the [M6.1b reconciliation](../../presentation/M6.1b-heavy-dodge-reconciliation.md#eh01--monument-drive).
+**Status:** approved and built, 2026-12-05 ([work/0024](../../work/0024-eh01-monument-drive.md)); provisional numbers, no device play. Proposed 2026-12-04. This is the separate EH01 design that OD-13 requires ([M61-D15](../../design-decisions.md#m61-d15)). Source: the [Earth handover](../../presentation/references/heavy-dodge/earth-handover.md) and the [M6.1b reconciliation](../../presentation/M6.1b-heavy-dodge-reconciliation.md#eh01--monument-drive).
 
 ## Intent
 
@@ -50,14 +50,14 @@ Earth's heavy (hold Strike) raises a large upright stone and drives it forward a
 - A travelling field with `settle` is replaced by `into`, at its position and angle, when it **stops**. "Stops" means any of:
   - it comes to rest: drag brings it below the existing rest speed;
   - it would touch a solid field or a map collider: it stops at its last clear position, so the wall stands in front of the obstacle, never inside it;
-  - it reaches the arena edge;
+  - it would leave the arena: the edge stops it like a wall, so the replacement fits wholly inside;
   - its lifetime ends;
   - its hit cap (`max_hits`) is spent.
 - It does **not** settle when it is removed another way: consumed or transformed by a reaction, a Manipulate verb, or a cleared field store.
 - The new field keeps the owner, team, credit and lineage. It is placed through the normal spawn path, so the existing rules apply:
   - a rising solid moves bodies under it to its far side from its owner (nearest side without a live owner), never through a map wall;
-  - the field-store cap (no wall when full);
-  - `max_per_owner`.
+  - the field-store cap (the settling field's own slot is freed first, so a full store still takes the wall);
+  - `max_per_owner`: enforced when the travelling field launches, so a caster's previous wall ends at once and never stops the new one (owner decision after review).
 - **Validation:**
   - `into` must exist and must not itself settle.
   - Only a field that travels can settle: a projectile.
@@ -79,8 +79,8 @@ Earth's heavy (hold Strike) raises a large upright stone and drives it forward a
 | Piece | Values |
 |---|---|
 | `earth_strike_heavy` | Windup 12, active 1, recovery 14 (today 12 / 4 / 14). No hitbox. Output `monument` at the actor, offset 60, speed 1400, `turn_deg` 90 (broad face forward). Movement ×0. Dodge cancel from tick 13 to the end (26); today's window, 16–29, no longer fits the shorter action. |
-| `monument` (travelling) | Line 260 × 80, untagged (no reactions while travelling). Projectile: damage 30, impulse 520, `pierce`, `max_hits` 64, `impulse_spread_deg` 60, `meter` on. `drag` 3.5 gives ≈ 400 px of travel and stops after about 1.4 s, most of the distance in the first half second. Lifetime 120 (fallback). `settle: { into: "monument_wall" }`. |
-| `monument_wall` | A Stone Bastion copy: line 260 × 80, `solid`, tag `ground`, lifetime 180 (3 s), `max_per_owner` 1. Its own definition, so it can be tuned apart from E04. |
+| `monument` (travelling) | Line 180 × 70 (260 × 80 before review: too wide for graybox corridors), untagged (no reactions while travelling). Projectile: damage 30, impulse 520, `pierce`, `max_hits` 64, `impulse_spread_deg` 60, `meter` on. `drag` 3.5 gives ≈ 400 px of travel and stops after about 1.4 s, most of the distance in the first half second. Lifetime 120 (fallback). `settle: { into: "monument_wall" }`. |
+| `monument_wall` | Line 180 × 70 (otherwise a Stone Bastion copy), `solid`, tag `ground`, lifetime 180 (3 s), `max_per_owner` 1. Its own definition, so it can be tuned apart from E04. |
 
 The placeholder presentation draws both pieces with the existing field drawing: the `ground` tag gives the wall its band pattern, and `main.gd` gets a colour for `monument`.
 
@@ -91,10 +91,10 @@ Unchanged. Settling happens in the field update, where projectiles already stop 
 ## Rulings and known limitations
 
 - **Settle in front, not inside.** A monument that meets a Bastion or a map wall stands at its last clear position, so the two walls touch but do not overlap.
-- **The cast tick is unchanged.** The monument is spawned with the existing wall-aware placement for outputs, so a cast against a nearby wall starts on the near side.
+- **The cast tick.** The monument is spawned with the wall-aware placement for outputs, which for a settling field also counts map walls and the arena edge. A cast with no room in front of the caster places nothing: the wall never rises behind or on top of the caster (owner decision after review).
 - **Enemies at the stopping point** are moved to the far side from the player by the existing rising-wall rule.
-- **One wall per caster.** A new cast replaces the old wall: wall count stays bounded.
-- **A full field store** means no wall is left behind, the same as Stone Bastion today.
+- **One wall per caster.** A new cast ends the old wall when the stone launches: wall count stays bounded.
+- **A full field store** still gets the wall: the stone's own slot is freed first.
 
 ## What could go wrong (Review Focus)
 

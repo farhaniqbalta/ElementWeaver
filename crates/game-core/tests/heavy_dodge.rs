@@ -610,3 +610,85 @@ fn a_second_monument_travels_its_full_distance() {
         first
     );
 }
+
+// --- PR #20 hardening: launch atomicity and saturation ---
+
+/// Fills the store to its absolute limit with long-lived environment sources, far away.
+fn fill_with_sources(w: &mut World) {
+    let torrent = w.pack().phenomenon("torrent").unwrap();
+    let far = Vec2::new(150.0, 1450.0);
+    while w
+        .spawn_field_oriented(torrent, far, 0.0, Origin::ENVIRONMENT)
+        .is_some()
+    {}
+}
+
+#[test]
+fn a_refused_monument_launch_keeps_the_previous_wall() {
+    let (mut w, p, _) = world("earth");
+    cast_monument(&mut w, p, EAST);
+    steps(&mut w, 100);
+    let wall = walls_of(&w, "monument_wall")[0].serial;
+    // Sources fill the reserved slots too: no non-source field can be placed.
+    fill_with_sources(&mut w);
+    let refused = w.refused_fields();
+    cast_monument(&mut w, p, Vec2::new(0.0, 1.0));
+    steps(&mut w, 12);
+    assert!(w.refused_fields() > refused, "the launch was refused");
+    assert!(walls_of(&w, "monument").is_empty());
+    let walls: Vec<_> = walls_of(&w, "monument_wall")
+        .iter()
+        .map(|f| f.serial)
+        .collect();
+    assert_eq!(walls, vec![wall], "the previous wall still stands");
+}
+
+#[test]
+fn a_full_non_source_store_still_launches_by_replacing_the_wall() {
+    let (mut w, p, _) = world("earth");
+    cast_monument(&mut w, p, EAST);
+    steps(&mut w, 100);
+    let wall = walls_of(&w, "monument_wall")[0].serial;
+    // Fill exactly to the non-source cap: only the old wall's own slot can make room.
+    let steam = w.pack().phenomenon("steam").unwrap();
+    while w.fields().len() < w.field_cap(false) {
+        w.spawn_field_oriented(steam, Vec2::new(150.0, 1450.0), 0.0, Origin::ENVIRONMENT);
+    }
+    cast_monument(&mut w, p, Vec2::new(0.0, 1.0));
+    steps(&mut w, 12);
+    assert_eq!(walls_of(&w, "monument").len(), 1, "launched");
+    assert!(walls_of(&w, "monument_wall")
+        .iter()
+        .all(|f| f.serial != wall));
+}
+
+#[test]
+fn a_monument_settling_into_a_source_saturated_store_leaves_no_wall() {
+    // Reserved slots belong to sources: a wall is never placed in them.
+    let (mut w, p, _) = world("earth");
+    cast_monument(&mut w, p, EAST);
+    steps(&mut w, 14);
+    assert_eq!(walls_of(&w, "monument").len(), 1);
+    fill_with_sources(&mut w);
+    steps(&mut w, 110);
+    assert!(walls_of(&w, "monument").is_empty(), "the stone ended");
+    assert!(walls_of(&w, "monument_wall").is_empty());
+}
+
+#[test]
+fn a_point_blank_recast_beside_your_own_wall_launches() {
+    // East edge of graybox (2400 wide): the first stone stops at once against the edge.
+    let (mut w, p) = monument_at(Vec2::new(2300.0, 300.0), EAST);
+    steps(&mut w, 30);
+    let first = walls_of(&w, "monument_wall");
+    assert_eq!(first.len(), 1);
+    // The player's own capsule-sized spot overlaps that wall: only launching ends it.
+    cast_monument(&mut w, p, EAST);
+    steps(&mut w, 30);
+    let walls = walls_of(&w, "monument_wall");
+    assert_eq!(walls.len(), 1);
+    assert_ne!(
+        walls[0].serial, first[0].serial,
+        "a new wall replaced the old one"
+    );
+}

@@ -159,6 +159,26 @@ impl Collider {
         }
     }
 
+    /// Whether a capsule (segment `a`–`b`, radius `r`) overlaps this collider. Exact, also
+    /// at box corners, where `blocks_segment` stays conservative (line of sight).
+    pub fn overlaps_capsule(&self, a: Vec2, b: Vec2, r: f32) -> bool {
+        match *self {
+            Collider::Aabb { min, max } => {
+                let c = [
+                    Vec2::new(min[0], min[1]),
+                    Vec2::new(max[0], min[1]),
+                    Vec2::new(max[0], max[1]),
+                    Vec2::new(min[0], max[1]),
+                ];
+                self.blocks_segment(a, b, 0.0)
+                    || (0..4).any(|i| {
+                        crate::phenomena::dist_segment_segment(a, b, c[i], c[(i + 1) % 4]) < r
+                    })
+            }
+            _ => self.blocks_segment(a, b, r),
+        }
+    }
+
     fn valid(&self, w: f32, h: f32) -> bool {
         let fin = |v: &[f32]| v.iter().all(|x| x.is_finite());
         match *self {
@@ -391,6 +411,25 @@ mod tests {
         };
         assert!(c.blocks_segment(Vec2::new(0.0, 55.0), Vec2::new(100.0, 55.0), 2.0));
         assert!(!c.blocks_segment(Vec2::new(0.0, 70.0), Vec2::new(100.0, 70.0), 2.0));
+    }
+
+    #[test]
+    fn capsule_overlap_is_exact_at_box_corners() {
+        let b = Collider::Aabb {
+            min: [0.0, 0.0],
+            max: [100.0, 100.0],
+        };
+        // Corner (100,100) is sqrt(20² + 30²) ≈ 36.06 from the segment.
+        let (a, e) = (Vec2::new(120.0, 130.0), Vec2::new(200.0, 130.0));
+        assert!(b.overlaps_capsule(a, e, 37.0));
+        assert!(!b.overlaps_capsule(a, e, 35.0));
+        assert!(
+            b.blocks_segment(a, e, 35.0),
+            "the line-of-sight test stays conservative"
+        );
+        // Through the box with both ends outside; wholly inside.
+        assert!(b.overlaps_capsule(Vec2::new(-50.0, 50.0), Vec2::new(150.0, 50.0), 1.0));
+        assert!(b.overlaps_capsule(Vec2::new(40.0, 40.0), Vec2::new(60.0, 60.0), 1.0));
     }
 
     #[test]

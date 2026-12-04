@@ -42,6 +42,8 @@ struct Tally {
     /// inside one.
     launched: u32,
     settled: u32,
+    /// Spawns of any field refused because the store was full.
+    capacity_refused: u64,
     peak_walls: usize,
     inside: u32,
     tick_us: Vec<f32>,
@@ -195,21 +197,21 @@ fn run(case: Case, ticks: u64) -> Tally {
                 .filter(|(_, f)| f.def == monument_wall)
                 .collect();
             t.peak_walls = t.peak_walls.max(walls.len());
-            if tick % 10 == 0 {
-                for (_, e) in w.entities().iter() {
-                    t.inside += walls
-                        .iter()
-                        .filter(|(_, f)| {
-                            let axis = Vec2::from_angle(f.angle);
-                            let along = (e.pos - f.pos).dot(axis).clamp(-90.0, 90.0);
-                            (e.pos - (f.pos + axis * along)).length() < 35.0 + e.radius() - 0.5
-                        })
-                        .count() as u32;
-                }
+            // Every tick, outside the timed step.
+            for (_, e) in w.entities().iter() {
+                t.inside += walls
+                    .iter()
+                    .filter(|(_, f)| {
+                        let axis = Vec2::from_angle(f.angle);
+                        let along = (e.pos - f.pos).dot(axis).clamp(-90.0, 90.0);
+                        (e.pos - (f.pos + axis * along)).length() < 35.0 + e.radius() - 0.5
+                    })
+                    .count() as u32;
             }
         }
         t.peak_enemies = t.peak_enemies.max(w.entities().len().saturating_sub(1));
     }
+    t.capacity_refused = w.refused_fields();
     t.hash = w.state_hash();
     t
 }
@@ -244,12 +246,19 @@ fn heavies_and_dodges_under_a_500_horde_replay() {
         t.tick_us.sort_by(f32::total_cmp);
         let q = |p: f32| t.tick_us[((t.tick_us.len() - 1) as f32 * p) as usize];
         println!(
-            "m61b_stress {case:?} ticks={ticks} in_action={} starts={} hits={} wind={} launched={} settled={} peak_walls={} inside={} peak_fields={} peak_projectiles={} peak_enemies={} stuck={} tick_us p50={:.0} p99={:.0} max={:.0} hash={:016x} replay={}",
+            "m61b_stress {case:?} ticks={ticks} in_action={} starts={} hits={} wind={} launched={} rejected_no_room={} capacity_refused={} settled={} peak_walls={} inside={} peak_fields={} peak_projectiles={} peak_enemies={} stuck={} tick_us p50={:.0} p99={:.0} max={:.0} hash={:016x} replay={}",
             t.in_action,
             t.starts,
             t.hits_dealt,
             t.wind,
             t.launched,
+            // EH01: a cast that launched nothing, less any the store refused.
+            if case == Case::EarthMonument {
+                (u64::from(t.starts.saturating_sub(t.launched))).saturating_sub(t.capacity_refused)
+            } else {
+                0
+            },
+            t.capacity_refused,
             t.settled,
             t.peak_walls,
             t.inside,

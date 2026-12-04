@@ -449,3 +449,232 @@ fn settle_is_validated() {
         pack_error(&still)
     );
 }
+
+// --- PR #20 hardening: final impact, exact geometry ---
+
+/// Runs `build` to the tick the slab is replaced, then runs it again to the tick before,
+/// puts a dummy where the slab will stand and takes that last step.
+fn final_tick_dummy(build: impl Fn() -> (World, EntityId)) -> (World, EntityId, EntityId) {
+    let (mut w, _) = build();
+    let (mut n, mut seen) = (0, false);
+    loop {
+        w.step();
+        n += 1;
+        assert!(n < 300);
+        let live = !slabs(&w, "slab").is_empty();
+        if live {
+            seen = true;
+        } else if seen {
+            break;
+        }
+    }
+    let (mut w, p) = build();
+    steps(&mut w, n - 1);
+    let s = slabs(&w, "slab")[0].clone();
+    assert!(s.hit.is_empty(), "nothing hit before the last tick");
+    let d = spawn(
+        &mut w,
+        "dummy",
+        s.pos.x + s.vel.x / 60.0,
+        s.pos.y + s.vel.y / 60.0,
+    );
+    w.step();
+    assert!(slabs(&w, "slab").is_empty(), "replaced on this tick");
+    (w, p, d)
+}
+
+fn assert_final_hit(w: &World, p: EntityId, d: EntityId) {
+    assert!(w.entity(d).unwrap().health < 50, "the final impact landed");
+    let walls = slabs(w, "slab_wall");
+    assert_eq!(walls.len(), 1);
+    assert_eq!(walls[0].owner, p);
+}
+
+fn launched(phenomena: &str) -> (World, EntityId) {
+    let mut w = world(phenomena);
+    let p = spawn(&mut w, "player", 100.0, 500.0);
+    drive(&mut w, p);
+    (w, p)
+}
+
+#[test]
+fn the_final_impact_lands_when_it_comes_to_rest() {
+    let (w, p, d) = final_tick_dummy(|| launched(&slab(SETTLE)));
+    assert_final_hit(&w, p, d);
+}
+
+#[test]
+fn the_final_impact_lands_when_its_lifetime_ends() {
+    let short = slab(r#", "settle": { "into": "slab_wall" }"#).replacen(
+        r#""lifetime": 120"#,
+        r#""lifetime": 10"#,
+        1,
+    );
+    let (w, p, d) = final_tick_dummy(|| launched(&short));
+    assert_final_hit(&w, p, d);
+}
+
+#[test]
+fn the_final_impact_lands_when_it_meets_an_obstacle() {
+    let (w, p, d) = final_tick_dummy(|| {
+        let (mut w, p) = launched(&slab(SETTLE));
+        let def = w.pack().phenomenon("slab_wall").unwrap();
+        let o = game_core::field::Origin::ENVIRONMENT;
+        w.spawn_field_oriented(def, Vec2::new(350.0, 500.0), std::f32::consts::FRAC_PI_2, o);
+        (w, p)
+    });
+    assert!(w.entity(d).unwrap().health < 50, "the final impact landed");
+    assert!(
+        slabs(&w, "slab_wall").iter().any(|f| f.owner == p),
+        "and its wall rose"
+    );
+}
+
+#[test]
+fn two_slabs_settling_into_one_spot_on_one_tick_leave_one_wall() {
+    // Two casters side by side: their slabs travel together and stop on the same tick.
+    let mut w = world(&slab(SETTLE));
+    let ps = [
+        spawn(&mut w, "player", 100.0, 470.0),
+        spawn(&mut w, "player", 100.0, 530.0),
+    ];
+    for &p in &ps {
+        drive(&mut w, p);
+    }
+    for _ in 0..130 {
+        w.step();
+        let walls = slabs(&w, "slab_wall");
+        assert!(
+            walls.len() <= 1,
+            "overlapping walls: {:?}",
+            walls.iter().map(|f| f.pos).collect::<Vec<_>>()
+        );
+    }
+    assert_eq!(slabs(&w, "slab_wall").len(), 1);
+}
+
+/// Independent overlap check of a capsule (segment `a`–`b`, radius `r`) against a box:
+/// dense sampling of the box outline, with a 0.05 px tolerance.
+fn capsule_hits_box(a: Vec2, b: Vec2, r: f32, min: Vec2, max: Vec2) -> bool {
+    let seg = |p: Vec2| {
+        let ab = b - a;
+        let t = ((p - a).dot(ab) / ab.length_squared().max(1e-12)).clamp(0.0, 1.0);
+        (a + ab * t - p).length()
+    };
+    let inside = |p: Vec2| p.x > min.x && p.x < max.x && p.y > min.y && p.y < max.y;
+    if inside(a) || inside(b) {
+        return true;
+    }
+    let n = ((max - min).x.max((max - min).y) / 0.25) as usize;
+    (0..=n).any(|i| {
+        let f = i as f32 / n as f32;
+        let (x, y) = (min.x + (max.x - min.x) * f, min.y + (max.y - min.y) * f);
+        [
+            Vec2::new(x, min.y),
+            Vec2::new(x, max.y),
+            Vec2::new(min.x, y),
+            Vec2::new(max.x, y),
+        ]
+        .iter()
+        .any(|&p| seg(p) < r - 0.05)
+    })
+}
+
+/// Slab capsule: core ±130 along its angle, radius 40.
+fn slab_hits_box(f: &game_core::field::Field, min: Vec2, max: Vec2) -> bool {
+    let axis = Vec2::from_angle(f.angle);
+    capsule_hits_box(f.pos - axis * 130.0, f.pos + axis * 130.0, 40.0, min, max)
+}
+
+/// A world on a map whose only colliders are `boxes`.
+fn boxed_world(boxes: &[(Vec2, Vec2)]) -> World {
+    let colliders: Vec<String> = boxes
+        .iter()
+        .map(|(a, b)| {
+            format!(
+                r#"{{ "shape": "aabb", "min": [{}, {}], "max": [{}, {}] }}"#,
+                a.x, a.y, b.x, b.y
+            )
+        })
+        .collect();
+    let map = format!(
+        r#""maps": [
+    {{ "id": "boxes", "width": 2000, "height": 1000, "nav_cell": 25, "player_start": [100, 500],
+      "colliders": [ {} ], "spawn_points": [], "sources": [] }},"#,
+        colliders.join(", ")
+    );
+    let j = json(&slab(SETTLE)).replacen(r#""maps": ["#, &map, 1);
+    World::from_map(Arc::new(Pack::from_json(&j).unwrap()), "boxes", 3).unwrap()
+}
+
+/// Casts from `at` toward `aim` and checks every tick that neither the slab nor its wall
+/// overlaps any box (independent check). Returns the walls left.
+fn cast_between(boxes: &[(Vec2, Vec2)], at: Vec2, aim: Vec2) -> Vec<game_core::field::Field> {
+    let mut w = boxed_world(boxes);
+    let p = spawn(&mut w, "player", at.x, at.y);
+    drive_at(&mut w, p, aim.x, aim.y);
+    for _ in 0..130 {
+        w.step();
+        for f in slabs(&w, "slab")
+            .iter()
+            .chain(slabs(&w, "slab_wall").iter())
+        {
+            for &(min, max) in boxes {
+                assert!(
+                    !slab_hits_box(f, min, max),
+                    "{:?} at {:?} overlaps {min:?}..{max:?}",
+                    f.angle,
+                    f.pos
+                );
+            }
+        }
+    }
+    slabs(&w, "slab_wall")
+}
+
+#[test]
+fn a_slab_fits_a_corridor_one_px_wider_than_itself() {
+    // Slab span across its travel: 260 + 2 × 40 = 340. Corridor 342 tall, x 600..1400.
+    let boxes = [
+        (Vec2::new(600.0, 0.0), Vec2::new(1400.0, 329.0)),
+        (Vec2::new(600.0, 671.0), Vec2::new(1400.0, 1000.0)),
+    ];
+    let walls = cast_between(&boxes, Vec2::new(400.0, 500.0), Vec2::new(1.0, 0.0));
+    assert_eq!(walls.len(), 1);
+    assert!(
+        walls[0].pos.x > 750.0,
+        "travelled into the corridor: {:?}",
+        walls[0].pos
+    );
+}
+
+#[test]
+fn a_slab_wider_than_the_corridor_stops_at_its_mouth() {
+    let boxes = [
+        (Vec2::new(600.0, 0.0), Vec2::new(1400.0, 333.0)),
+        (Vec2::new(600.0, 667.0), Vec2::new(1400.0, 1000.0)),
+    ];
+    let walls = cast_between(&boxes, Vec2::new(400.0, 500.0), Vec2::new(1.0, 0.0));
+    assert_eq!(walls.len(), 1);
+    assert!(
+        walls[0].pos.x < 600.0,
+        "stopped in front: {:?}",
+        walls[0].pos
+    );
+}
+
+#[test]
+fn an_oblique_slab_never_overlaps_a_box_corner() {
+    for (i, aim) in [(1.0, 0.35), (1.0, -0.6), (0.8, 1.0)].iter().enumerate() {
+        let aim = Vec2::new(aim.0, aim.1).normalize_or(Vec2::new(1.0, 0.0));
+        let boxes = [(
+            Vec2::new(700.0 + 37.0 * i as f32, 380.0),
+            Vec2::new(900.0, 520.0),
+        )];
+        cast_between(
+            &boxes,
+            Vec2::new(400.0, 520.0 - 150.0 * aim.y.signum()),
+            aim,
+        );
+    }
+}

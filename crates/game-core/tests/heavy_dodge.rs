@@ -416,3 +416,118 @@ fn a_wall_rising_on_the_landing_point_mid_leap_still_lands_clear() {
         assert!(in_arena(&w, p));
     }
 }
+
+// --- EH01 Monument Drive ---
+
+/// Hold Strike long enough for the hold upgrade, then let go.
+fn cast_monument(w: &mut World, p: EntityId, aim: Vec2) {
+    hold(w, p, "strike", aim);
+    steps(w, 20);
+    release(w, p, "strike");
+}
+
+fn walls_of(w: &World, name: &str) -> Vec<game_core::field::Field> {
+    let def = w.pack().phenomenon(name).unwrap();
+    w.fields()
+        .iter()
+        .filter(|(_, f)| f.def == def)
+        .map(|(_, f)| f.clone())
+        .collect()
+}
+
+#[test]
+fn earth_heavy_drives_a_monument_and_leaves_a_wall() {
+    let (mut w, p, start) = world("earth");
+    // Past the Earth light strike's reach (it rolls out to 220 px before the upgrade).
+    let ds: Vec<_> = [(300.0, 0.0), (340.0, 90.0)]
+        .iter()
+        .map(|&(x, y)| put(&mut w, "dummy", start + Vec2::new(x, y)))
+        .collect();
+    let full = hp(&w, ds[0]);
+    cast_monument(&mut w, p, EAST);
+    steps(&mut w, 10); // the heavy's 12-tick windup ends after the hold upgrade
+    assert_eq!(
+        walls_of(&w, "monument").len(),
+        1,
+        "the monument is travelling"
+    );
+    steps(&mut w, 110);
+    for &d in &ds {
+        assert_eq!(full - hp(&w, d), 30, "hit once");
+    }
+    assert!(walls_of(&w, "monument").is_empty());
+    let walls = walls_of(&w, "monument_wall");
+    assert_eq!(walls.len(), 1, "it settled into a wall");
+    let ahead = walls[0].pos.x - start.x;
+    assert!(
+        (380.0..=500.0).contains(&ahead),
+        "about 400 px out: {ahead}"
+    );
+    assert_eq!(walls[0].owner, p);
+}
+
+#[test]
+fn earth_heavy_throws_rushers_aside() {
+    let (mut w, p, start) = world("earth");
+    let at = |dy: f32| start + Vec2::new(300.0, dy); // past the light strike's reach
+    let (mid, top, bottom) = (
+        put(&mut w, "rusher", at(0.0)),
+        put(&mut w, "rusher", at(-100.0)),
+        put(&mut w, "rusher", at(100.0)),
+    );
+    cast_monument(&mut w, p, EAST);
+    // Furthest sideways displacement over the impact (their AI then walks them back).
+    let (mut up, mut down, mut mid_side) = (0.0f32, 0.0f32, 0.0f32);
+    for _ in 0..30 {
+        w.step();
+        let y = |e: EntityId| w.entity(e).unwrap().pos.y - start.y;
+        up = up.min(y(top) + 100.0);
+        down = down.max(y(bottom) - 100.0);
+        mid_side = mid_side.max(y(mid).abs());
+    }
+    assert!(up < -10.0, "top thrown up: {up}");
+    assert!(down > 10.0, "bottom thrown down: {down}");
+    assert!(
+        mid_side < down.min(-up),
+        "middle mostly forward: {mid_side}"
+    );
+}
+
+#[test]
+fn earth_heavy_stops_in_front_of_stone_bastion() {
+    let (mut w, p, start) = world("earth");
+    let def = w.pack().phenomenon("stone_bastion").unwrap();
+    let bastion = start + Vec2::new(300.0, 0.0);
+    w.spawn_field_oriented(
+        def,
+        bastion,
+        std::f32::consts::FRAC_PI_2,
+        Origin::ENVIRONMENT,
+    )
+    .unwrap();
+    cast_monument(&mut w, p, EAST);
+    steps(&mut w, 120);
+    let walls = walls_of(&w, "monument_wall");
+    assert_eq!(walls.len(), 1);
+    assert!(
+        walls[0].pos.x <= bastion.x - 80.0 + 0.01,
+        "in front: {}",
+        walls[0].pos.x - start.x
+    );
+}
+
+#[test]
+fn a_second_monument_replaces_the_first_wall() {
+    let (mut w, p, _) = world("earth");
+    cast_monument(&mut w, p, EAST);
+    steps(&mut w, 100);
+    cast_monument(&mut w, p, Vec2::new(0.0, 1.0));
+    steps(&mut w, 100);
+    let walls = walls_of(&w, "monument_wall");
+    assert_eq!(walls.len(), 1, "one wall per caster");
+    // East cast: a vertical wall; south cast: a horizontal one.
+    assert!(
+        walls[0].angle.cos().abs() > 0.999,
+        "the newer (southward-cast) wall stands"
+    );
+}

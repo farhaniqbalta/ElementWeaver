@@ -262,3 +262,14 @@ Heavies and dodges ([design](../superpowers/specs/2026-12-04-m61b-heavies-dodges
 | `phenomena[].max_per_owner` | ≤ 64 (0 = no limit). A new field of this definition ends the owner's oldest when the owner already has that many; environment fields are not limited. Enforced at spawn only: a reaction transform into such a definition is not counted (no shipped reaction does this). |
 
 A drag (`SlotAim`) never re-aims an action while it lunges.
+
+## EH01 additions (optional fields; schema stays 4)
+
+Monument Drive ([design](../superpowers/specs/2026-12-04-eh01-monument-drive-design.md)). Every field defaults off; existing data behaves the same.
+
+| Field | Meaning |
+| --- | --- |
+| `phenomena[].drag` | 0–20. A spawned field's launch velocity decays at this rate per second (the Carry rule) until the rest threshold (10 px/s) stops it. Travel ≈ launch speed ÷ drag. |
+| `projectile.impulse_spread_deg` | 0–90. The push turns away from the field's centre line by up to this angle, in proportion to the target's offset along the field's long axis (0: straight along the velocity, as before). |
+| `phenomena[].settle` | `{ into }`. A travelling field is replaced by `into`, at its position and angle and with its owner, team, credit and lineage, when it stops: at rest, at its last clear position in front of a solid field or map collider (it never enters one), at the arena edge, when its lifetime ends or when its hit cap is spent. A field consumed by a reaction or Manipulate does not settle. The replacement goes through the normal spawn path (rising-wall clearing, `max_per_owner`); the settling field's slot is freed first. Needs a projectile that is not a `source` or `solid`; `into` must exist and may not settle. |
+

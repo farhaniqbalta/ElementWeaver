@@ -1490,46 +1490,7 @@ fn finisher_still_lands_its_close_hit_when_the_field_store_is_full() {
     assert_eq!(hp(&w, d[1]), full, "and no wave reached far");
 }
 
-#[test]
-fn each_element_heavy_starts_and_hits_its_area() {
-    // Offsets only the heavy reaches: off the light strike's cone, front or facing side.
-    // Fire, Water and Air heavies became held channels (M6.1b): tests/heavy_dodge.rs.
-    for (element, offset, damage) in [("earth", (150.0, 60.0), 42.0)] {
-        let (mut w, p, _, d) = shipped_strike_world(element, &[offset]);
-        let full = hp(&w, d[0]);
-        // Press without release: `press` here is a tap.
-        let slot = w.pack().slot("strike").unwrap();
-        cmd(
-            &mut w,
-            p,
-            CommandKind::SlotPress {
-                slot,
-                aim_x: 1.0,
-                aim_y: 0.0,
-            },
-        );
-        let mut started = Vec::new();
-        let mut events = Vec::new();
-        for _ in 0..60 {
-            w.step();
-            w.drain_events(&mut events);
-            started.extend(events.iter().filter_map(|e| match *e {
-                Event::ActionStarted { actor, action, .. } if actor == p => {
-                    Some(w.pack().action_def(action).unwrap().name.clone())
-                }
-                _ => None,
-            }));
-        }
-        assert_eq!(
-            started,
-            [
-                format!("{element}_strike_1"),
-                format!("{element}_strike_heavy")
-            ]
-        );
-        assert_eq!(full - hp(&w, d[0]), damage, "{element}");
-    }
-}
+// The four element heavies (M6.1b, EH01) are covered in tests/heavy_dodge.rs.
 
 #[test]
 fn shipped_fixtures_have_one_earth_and_one_air_carrier() {

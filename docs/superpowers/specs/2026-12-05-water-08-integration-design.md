@@ -1,6 +1,6 @@
 # Water 08 integration: first lab effect in the game
 
-**Status:** approved by the owner, 2026-12-05. Short design (one effect, presentation only).
+**Status:** approved by the owner, 2026-12-05; built ([work/0025](../../work/0025-water-vfx-integration.md)). Short design (one effect, presentation only). Benchmark deferred by the owner (later, with all VFX).
 
 ## Intent
 

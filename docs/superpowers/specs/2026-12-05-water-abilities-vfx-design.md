@@ -1,6 +1,6 @@
 # Water abilities VFX (W04, W05, W06): design
 
-Status: approved by the owner 2026-12-05 ("okay go", option 2: live pools drive the effects). Owner: Water 08 sits on the caster on the iPad; size and volume to be tuned at a later review.
+Status: approved by the owner 2026-12-05 ("okay go", option 2: live pools drive the effects); built ([work/0025](../../work/0025-water-vfx-integration.md)). Owner: Water 08 sits on the caster on the iPad; size and volume to be tuned at a later review.
 
 ## Intent
 

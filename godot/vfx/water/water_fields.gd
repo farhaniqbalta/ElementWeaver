@@ -45,7 +45,13 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 		# The core flags a drawn field on the cast tick and moves it from the next one: the blob
 		# starts once it moves, so its speed is the field's real step.
 		var moving := drawing and pos != prev
-		if name in DRAWABLE and moving and (e.is_empty() or e.kind != "blob" or e.landed):
+		if drawing and player.action == "water_draw":
+			_cast.drew = true # this cast (or an earlier one) took water: no empty pulse
+		# A new trip: first move, a Draw after landing, or a re-Draw that turned it mid-flight.
+		var turned := false
+		if moving and e.get("kind") == "blob" and not e.landed:
+			turned = (pos - prev).normalized().dot((e.node.TO - e.node.FROM).normalized()) < 0.99
+		if name in DRAWABLE and moving and (e.is_empty() or e.kind != "blob" or e.landed or turned):
 			_drop(key)
 			var blob: Node3D = BLOB.new()
 			var to: Vector2 = player.aim_point if player.action == "water_draw" else pos + (pos - prev).normalized() * 300.0
@@ -60,8 +66,6 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 			blob.POOL_AGE = 0.0
 			e = _add(key, blob, "blob", def, blob.SPAWN + 1.0 - tick)
 			drawn[key] = true
-			if player.action == "water_draw":
-				_cast.drew = true
 		if e.get("kind") == "blob":
 			e.landed = e.landed or not drawing
 			if drawing: # the clock follows the distance the field has really covered
@@ -131,6 +135,13 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 	for key in drawn.keys():
 		if not effects.has(key):
 			drawn.erase(key)
+
+
+func reset() -> void:
+	for key in effects.keys():
+		_drop(key)
+	drawn.clear()
+	_cast = {"t": -1, "drew": false, "pulsed": false}
 
 
 func count() -> int:

@@ -68,6 +68,8 @@ var pad := preload("res://action_pad.gd").new()
 var water_vfx := not ("--no-water-vfx" in OS.get_cmdline_user_args())
 var water_view: CanvasLayer
 var field_names := {} # phenomenon def -> name
+var water_caster := Vector2.ZERO # last known player position, kept when the player is gone
+var crest_hidden := false # tide_crest placeholder hidden while the Water 08 breaker shows
 # Drawn by the W04-W06 effects while they are on (their fields still act).
 const WATER_VFX_FIELDS := ["spring_pool", "rain_pool", "flood_water", "torrent", "wake", "ski_pool"]
 var water_chain = preload("res://vfx/water/water_chain.gd").new()
@@ -337,11 +339,16 @@ func _update_water(delta: float) -> void:
 		var f := i * FLOAT_STRIDE
 		aim = Vector2(last_floats[f + 8], last_floats[f + 9])
 		at = Vector2(last_floats[f], last_floats[f + 1])
+		water_caster = Vector2(last_floats[f + 2], last_floats[f + 3]).lerp(at, water_tick_frac)
 		aim_point = at + aim.normalized() * last_floats[f + 10] # reach: the point-aim distance
 		break
 	var state: Dictionary = water_chain.step(action, t, sim.tick() + water_tick_frac, aim)
+	camera.force_update_scroll() # the camera applies this frame's position only after main's _process
 	water_view.sync_camera(get_viewport().get_canvas_transform(), get_viewport_rect().size, get_window().size)
-	water_view.show_chain(state, sim.player_position())
+	water_view.show_chain(state, water_caster)
+	if water_view.breaker_visible() != crest_hidden: # the crest still hits after its breaker is gone
+		crest_hidden = not crest_hidden
+		_set_field_styles()
 	water_view.show_fields(feedback.fields, field_names, {"action": action, "t": t, "pos": at, "aim_point": aim_point}, sim.tick() + water_tick_frac)
 
 
@@ -369,7 +376,7 @@ func _set_field_styles() -> void:
 			"water_bolt": [Color(0.3, 0.6, 1.0), 1.0], "heaven_breath": [Color(0.85, 1.0, 0.95), 3.0],
 			# EH01: the travelling monument (untagged); monument_wall takes the ground bands.
 			"monument": [Color(0.72, 0.6, 0.45), 3.0]}
-		if water_vfx:
+		if water_vfx and crest_hidden:
 			# The Water 08 breaker draws the crest; the field itself still acts.
 			wave["tide_crest"] = [Color(0.25, 0.55, 1.0, 0.0), 3.0]
 		if wave.has(info.get("name", "")):
@@ -483,6 +490,12 @@ func _cycle_pressure() -> void:
 
 
 func _after_world_change() -> void:
+	if water_view != null: # the new world's tick restarts at 0: no effect may carry over
+		water_chain = preload("res://vfx/water/water_chain.gd").new()
+		water_view.reset()
+		if crest_hidden:
+			crest_hidden = false
+			_set_field_styles()
 	colliders = sim.map_colliders()
 	spawn_points = sim.map_spawn_points()
 	var size: Vector2 = sim.world_size()

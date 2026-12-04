@@ -91,6 +91,15 @@ func show_fields(records: PackedFloat32Array, names: Dictionary, player: Diction
 	_set_live()
 
 
+## Drops every effect (world change).
+func reset() -> void:
+	if fx != null:
+		fx.free()
+		fx = null
+	fields.reset()
+	_set_live()
+
+
 func field_count() -> int:
 	return fields.count()
 

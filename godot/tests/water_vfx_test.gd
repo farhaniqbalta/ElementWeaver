@@ -270,6 +270,30 @@ func _check_fields() -> bool:
 		ok = _expect((land * 64.0 + Vector2(fx.position.x, fx.position.z) * 64.0).distance_to(dest) < 1.0, "landed pool at the destination") and ok
 		ok = _expect(absf(land.x) + fx.RADIUS < 8.0 and absf(land.y) + fx.RADIUS < 6.0, "landed pool on the floor plane (%s)" % land) and ok
 	view.show_fields(PackedFloat32Array(), NAMES, IDLE, float(tick))
+	# Draw again while the pool is still flying: the blob takes the new path, and no
+	# "nothing drawn" pulse appears.
+	var dest2 := Vector2(1000, 1050)
+	pos = Vector2(1000, 800)
+	tick = 600
+	view.show_fields(_rec(2, 0, pos, 50, 370), NAMES, IDLE, float(tick))
+	worst = 0.0
+	var pulsed := false
+	for k in 70:
+		var target := dest if k < 12 else dest2
+		var cast := {"action": "water_draw", "t": k if k < 12 else k - 12, "pos": Vector2(900, 800), "aim_point": target}
+		var nxt := pos.move_toward(target, step)
+		tick += 1
+		view.show_fields(_rec(2, 0, nxt, 50 + k, 370 - k, nxt != target, pos), NAMES, cast, float(tick))
+		pulsed = pulsed or view.field_effect("pulse") != null
+		fx = view.field_effect(Vector2i(2, 0))
+		if k > 14 and nxt != target and fx != null:
+			var head: Vector2 = fx.along(fx.travelled(tick + view.fields.effects[Vector2i(2, 0)].offset)) + Vector2(fx.position.x, fx.position.z) * 64.0
+			worst = maxf(worst, head.distance_to(nxt))
+		pos = nxt
+	ok = _expect(worst < 6.0, "re-drawn blob rides the new path (worst %.1f px)" % worst) and ok
+	ok = _expect(not pulsed, "no pulse when Draw takes water") and ok
+	view.show_fields(PackedFloat32Array(), NAMES, IDLE, float(tick + 1))
+	view.show_fields(PackedFloat32Array(), NAMES, IDLE, float(tick + 100))
 	# Draw with nothing to draw: the pulse at the aim point, then gone.
 	for t in range(0, 70):
 		view.show_fields(PackedFloat32Array(), NAMES, {"action": "water_draw" if t < 20 else "", "t": t, "pos": Vector2(900, 800), "aim_point": dest}, 300.0 + t)

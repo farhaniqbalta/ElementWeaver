@@ -38,7 +38,9 @@ struct Tally {
     wind: u64,
     /// Times a finished Earth leap left the player inside a wall.
     stuck: u32,
-    /// EH01: walls settled, most standing at once, and bodies found inside one.
+    /// EH01: stones launched, walls settled, most standing at once, and bodies found
+    /// inside one.
+    launched: u32,
     settled: u32,
     peak_walls: usize,
     inside: u32,
@@ -66,6 +68,7 @@ fn run(case: Case, ticks: u64) -> Tally {
         Case::EarthMonument => ("earth", "strike", "earth_strike_heavy"),
     };
     let monument_wall = pack.phenomenon("monument_wall").unwrap();
+    let monument = pack.phenomenon("monument").unwrap();
     w.set_loadout(p, &[pack.element(element).unwrap()]);
     let slot = pack.slot(slot).unwrap();
     let wall = pack.phenomenon("stone_bastion").unwrap();
@@ -164,6 +167,7 @@ fn run(case: Case, ticks: u64) -> Tally {
                 }
                 Event::Damaged { credited, .. } if credited == p => t.hits_dealt += 1,
                 Event::FieldSpawned { def, .. } if def == monument_wall => t.settled += 1,
+                Event::FieldSpawned { def, .. } if def == monument => t.launched += 1,
                 _ => {}
             }
         }
@@ -197,8 +201,8 @@ fn run(case: Case, ticks: u64) -> Tally {
                         .iter()
                         .filter(|(_, f)| {
                             let axis = Vec2::from_angle(f.angle);
-                            let along = (e.pos - f.pos).dot(axis).clamp(-130.0, 130.0);
-                            (e.pos - (f.pos + axis * along)).length() < 40.0 + e.radius() - 0.5
+                            let along = (e.pos - f.pos).dot(axis).clamp(-90.0, 90.0);
+                            (e.pos - (f.pos + axis * along)).length() < 35.0 + e.radius() - 0.5
                         })
                         .count() as u32;
                 }
@@ -240,11 +244,12 @@ fn heavies_and_dodges_under_a_500_horde_replay() {
         t.tick_us.sort_by(f32::total_cmp);
         let q = |p: f32| t.tick_us[((t.tick_us.len() - 1) as f32 * p) as usize];
         println!(
-            "m61b_stress {case:?} ticks={ticks} in_action={} starts={} hits={} wind={} settled={} peak_walls={} inside={} peak_fields={} peak_projectiles={} peak_enemies={} stuck={} tick_us p50={:.0} p99={:.0} max={:.0} hash={:016x} replay={}",
+            "m61b_stress {case:?} ticks={ticks} in_action={} starts={} hits={} wind={} launched={} settled={} peak_walls={} inside={} peak_fields={} peak_projectiles={} peak_enemies={} stuck={} tick_us p50={:.0} p99={:.0} max={:.0} hash={:016x} replay={}",
             t.in_action,
             t.starts,
             t.hits_dealt,
             t.wind,
+            t.launched,
             t.settled,
             t.peak_walls,
             t.inside,
@@ -274,7 +279,17 @@ fn heavies_and_dodges_under_a_500_horde_replay() {
                     "{case:?}: casts {}",
                     t.starts
                 );
-                assert!(t.settled + 1 >= t.starts, "{case:?}: settled {}", t.settled);
+                // A cast with no room in front places nothing; every stone launched settles.
+                assert!(
+                    t.launched * 2 >= t.starts,
+                    "{case:?}: launched {}",
+                    t.launched
+                );
+                assert!(
+                    t.settled + 1 >= t.launched,
+                    "{case:?}: settled {}",
+                    t.settled
+                );
                 assert_eq!(t.peak_walls, 1, "{case:?}: one wall per caster");
                 assert_eq!(t.inside, 0, "{case:?}: a body inside a monument wall");
             }

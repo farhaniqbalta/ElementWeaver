@@ -269,8 +269,20 @@ impl World {
             .expect("phenomenon id from this pack");
         let (source, lifetime, solid, shape, drag) =
             (d.source, d.lifetime, d.solid, d.shape, d.drag);
-        let limit = d.max_per_owner as usize;
-        if limit > 0 && origin.owner != EntityId::NONE {
+        // A settling field makes room for what it settles into at launch, so it is not
+        // stopped by the caster's own wall that its arrival would end anyway (EH01).
+        let mut limited = vec![(def, d.max_per_owner as usize)];
+        if let Some(into) = d.settle {
+            let cap = self
+                .pack
+                .phenomenon_def(into)
+                .map_or(0, |i| i.max_per_owner);
+            limited.push((into, cap as usize));
+        }
+        for (def, limit) in limited {
+            if limit == 0 || origin.owner == EntityId::NONE {
+                continue;
+            }
             // At most `limit` live per owner: the oldest ones end first (serial order).
             let mut mine: Vec<(u64, FieldId)> = self
                 .fields
@@ -457,16 +469,17 @@ impl World {
         } else {
             Vec::new()
         };
-        if walls.is_empty() && map.is_empty() {
+        if walls.is_empty() && d.settle.is_none() {
             return Some(to);
         }
+        let (w, h) = (self.cfg.width, self.cfg.height);
         let meets = |p: Vec2, only_ahead: bool| {
-            shape_hits_colliders(d.shape, p, angle, &map)
+            (d.settle.is_some() && !shape_in_arena(d.shape, p, angle, w, h))
+                || shape_hits_colliders(d.shape, p, angle, &map)
                 || walls.iter().any(|&(c, a, s, ahead)| {
                     (ahead || !only_ahead) && d.shape.overlaps(p, angle, &s, c, a)
                 })
         };
-        let (w, h) = (self.cfg.width, self.cfg.height);
         let clear =
             |p: Vec2| (0.0..=w).contains(&p.x) && (0.0..=h).contains(&p.y) && !meets(p, false);
         // Only walls ahead stop the shot: one behind the caster must not stop a shot away
@@ -475,6 +488,9 @@ impl World {
         let start = from;
         let mut from = from;
         if meets(from, true) {
+            if d.settle.is_some() {
+                return None; // no room in front: a wall must not rise behind the caster
+            }
             let back = (from - to).normalize_or(Vec2::ZERO) * 2.0;
             from = (0..=(d.shape.reach() as u32))
                 .map(|i| from + back * i as f32)
@@ -704,15 +720,17 @@ impl World {
             if def.settle.is_some() {
                 // Stops at its last clear position: in front of a wall, at the arena edge,
                 // or at rest; then it is replaced where it stands.
-                let clamped = Vec2::new(to.x.clamp(0.0, w), to.y.clamp(0.0, h));
-                let blocked = solids
-                    .iter()
-                    .any(|(c, a, s)| def.shape.overlaps(clamped, f.angle, s, *c, *a))
-                    || shape_hits_colliders(def.shape, clamped, f.angle, &map_walls);
+                // The arena edge is a wall too: the replacement must fit wholly inside,
+                // or bodies between it and the edge have nowhere to go.
+                let blocked = !shape_in_arena(def.shape, to, f.angle, w, h)
+                    || solids
+                        .iter()
+                        .any(|(c, a, s)| def.shape.overlaps(to, f.angle, s, *c, *a))
+                    || shape_hits_colliders(def.shape, to, f.angle, &map_walls);
                 if !blocked {
-                    f.pos = clamped;
+                    f.pos = to;
                 }
-                if blocked || clamped != to || f.vel == Vec2::ZERO {
+                if blocked || f.vel == Vec2::ZERO {
                     f.vel = Vec2::ZERO;
                     settling.push(id);
                 }
@@ -1167,4 +1185,12 @@ fn shape_hits_colliders(
         let p = a + (b - a) * (i as f32 / n as f32);
         colliders.iter().any(|c| c.push_out(p, t).is_some())
     })
+}
+
+/// Whether `shape` at (`pos`, `angle`) lies wholly inside a `w` × `h` arena.
+fn shape_in_arena(shape: crate::phenomena::Shape, pos: Vec2, angle: f32, w: f32, h: f32) -> bool {
+    let (a, b, t) = shape.core(pos, angle);
+    [a, b]
+        .iter()
+        .all(|p| (t..=w - t).contains(&p.x) && (t..=h - t).contains(&p.y))
 }

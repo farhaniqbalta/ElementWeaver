@@ -510,7 +510,7 @@ fn earth_heavy_stops_in_front_of_stone_bastion() {
     let walls = walls_of(&w, "monument_wall");
     assert_eq!(walls.len(), 1);
     assert!(
-        walls[0].pos.x <= bastion.x - 80.0 + 0.01,
+        walls[0].pos.x <= bastion.x - 75.0 + 0.01,
         "in front: {}",
         walls[0].pos.x - start.x
     );
@@ -535,13 +535,13 @@ fn a_second_monument_replaces_the_first_wall() {
 /// Whether a field's capsule overlaps any map collider (sampled along its core).
 fn overlaps_map(w: &World, f: &game_core::field::Field) -> bool {
     let axis = Vec2::from_angle(f.angle);
-    (0..=26).any(|i| {
-        let p = f.pos + axis * (-130.0 + 10.0 * i as f32);
+    (0..=18).any(|i| {
+        let p = f.pos + axis * (-90.0 + 10.0 * i as f32);
         w.map()
             .unwrap()
             .colliders
             .iter()
-            .any(|c| c.push_out(p, 40.0).is_some())
+            .any(|c| c.push_out(p, 35.0).is_some())
     })
 }
 
@@ -555,31 +555,58 @@ fn monument_at(at: Vec2, aim: Vec2) -> (World, EntityId) {
 }
 
 #[test]
-fn a_point_blank_monument_never_settles_inside_a_map_wall() {
+fn a_point_blank_monument_places_nothing() {
     // graybox bar: x 300..900, y 500..560; the player just below it, casting north.
     let (mut w, _) = monument_at(Vec2::new(600.0, 576.0), Vec2::new(0.0, -1.0));
     for _ in 0..120 {
         w.step();
-        for f in walls_of(&w, "monument")
-            .iter()
-            .chain(walls_of(&w, "monument_wall").iter())
-        {
-            assert!(!overlaps_map(&w, f), "inside the bar: {:?}", f.pos);
-        }
+        assert!(walls_of(&w, "monument").is_empty() && walls_of(&w, "monument_wall").is_empty());
     }
 }
 
 #[test]
-fn a_monument_cast_along_a_corridor_wall_never_overlaps_it() {
-    // 130 px below the bar, casting east: the monument's ends would reach into it.
+fn a_monument_cast_too_close_along_a_corridor_wall_places_nothing() {
+    // 90 px below the bar, casting east: the monument's ends would reach into it.
     let (mut w, _) = monument_at(Vec2::new(450.0, 650.0), EAST);
     for _ in 0..120 {
         w.step();
-        for f in walls_of(&w, "monument")
-            .iter()
-            .chain(walls_of(&w, "monument_wall").iter())
-        {
-            assert!(!overlaps_map(&w, f), "overlaps the bar: {:?}", f.pos);
-        }
+        assert!(walls_of(&w, "monument").is_empty() && walls_of(&w, "monument_wall").is_empty());
     }
+}
+
+#[test]
+fn a_monument_fits_a_corridor_140_px_from_its_wall() {
+    let (mut w, _) = monument_at(Vec2::new(450.0, 700.0), EAST);
+    steps(&mut w, 120);
+    let walls = walls_of(&w, "monument_wall");
+    assert_eq!(walls.len(), 1);
+    assert!(
+        walls[0].pos.x - 450.0 > 350.0,
+        "travelled: {:?}",
+        walls[0].pos
+    );
+    assert!(!overlaps_map(&w, &walls[0]));
+}
+
+#[test]
+fn a_second_monument_travels_its_full_distance() {
+    let (mut w, p, _) = world("earth");
+    cast_monument(&mut w, p, EAST);
+    steps(&mut w, 100);
+    let first = walls_of(&w, "monument_wall")[0].pos;
+    cast_monument(&mut w, p, EAST);
+    steps(&mut w, 10);
+    assert!(
+        walls_of(&w, "monument_wall").is_empty(),
+        "the old wall ends at launch"
+    );
+    steps(&mut w, 100);
+    let walls = walls_of(&w, "monument_wall");
+    assert_eq!(walls.len(), 1);
+    assert!(
+        (walls[0].pos.x - first.x).abs() < 20.0,
+        "{:?} vs {:?}",
+        walls[0].pos,
+        first
+    );
 }

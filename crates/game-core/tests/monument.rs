@@ -280,10 +280,27 @@ fn settles_in_front_of_a_map_wall() {
 
 #[test]
 fn settles_at_the_arena_edge() {
-    let (w, _) = settled(&slab(SETTLE), Vec2::new(850.0, 500.0));
+    let mut w = world(&slab(SETTLE));
+    let p = spawn(&mut w, "player", 700.0, 500.0);
+    // Between the stopping point and the edge: no room to push them out past the wall.
+    let pinned: Vec<_> = [470.0, 530.0]
+        .iter()
+        .map(|&y| spawn(&mut w, "ally", 990.0, y))
+        .collect();
+    drive(&mut w, p);
+    steps(&mut w, 130);
     let walls = slabs(&w, "slab_wall");
     assert_eq!(walls.len(), 1);
-    assert!(walls[0].pos.x <= 1000.0);
+    // Vertical slab, half-width 40: wholly inside the arena.
+    assert!(walls[0].pos.x <= 960.0 + 0.01, "{:?}", walls[0].pos);
+    for e in pinned {
+        let e = w.entity(e).unwrap();
+        assert!(
+            gap_to(&walls[0], e.pos) >= e.radius() - 0.5,
+            "inside: {:?}",
+            e.pos
+        );
+    }
 }
 
 #[test]

@@ -1584,7 +1584,7 @@ fn m61_control_casts_spawn_the_selected_fields() {
     for (element, field, offset) in [
         ("fire", "flame_rampart", 240.0),
         ("earth", "stone_bastion", 150.0),
-        ("water", "flood_water", 240.0),
+        ("water", "spring_pool", 240.0),
     ] {
         let (mut w, p, start, _) = shipped_strike_world(element, &[]);
         press(&mut w, p, "control", Vec2::new(1.0, 0.0));
@@ -1608,7 +1608,7 @@ fn m61_rising_spring_draw_moves_the_cast_pool_without_carry() {
     let (mut w, p, _) = shipped_loadout_world(&["water", "air"], &[]);
     press(&mut w, p, "control", Vec2::new(0.5, 0.0));
     steps(&mut w, 25);
-    let def = w.pack().phenomenon("flood_water").unwrap();
+    let def = w.pack().phenomenon("spring_pool").unwrap();
     let (id, field) = w.fields().iter().find(|(_, f)| f.def == def).unwrap();
     let original = field.pos;
 
@@ -1676,7 +1676,7 @@ fn m61_control_fields_expire_and_respect_the_field_cap() {
     for (element, name, lifetime) in [
         ("fire", "flame_rampart", 420),
         ("earth", "stone_bastion", 150),
-        ("water", "flood_water", 420),
+        ("water", "spring_pool", 420),
     ] {
         let (mut w, p, _, _) = shipped_strike_world(element, &[]);
         let aim = Vec2::new(1.0, 0.0);
@@ -2044,4 +2044,48 @@ fn air_finisher_sends_a_full_column_along_the_aim() {
         }
     }
     panic!("no gale_column");
+}
+
+// --- M61-D13: A04 travelling vortex, W04 Draw feel ---
+
+#[test]
+fn spring_pool_draws_with_the_old_wake_force() {
+    let w = shipped_strike_world("water", &[]).0;
+    let def = w.pack().phenomenon("spring_pool").unwrap();
+    let d = w.pack().phenomenon_def(def).unwrap().on_draw.unwrap();
+    assert_eq!((d.speed, d.push), (260.0, 240.0));
+    let flood = w.pack().phenomenon("flood_water").unwrap();
+    let f = w.pack().phenomenon_def(flood).unwrap().on_draw.unwrap();
+    assert_eq!(
+        (f.speed, f.push),
+        (200.0, 60.0),
+        "the Ultimate's flood water is unchanged"
+    );
+}
+
+#[test]
+fn air_cyclone_travels_along_the_aim_and_carries_enemies() {
+    let (mut w, p, start, _) = shipped_strike_world("air", &[]);
+    let swarm = spawn(&mut w, "swarm", start.x + 260.0, start.y);
+    press(&mut w, p, "control", Vec2::new(1.0, 0.0));
+    steps(&mut w, 8);
+    let first = fields_named(&w, "cyclone");
+    assert_eq!(first.len(), 1, "one cyclone");
+    assert!((first[0].y - start.y).abs() < 1e-3 && first[0].x >= start.x + 80.0);
+    steps(&mut w, 60);
+    let later = fields_named(&w, "cyclone");
+    assert!(
+        (later[0].x - first[0].x - 180.0).abs() < 4.0,
+        "travels about 180 px per second: {first:?} -> {later:?}"
+    );
+    let pushed = (0..60).any(|_| {
+        w.step();
+        w.entity(swarm).is_some_and(|e| e.vel.x > 100.0)
+    });
+    assert!(
+        pushed,
+        "the travelling flow carries the enemy along the aim"
+    );
+    steps(&mut w, 150);
+    assert!(fields_named(&w, "cyclone").is_empty(), "expires");
 }

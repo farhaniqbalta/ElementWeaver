@@ -69,7 +69,7 @@ var water_vfx := not ("--no-water-vfx" in OS.get_cmdline_user_args())
 var water_view: CanvasLayer
 var field_names := {} # phenomenon def -> name
 # Drawn by the W04-W06 effects while they are on (their fields still act).
-const WATER_VFX_FIELDS := ["spring_pool", "rain_pool", "flood_water", "torrent"]
+const WATER_VFX_FIELDS := ["spring_pool", "rain_pool", "flood_water", "torrent", "wake", "ski_pool"]
 var water_chain = preload("res://vfx/water/water_chain.gd").new()
 var water_tick_frac := 0.0
 var feedback := preload("res://feedback.gd").new()

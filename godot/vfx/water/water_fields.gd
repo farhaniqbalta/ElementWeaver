@@ -9,7 +9,11 @@ const BLOB := preload("res://vfx/water/draw/blob.gd")
 const STORM := preload("res://vfx/water/storm/storm.gd")
 const PX := 64.0
 const STRIDE := 14 # phenomena record, snapshot-v8.md
-const DRAWABLE := ["spring_pool", "rain_pool", "flood_water"]
+const DRAWABLE := ["spring_pool", "rain_pool", "flood_water", "wake", "ski_pool"]
+# Small pools with no lab effect of their own (W03 wake, Water dodge): the spring's pool
+# surface, already settled (past its welling mound), from this spring clock.
+const SMALL_POOLS := ["wake", "ski_pool"]
+const SETTLED := 25.0
 const PULSE_END := 46.0 # the empty-Draw pulse has faded (lab: SPAWN + 40)
 
 ## key (Vector2i field id, or "ult" / "pulse") -> {node, kind, def, offset (clock - tick), landed}
@@ -65,15 +69,16 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 				e.offset = e.node.SPAWN + e.node.FROM.distance_to(local) / e.node.SPEED + frac - tick
 			seen[key] = true
 			e.node.sample(tick + e.offset)
-		elif name == "spring_pool":
+		elif name == "spring_pool" or name in SMALL_POOLS:
+			var start: float = SPRING.SPAWN if name == "spring_pool" else SETTLED
 			if e.is_empty():
 				var spring: Node3D = SPRING.new()
 				spring.RADIUS = radius / PX
-				spring.LIFE = age + remaining
+				spring.LIFE = start - SPRING.SPAWN + age + remaining
 				e = _add(key, spring, "spring", def, 0.0)
 			seen[key] = true
 			e.node.position = Vector3(pos.x / PX - e.node.AT.x, 0.0, pos.y / PX - e.node.AT.y)
-			e.node.sample(e.node.SPAWN + age + frac)
+			e.node.sample(start + age + frac)
 		elif name == "torrent":
 			if e.is_empty():
 				if effects.has("ult"): # the windup's storm becomes this one

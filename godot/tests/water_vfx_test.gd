@@ -186,7 +186,7 @@ func _check_view() -> bool:
 	return ok
 
 
-const NAMES := {0: "spring_pool", 1: "rain_pool", 2: "flood_water", 3: "torrent", 4: "steam"}
+const NAMES := {0: "spring_pool", 1: "rain_pool", 2: "flood_water", 3: "torrent", 4: "steam", 5: "wake", 6: "ski_pool"}
 const IDLE := {"action": "", "t": 0, "pos": Vector2(1000, 800), "aim_point": Vector2(1000, 800)}
 
 
@@ -212,6 +212,16 @@ func _check_fields() -> bool:
 		ok = _expect(Vector2(at.x, at.z).distance_to(Vector2(1100, 760) / 64.0) < 0.02, "spring pool on the field (%s)" % at) and ok
 	view.show_fields(PackedFloat32Array(), NAMES, IDLE, 101.0)
 	ok = _expect(view.field_count() == 0, "spring freed with its field") and ok
+	# The small pools (W03 wake, Water dodge ski_pool) take the settled pool surface, on the field.
+	for def in [5, 6]:
+		view.show_fields(_rec(3, def, Vector2(900, 700), 0, 300, false, Vector2.INF, 40.0), NAMES, IDLE, 110.0)
+		fx = view.field_effect(Vector2i(3, 0))
+		ok = _expect(fx != null and fx.get_script().resource_path.ends_with("spring.gd"), "pool surface for %s" % NAMES[def]) and ok
+		if fx != null:
+			var at: Vector3 = fx.position + Vector3(fx.AT.x, 0, fx.AT.y)
+			ok = _expect(Vector2(at.x, at.z).distance_to(Vector2(900, 700) / 64.0) < 0.02 and is_equal_approx(fx.RADIUS, 40.0 / 64.0), "%s pool on its field at its size" % NAMES[def]) and ok
+			ok = _expect(not fx._mound.visible, "%s: no welling mound" % NAMES[def]) and ok
+		view.show_fields(PackedFloat32Array(), NAMES, IDLE, 111.0)
 	# Many at once, then none.
 	var many := PackedFloat32Array()
 	for i in 12:

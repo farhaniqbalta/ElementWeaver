@@ -31,7 +31,13 @@ func _process(_delta: float) -> bool:
 	var live: bool = main.water_view != null and main.water_view.effect_count() > 0
 	var clock: float = main.water_chain._clock
 	# Early W01 frames (the water must be at the caster's right palm) and a spread of the rest.
-	if live and saved < 24 and (clock < 3.0 or frame % 6 == 0):
+	var lo := 0.0
+	var hi := 999.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--clock="): # e.g. --clock=28-80: only that part of the chain
+			lo = float(a.trim_prefix("--clock=").get_slice("-", 0))
+			hi = float(a.trim_prefix("--clock=").get_slice("-", 1))
+	if live and saved < 24 and clock >= lo and clock <= hi and (clock < 3.0 or frame % 3 == 0):
 		var img := root.get_texture().get_image()
 		img.save_png("%s/water_%03d_t%05.1f.png" % [out, saved, clock])
 		saved += 1

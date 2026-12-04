@@ -305,6 +305,16 @@ pub struct PhenomenonDef {
     pub max_per_owner: u32,
     /// Launch velocity decays at this rate per second until rest (0–20; EH01 surge).
     pub drag: f32,
+    /// A travelling field replaced by this one, at its position and angle, when it
+    /// stops: at rest, in front of a wall, at the arena edge, at its lifetime's end or
+    /// when its hit cap is spent (never when consumed). EH01.
+    pub settle: Option<PhenomenonId>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawSettle {
+    into: String,
 }
 
 #[derive(Deserialize)]
@@ -405,6 +415,8 @@ pub(crate) struct RawPhenomenon {
     max_per_owner: u32,
     #[serde(default)]
     drag: f32,
+    #[serde(default)]
+    settle: Option<RawSettle>,
 }
 
 /// Resolve tag names to a mask, reporting unknown names.
@@ -591,6 +603,20 @@ pub(crate) fn build_phenomena(
             if !(0.0..=5000.0).contains(&p.flow) || !(0.0..=5000.0).contains(&p.pull) {
                 errors.push(format!("{at}: flow and pull in [0, 5000]"));
             }
+            let settle = p.settle.as_ref().and_then(|s| {
+                let into = pheno_id(&s.into);
+                match into {
+                    None => errors.push(format!("{at}: settle.into {:?} unknown", s.into)),
+                    Some(i) if raw[i.0 as usize].settle.is_some() => {
+                        errors.push(format!("{at}: settle.into {:?} may not settle itself", s.into))
+                    }
+                    _ => {}
+                }
+                if p.projectile.is_none() || p.source || p.solid {
+                    errors.push(format!("{at}: settle needs a projectile that is not a source or solid"));
+                }
+                into
+            });
             if !(0.0..=20.0).contains(&p.drag) {
                 errors.push(format!("{at}: drag in [0, 20]"));
             }
@@ -614,6 +640,7 @@ pub(crate) fn build_phenomena(
                 flow_fields: p.flow_fields,
                 max_per_owner: p.max_per_owner,
                 drag: p.drag,
+                settle,
                 emit: p
                     .emit
                     .iter()

@@ -503,6 +503,27 @@ impl World {
     }
 
     /// Remove a field. `consumed` distinguishes reactions/manipulation from expiry.
+    /// Replaces a settling field with its `settle.into`, at its position and angle and
+    /// with its origin, through the normal spawn path (rising-wall clearing, limits).
+    /// Its own slot is freed first, so a full store still takes the new field.
+    fn settle_field(&mut self, id: FieldId) {
+        let Some(f) = self.fields.get(id) else {
+            return;
+        };
+        let Some(into) = self.pack.phenomenon_def(f.def).and_then(|d| d.settle) else {
+            return;
+        };
+        let (pos, angle) = (f.pos, f.angle);
+        let origin = Origin {
+            owner: f.owner,
+            owner_team: f.owner_team,
+            credited: f.credited,
+            lineage: f.lineage,
+        };
+        self.end_field(id, false);
+        self.spawn_field_oriented(into, pos, angle, origin);
+    }
+
     pub fn end_field(&mut self, id: FieldId, consumed: bool) -> bool {
         match self.fields.remove(id) {
             Some(f) => {
@@ -587,6 +608,9 @@ impl World {
                 d.solid.then_some((f.pos, f.angle, d.shape))
             })
             .collect();
+        // Settling fields also stop in front of map walls (EH01).
+        let map_walls = self.map_colliders();
+        let mut settling: Vec<FieldId> = Vec::new();
         // Attraction wells: (centre, angle, shape, pull, team, own id)
         let mut wells: Vec<(
             Vec2,
@@ -663,7 +687,24 @@ impl World {
                 ));
             }
             let to = f.pos + f.vel * crate::clock::DT;
-            f.pos = Vec2::new(to.x.clamp(0.0, w), to.y.clamp(0.0, h));
+            if def.settle.is_some() {
+                // Stops at its last clear position: in front of a wall, at the arena edge,
+                // or at rest; then it is replaced where it stands.
+                let clamped = Vec2::new(to.x.clamp(0.0, w), to.y.clamp(0.0, h));
+                let blocked = solids
+                    .iter()
+                    .any(|(c, a, s)| def.shape.overlaps(clamped, f.angle, s, *c, *a))
+                    || shape_hits_colliders(def.shape, clamped, f.angle, &map_walls);
+                if !blocked {
+                    f.pos = clamped;
+                }
+                if blocked || clamped != to || f.vel == Vec2::ZERO {
+                    f.vel = Vec2::ZERO;
+                    settling.push(id);
+                }
+            } else {
+                f.pos = Vec2::new(to.x.clamp(0.0, w), to.y.clamp(0.0, h));
+            }
             // A travelling source that reaches the arena edge is over: it stops emitting
             // and lives one more tick, so this tick's hits still land.
             let walled = def.source && def.projectile.is_some() && f.pos != to;
@@ -712,7 +753,13 @@ impl World {
             if !def.permanent {
                 f.remaining = f.remaining.saturating_sub(1);
                 if f.remaining == 0 {
-                    expired.push(id);
+                    if def.settle.is_some() {
+                        if !settling.contains(&id) {
+                            settling.push(id);
+                        }
+                    } else {
+                        expired.push(id);
+                    }
                 }
             }
             if def.turns_projectiles {
@@ -727,6 +774,9 @@ impl World {
         }
         for id in expired {
             self.end_field(id, false);
+        }
+        for id in settling {
+            self.settle_field(id);
         }
         // Emitter output, after expiry (freed slots are usable): child, then burst.
         for e in emissions {
@@ -861,7 +911,14 @@ impl World {
                 _ => true,
             };
             if spent {
-                self.end_field(fid, true);
+                if self.fields.get(fid).is_some_and(|f| {
+                    pack.phenomenon_def(f.def)
+                        .is_some_and(|d| d.settle.is_some())
+                }) {
+                    self.settle_field(fid);
+                } else {
+                    self.end_field(fid, true);
+                }
             }
         }
         // Attraction: bodies inside a well move toward its centre at least at pull / mass;
@@ -1077,4 +1134,23 @@ impl World {
             self.deal_damage(hit);
         }
     }
+}
+
+/// Whether `shape` at (`pos`, `angle`) overlaps any collider: its core segment is
+/// sampled at half its thickness, each sample tested as a circle of that thickness.
+fn shape_hits_colliders(
+    shape: crate::phenomena::Shape,
+    pos: Vec2,
+    angle: f32,
+    colliders: &[crate::map::Collider],
+) -> bool {
+    if colliders.is_empty() {
+        return false;
+    }
+    let (a, b, t) = shape.core(pos, angle);
+    let n = (((b - a).length() / (t * 0.5).max(1.0)).ceil() as usize).max(1);
+    (0..=n).any(|i| {
+        let p = a + (b - a) * (i as f32 / n as f32);
+        colliders.iter().any(|c| c.push_out(p, t).is_some())
+    })
 }

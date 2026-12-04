@@ -637,7 +637,13 @@ impl World {
                 continue;
             }
             if let Some(c) = e.actions.as_mut().and_then(|a| a.current.as_mut()) {
-                c.t += 1;
+                // A held channel stays on its channel tick.
+                let def = pack.action_def(c.action).expect("pack action");
+                if c.held && def.channel_tick() == Some(c.t) {
+                    c.ct += 1;
+                } else {
+                    c.t += 1;
+                }
             }
         }
         self.tick += 1;
@@ -653,6 +659,45 @@ impl World {
         let mut events = Vec::new();
         let mut starts: Vec<StartRequest> = Vec::new();
         let repeat = self.cfg.strike_hold == 1;
+
+        // Channel ticks (M6.1b): steer toward the held drag or move intent, clear the hit
+        // list and re-arm outputs on their intervals.
+        for e in self.entities.iter_mut() {
+            if e.hitstop > 0 {
+                continue;
+            }
+            let intent = e.move_intent;
+            let Some(st) = e.actions.as_mut() else {
+                continue;
+            };
+            let held_aim = st.held_aim;
+            let Some(cur) = st.current.as_mut() else {
+                continue;
+            };
+            let def = pack.action_def(cur.action).expect("pack action");
+            let Some(ch) = def.channel else {
+                continue;
+            };
+            if def.phase_at(cur.t) != Some(Phase::Active) {
+                continue;
+            }
+            if cur.ct > 0 {
+                if ch.rehit_every > 0 && cur.ct.is_multiple_of(ch.rehit_every) {
+                    cur.hit.clear();
+                }
+                if ch.emit_every > 0 && cur.ct.is_multiple_of(ch.emit_every) {
+                    cur.outputs_done = false;
+                }
+            }
+            let want = match def.aim {
+                AimMode::Movement => intent,
+                _ => held_aim,
+            };
+            if ch.turn_deg > 0.0 && want.length_squared() > 1e-12 {
+                cur.aim = turn_toward(cur.aim, want, ch.turn_deg.to_radians());
+                e.facing = cur.aim.y.atan2(cur.aim.x);
+            }
+        }
 
         // A) own-state transitions only.
         for idx in 0..self.entities.capacity() as u32 {
@@ -791,6 +836,17 @@ impl World {
             }
             st.combo = None;
             let held = st.is_held(r.slot);
+            // A channel steers by the drag given during it, never by one left over from an
+            // earlier hold (hold slots reset theirs on press).
+            if def.channel.is_some() {
+                let slots = &pack
+                    .archetype_def(e.archetype)
+                    .expect("pack archetype")
+                    .slots;
+                if !has_hold(&pack, slots, r.slot) {
+                    st.held_aim = Vec2::ZERO;
+                }
+            }
             st.current = Some(ActionInstance {
                 action: r.action,
                 slot: r.slot,
@@ -802,6 +858,7 @@ impl World {
                 held,
                 base: r.base,
                 outputs_done: false,
+                ct: 0,
                 hit: Vec::new(),
                 first_hit_tick: None,
             });
@@ -988,7 +1045,7 @@ impl World {
                         .actions
                         .as_ref()
                         .and_then(|st| st.current.as_ref())
-                        .is_none_or(|c| c.hit.is_empty() || c.first_hit_tick == Some(tick));
+                        .is_none_or(|c| c.first_hit_tick.is_none_or(|t| t == tick));
                     if first {
                         a.hitstop = a.hitstop.max(on_hit.hitstop);
                     }
@@ -1238,7 +1295,15 @@ impl World {
                 if !(aim_x.is_finite() && aim_y.is_finite()) || raw.length_squared() <= 1e-12 {
                     return;
                 }
-                if self.slot_has_hold(c.actor, slot) {
+                let channel = self
+                    .entities
+                    .get(c.actor)
+                    .and_then(|e| e.actions.as_ref())
+                    .and_then(|a| a.current.as_ref())
+                    .filter(|cur| cur.slot == slot)
+                    .and_then(|cur| self.pack.action_def(cur.action))
+                    .is_some_and(|d| d.channel.is_some());
+                if channel || self.slot_has_hold(c.actor, slot) {
                     if let Some(st) = self
                         .entities
                         .get_mut(c.actor)
@@ -1532,6 +1597,7 @@ impl World {
                             mix(c.first_hit_tick.unwrap_or(u64::MAX));
                             mix(c.base.0 as u64);
                             mix(c.outputs_done as u64);
+                            mix(c.ct as u64);
                             mix(c.hit.len() as u64);
                             for h in &c.hit {
                                 mix(((h.index as u64) << 32) | h.generation as u64);
@@ -1633,6 +1699,18 @@ fn ready(st: &crate::action::ActionState, pack: &Pack, action: ActionId, tick: u
 /// Re-establish invariants after any stat change: health clamped to the new max (never
 /// refilled), and return the new radius so the caller keeps the collision
 /// broad-phase bound (`max_radius`) >= every live radius.
+/// `from` rotated toward `to`'s direction by at most `max` radians (both non-zero).
+fn turn_toward(from: Vec2, to: Vec2, max: f32) -> Vec2 {
+    let (a, b) = (from.y.atan2(from.x), to.y.atan2(to.x));
+    let mut d = b - a;
+    if d > std::f32::consts::PI {
+        d -= std::f32::consts::TAU;
+    } else if d < -std::f32::consts::PI {
+        d += std::f32::consts::TAU;
+    }
+    Vec2::from_angle(a + d.clamp(-max, max))
+}
+
 fn after_stats_change(e: &mut Entity) -> f32 {
     e.health = e.health.min(e.max_health());
     e.radius()

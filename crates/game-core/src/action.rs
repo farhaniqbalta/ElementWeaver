@@ -230,6 +230,21 @@ pub struct Hold {
     pub into: ActionId,
 }
 
+/// Held channel (M6.1b): while the slot that started the action is held, the action
+/// stays on its last active tick (`Action::channel_tick`); releasing it moves on to
+/// recovery. On channel ticks the aim steers toward the held drag (or, for movement-aim
+/// actions, the move intent), targets can be hit again and outputs can fire again.
+#[derive(Clone, Copy, Debug, PartialEq, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Channel {
+    /// Most the aim turns per tick while active, degrees (0 = fixed aim).
+    pub turn_deg: f32,
+    /// Every N channel ticks the hit list clears, so targets inside are hit again (0 = once).
+    pub rehit_every: u32,
+    /// Every N channel ticks non-attached outputs fire again along the current aim (0 = once).
+    pub emit_every: u32,
+}
+
 /// Manipulate verb (R51-D01). Each verb reads its own consequence block on the selected
 /// phenomenon. Earth Fault and Air Carry/Turn arrive in M5b.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -372,6 +387,7 @@ pub struct Action {
     pub outputs: Vec<Output>,
     /// Present for Manipulate actions: executes once at the start of the active phase.
     pub manipulate: Option<Manipulate>,
+    pub channel: Option<Channel>,
 }
 
 impl Action {
@@ -406,6 +422,13 @@ impl Action {
 
     pub fn invulnerable_at(&self, t: u32) -> bool {
         self.invulnerable.is_some_and(|(a, b)| a <= t && t <= b)
+    }
+
+    /// The tick a held channel stays on (its last active tick).
+    pub fn channel_tick(&self) -> Option<u32> {
+        self.channel
+            .filter(|_| self.active > 0)
+            .map(|_| self.windup + self.active - 1)
     }
 
     pub fn lunging_at(&self, t: u32) -> bool {
@@ -451,6 +474,8 @@ pub(crate) struct RawAction {
     outputs: Vec<RawOutput>,
     #[serde(default)]
     manipulate: Option<RawManipulate>,
+    #[serde(default)]
+    channel: Option<Channel>,
 }
 
 #[derive(Deserialize)]
@@ -673,6 +698,26 @@ pub(crate) fn build_actions(
                 errors.push(format!("{at}: invulnerable {x}..={y} outside action"));
             }
         }
+        if let Some(ch) = &a.channel {
+            if a.active == 0
+                || !(0.0..=180.0).contains(&ch.turn_deg)
+                || ch.rehit_every > 3600
+                || ch.emit_every > 3600
+                || (ch.emit_every > 0 && a.outputs.is_empty())
+            {
+                errors.push(format!(
+                    "{at}: channel needs active > 0, turn_deg in [0, 180], rehit_every and \
+                     emit_every <= 3600, and outputs to emit"
+                ));
+            }
+            // A held action must never be invulnerable for as long as it is held.
+            let channel_tick = a.windup + a.active.max(1) - 1;
+            if a.invulnerable.is_some_and(|[_, y]| y >= channel_tick) {
+                errors.push(format!(
+                    "{at}: invulnerable must end before the channel tick {channel_tick}"
+                ));
+            }
+        }
         if a.aim == AimMode::Point && !(a.point_range > 0.0 && a.point_range <= 1024.0) {
             errors.push(format!(
                 "{at}: aim \"point\" requires point_range in (0, 1024]"
@@ -833,6 +878,7 @@ pub(crate) fn build_actions(
             aim: a.aim,
             point_range: a.point_range,
             on_hit: a.on_hit,
+            channel: a.channel,
         });
     }
     // Readiness and cost come from the resolved (variant) action, so a variant with a
@@ -873,8 +919,11 @@ pub struct ActionInstance {
     /// Chain position this instance plays (equals `action` unless it is an element
     /// variant): combo continuation follows the base chain across element swaps.
     pub base: ActionId,
-    /// Outputs have been emitted (once, at the start of the active phase).
+    /// Outputs have been emitted (once, at the start of the active phase; again on
+    /// channel ticks with `emit_every`).
     pub outputs_done: bool,
+    /// Ticks spent held on the channel tick (M6.1b).
+    pub ct: u32,
     /// Targets already hit by this instance (each at most once).
     pub hit: Vec<EntityId>,
     /// Tick of this instance's first landed hit: the only tick that freezes the attacker.
@@ -1057,6 +1106,7 @@ mod tests {
             variants: Vec::new(),
             outputs: Vec::new(),
             manipulate: None,
+            channel: None,
         };
         let phases: Vec<_> = (0..10).map(|t| a.phase_at(t)).collect();
         use Phase::*;

@@ -29,8 +29,10 @@ func _begin() -> void:
 func _process(_delta: float) -> bool:
 	frame += 1
 	var live: bool = main.water_view != null and main.water_view.effect_count() > 0
-	if live and frame % 6 == 0 and saved < 24:
+	var clock: float = main.water_chain._clock
+	# Early W01 frames (the water must be at the caster's right palm) and a spread of the rest.
+	if live and saved < 24 and (clock < 3.0 or frame % 6 == 0):
 		var img := root.get_texture().get_image()
-		img.save_png("%s/water_%03d.png" % [out, saved])
+		img.save_png("%s/water_%03d_t%05.1f.png" % [out, saved, clock])
 		saved += 1
 	return saved >= 24 or frame > 3000

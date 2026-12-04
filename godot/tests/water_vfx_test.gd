@@ -134,12 +134,18 @@ func _check_view() -> bool:
 	cam.position = Vector2(1200, 800)
 	cam.zoom = Vector2(0.85, 0.85)
 	root.add_child(cam)
+	# What the game draws with: world -> screen, here a camera at (1200, 800), zoom 0.85,
+	# shaken by (7, -4) px: the overlay must follow the canvas transform itself, which
+	# already includes shake, limits and smoothing. Pixel size of another aspect (2388 x
+	# 1668, the iPad) must not stretch it.
 	var size := Vector2(1000, 750)
-	view.sync_camera(cam.position, cam.zoom.x, size, Vector2i(size))
-	for p in [Vector2(1200, 800), Vector2(900, 650), Vector2(1550, 1010), Vector2(1100, 1100)]:
-		var want: Vector2 = (p - cam.position) * cam.zoom.x + size / 2.0
-		var got: Vector2 = view.project(p)
-		ok = _expect(got.distance_to(want) < 1.0, "alignment at %s: %s vs %s" % [p, got, want]) and ok
+	var xform := Transform2D(0.0, Vector2(0.85, 0.85), 0.0, size / 2.0 + Vector2(7, -4) - Vector2(1200, 800) * 0.85)
+	for pixels in [Vector2i(1000, 750), Vector2i(2388, 1668)]:
+		view.sync_camera(xform, size, pixels)
+		for p in [Vector2(1200, 800), Vector2(900, 650), Vector2(1550, 1010), Vector2(1100, 1100)]:
+			var want: Vector2 = xform * p
+			var got: Vector2 = view.project(p)
+			ok = _expect(got.distance_to(want) < 1.0, "alignment at %s (%s px): %s vs %s" % [p, pixels, got, want]) and ok
 	# Repeated combos leave at most one effect.
 	var Chain: GDScript = load(CHAIN_PATH)
 	var c = Chain.new()

@@ -131,9 +131,9 @@ const BENCH_SECONDS := 5.0
 const HORDE_WORKLOADS := ["horde300", "horde500", "concentrated300", "dense", "dense_designed", "overlap", "concentrated_force", "horde500_fw", "horde500_ea", "ult500_fw", "ult500_ea"]
 # Quick sweep: only workloads whose content changed since the last device run (the M4
 # workloads are unchanged and already measured), one health-bar mode. ~50 s.
-# Quick mode runs only what changed since the last device run: the Water 08 effect, which
-# horde500_fw's player casts (compare runs with and without --no-water-vfx).
-const QUICK_WORKLOADS := ["horde500_fw"]
+# Quick mode runs only what changed since the last device run (spec v8: the six moves, plus
+# horde500 as an unchanged regression reference).
+const QUICK_WORKLOADS := ["horde500", "heavy500_fire", "heavy500_water", "heavy500_air", "dodge500_air", "dodge500_earth", "monument500"]
 var bench_quick := false
 const HORDE_WARMUP := 3.0
 const HORDE_SECONDS := 20.0
@@ -333,7 +333,7 @@ func _update_water(delta: float) -> void:
 		aim = Vector2(last_floats[f + 8], last_floats[f + 9])
 		break
 	var state: Dictionary = water_chain.step(action, t, sim.tick() + water_tick_frac, aim)
-	water_view.sync_camera(camera.get_screen_center_position(), camera.zoom.x, get_viewport_rect().size, get_window().size)
+	water_view.sync_camera(get_viewport().get_canvas_transform(), get_viewport_rect().size, get_window().size)
 	water_view.show_chain(state, sim.player_position())
 
 

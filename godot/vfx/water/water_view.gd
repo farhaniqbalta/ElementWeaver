@@ -38,18 +38,24 @@ func _ready() -> void:
 	viewport.add_child(camera)
 	rect.texture = viewport.get_texture()
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Logical size, not the texture's pixel size (on the iPad the render is ~1.6x larger).
+	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	rect.stretch_mode = TextureRect.STRETCH_SCALE
 	rect.visible = false
 	add_child(rect)
 
 
-## center: the 2D camera's screen centre; visible: logical visible size; pixels: the
-## window's pixel size (the SubViewport renders at full resolution).
-func sync_camera(center: Vector2, zoom: float, visible: Vector2, pixels: Vector2i) -> void:
-	if viewport.size != pixels:
-		viewport.size = pixels
+## xform: the canvas transform the game draws the world with (world -> screen, so camera
+## shake, limits and smoothing are already in it); visible: logical visible size; pixels:
+## the window's pixel size. The SubViewport renders at the window's height with the
+## visible area's exact shape, so the image is never stretched.
+func sync_camera(xform: Transform2D, visible: Vector2, pixels: Vector2i) -> void:
+	var render := Vector2i(roundi(visible.x * pixels.y / visible.y), pixels.y)
+	if viewport.size != render:
+		viewport.size = render
 	rect.size = visible
-	camera.size = visible.y / zoom / PX
+	var center := xform.affine_inverse() * (visible / 2.0)
+	camera.size = visible.y / xform.get_scale().y / PX
 	camera.position = Vector3(center.x / PX, 20.0, center.y / PX)
 
 

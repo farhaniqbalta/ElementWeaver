@@ -1609,30 +1609,6 @@ fn m61_control_casts_spawn_the_selected_fields() {
 }
 
 #[test]
-fn m61_stone_bastion_pushes_to_cast_right() {
-    for (aim, right) in [
-        (Vec2::new(1.0, 0.0), Vec2::new(0.0, 1.0)),
-        (Vec2::new(0.0, -1.0), Vec2::new(1.0, 0.0)),
-    ] {
-        let (mut w, p, start, nearby) = shipped_strike_world("earth", &[(60.0, 0.0)]);
-        let nearby_hp = hp(&w, nearby[0]);
-        let x = start.x + aim.x * 150.0;
-        let y = start.y + aim.y * 150.0;
-        let enemy = spawn(&mut w, "swarm", x, y);
-        let before = hp(&w, enemy);
-        press(&mut w, p, "control", aim);
-        steps(&mut w, 12); // fields first apply flow on the tick after spawning
-        let velocity = w.entity(enemy).unwrap().vel;
-        assert!(
-            velocity.dot(right) > 0.0,
-            "expected rightward flow for {aim:?}"
-        );
-        assert_eq!(hp(&w, enemy), before);
-        assert_eq!(hp(&w, nearby[0]), nearby_hp, "old radial hit is gone");
-    }
-}
-
-#[test]
 fn m61_rising_spring_draw_moves_the_cast_pool_without_carry() {
     let (mut w, p, _) = shipped_loadout_world(&["water", "air"], &[]);
     press(&mut w, p, "control", Vec2::new(0.5, 0.0));
@@ -1724,5 +1700,138 @@ fn m61_control_fields_expire_and_respect_the_field_cap() {
         press(&mut w, p, "control", aim);
         steps(&mut w, 12);
         assert!(fields_named(&w, name).is_empty());
+    }
+}
+
+/// Earth caster at the graybox start with a Stone Bastion raised along +x (centre
+/// `start + (150, 0)`, running along y). Returns the world, caster and start.
+fn stone_bastion_world() -> (World, EntityId, Vec2) {
+    let (mut w, p, start, _) = shipped_strike_world("earth", &[]);
+    press(&mut w, p, "control", Vec2::new(1.0, 0.0));
+    steps(&mut w, 12);
+    assert_eq!(
+        fields_named(&w, "stone_bastion"),
+        [start + Vec2::new(150.0, 0.0)]
+    );
+    (w, p, start)
+}
+
+/// Distance from `e` to the wall's surface (negative inside), for a wall at `c` along y.
+fn wall_gap(w: &World, e: EntityId, c: Vec2) -> f32 {
+    let b = w.entity(e).unwrap();
+    let (a, z) = (c - Vec2::new(0.0, 130.0), c + Vec2::new(0.0, 130.0));
+    game_core::phenomena::dist_point_segment(b.pos, a, z) - 40.0 - b.radius()
+}
+
+fn enemy_nav(w: &World, enemy: EntityId) -> &game_core::nav::FlowField {
+    let team = w.entity(enemy).unwrap().team;
+    (0..4)
+        .find_map(|c| w.flow_field(team, c))
+        .expect("enemy flow field")
+}
+
+#[test]
+fn stone_bastion_is_solid_without_flow() {
+    let w = shipped_strike_world("earth", &[]).0;
+    let def = w.pack().phenomenon("stone_bastion").unwrap();
+    let def = w.pack().phenomenon_def(def).unwrap();
+    assert!(def.solid);
+    assert_eq!(def.flow, 0.0);
+}
+
+#[test]
+fn stone_bastion_blocks_enemies() {
+    let (mut w, p, start) = stone_bastion_world();
+    let wall = start + Vec2::new(150.0, 0.0);
+    let swarm = spawn(&mut w, "swarm", start.x + 260.0, start.y);
+    for t in 0..120 {
+        if t == 40 {
+            press(&mut w, p, "control", Vec2::new(1.0, 0.0)); // a second, overlapping wall
+        }
+        w.step();
+        if w.entity(swarm).is_some() {
+            assert!(
+                wall_gap(&w, swarm, wall) >= -0.5,
+                "tick {t}: enemy inside the wall"
+            );
+        }
+    }
+}
+
+#[test]
+fn stone_bastion_blocks_the_player() {
+    let (mut w, p, start) = stone_bastion_world();
+    for _ in 0..60 {
+        cmd(&mut w, p, CommandKind::Move { x: 1.0, y: 0.0 });
+        w.step();
+    }
+    let x = w.entity(p).unwrap().pos.x;
+    assert!(
+        x <= start.x + 150.0 - 40.0 - 14.0 + 0.5,
+        "player crossed: {x}"
+    );
+}
+
+#[test]
+fn stone_bastion_expiry_clears_navigation() {
+    let (mut w, _, start) = stone_bastion_world();
+    let wall = start + Vec2::new(150.0, 0.0);
+    let swarm = spawn(&mut w, "swarm", start.x + 600.0, start.y);
+    w.step();
+    let nav = enemy_nav(&w, swarm);
+    assert!(
+        !nav.walkable(nav.cell_of(wall)),
+        "standing wall blocks navigation"
+    );
+    let def = w.pack().phenomenon("stone_bastion").unwrap();
+    let left = w
+        .fields()
+        .iter()
+        .map(|(_, f)| f)
+        .find(|f| f.def == def)
+        .unwrap()
+        .remaining;
+    steps(&mut w, left + 2);
+    assert!(fields_named(&w, "stone_bastion").is_empty());
+    let nav = enemy_nav(&w, swarm);
+    assert!(
+        nav.walkable(nav.cell_of(wall)),
+        "expired wall no longer blocks"
+    );
+}
+
+#[test]
+fn full_field_store_makes_no_wall() {
+    let (mut w, p, start, _) = shipped_strike_world("earth", &[]);
+    let swarm = spawn(&mut w, "swarm", start.x + 600.0, start.y);
+    while w.fields().len() < w.field_cap(false) {
+        put(&mut w, "crosswind", 200.0, 200.0, Origin::ENVIRONMENT);
+    }
+    press(&mut w, p, "control", Vec2::new(1.0, 0.0));
+    steps(&mut w, 13);
+    assert!(fields_named(&w, "stone_bastion").is_empty());
+    let nav = enemy_nav(&w, swarm);
+    assert!(nav.walkable(nav.cell_of(start + Vec2::new(150.0, 0.0))));
+}
+
+#[test]
+fn solid_phenomena_reject_movement() {
+    for (from, to) in [
+        (
+            r#""id": "stone_bastion","#,
+            r#""id": "stone_bastion", "on_carry": { "speed": 300, "drag": 1.6 },"#,
+        ),
+        (
+            r#""spawn": "stone_bastion", "at": "actor","#,
+            r#""spawn": "stone_bastion", "at": "actor", "speed": 100,"#,
+        ),
+    ] {
+        let json = SHIPPED.replace(from, to);
+        assert_ne!(json, SHIPPED);
+        let e = game_core::Pack::from_json(&json)
+            .unwrap_err()
+            .errors
+            .join("\n");
+        assert!(e.contains("solid"), "{e}");
     }
 }

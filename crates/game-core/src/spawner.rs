@@ -271,7 +271,7 @@ impl World {
 
         // Spawn due requests within the live cap and the per-tick budget.
         let mut budget = def.max_spawns_per_tick;
-        let colliders: Vec<_> = self.active_colliders().copied().collect();
+        let colliders = self.active_colliders();
         let mut taken = 0;
         while taken < enc.pending.len() && budget > 0 && live < def.live_cap {
             let p = enc.pending[taken];

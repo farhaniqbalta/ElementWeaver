@@ -338,7 +338,7 @@
       "tick": { "every": 20, "damage": 3 },
       "on_vent": { "damage": 14, "impulse": 320, "radius": 100 } },
     { "id": "stone_bastion", "shape": { "line": { "length": 260, "width": 80 } }, "lifetime": 150, "tags": ["ground"],
-      "flow": 240 }
+      "solid": true }
   ],
   "reactions": [
     { "id": "steam", "a": { "tags_all": ["hot"], "tags_none": ["wet"] },

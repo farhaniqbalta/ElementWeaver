@@ -23,7 +23,6 @@ use crate::action::Phase;
 use crate::ai::Pressure;
 use crate::command::{Command, CommandKind};
 use crate::entity::EntityId;
-use crate::map::Collider;
 use crate::nav::FlowField;
 use crate::pack::TeamId;
 use crate::vec2::Vec2;
@@ -60,7 +59,7 @@ impl World {
         }
         let (w, h) = (self.cfg.width, self.cfg.height);
         let cell = self.map().map_or(32.0, |m| m.nav_cell);
-        let colliders: Vec<Collider> = self.active_colliders().copied().collect();
+        let colliders = self.active_colliders();
         let mut goals: Vec<(EntityId, usize)> = Vec::new();
         for (team, class) in needed {
             let slot = match self
@@ -119,7 +118,7 @@ impl World {
         let pack = Arc::clone(&self.pack);
         let pressure = self.active_pressure();
         let tick = self.tick;
-        let colliders: Vec<Collider> = self.active_colliders().copied().collect();
+        let colliders = self.active_colliders();
         let mut cmds = std::mem::take(&mut self.ai_cmds);
         cmds.clear();
         let mut requests: Vec<Request> = Vec::new();

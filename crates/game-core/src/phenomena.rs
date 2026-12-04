@@ -78,7 +78,7 @@ impl Shape {
     }
 
     /// Core segment (circle: a point) and half-thickness, in world space.
-    fn core(&self, center: Vec2, angle: f32) -> (Vec2, Vec2, f32) {
+    pub(crate) fn core(&self, center: Vec2, angle: f32) -> (Vec2, Vec2, f32) {
         match *self {
             Shape::Circle { radius } => (center, center, radius),
             Shape::Line { length, width } => {
@@ -290,6 +290,9 @@ pub struct PhenomenonDef {
     /// A projectile not on this field's team that is inside it changes to this team
     /// and credit and leaves along the tangent (hit history kept).
     pub turns_projectiles: bool,
+    /// A wall while it lives: blocks bodies, navigation and projectile fields (E04,
+    /// M61-D11). Never moves.
+    pub solid: bool,
 }
 
 #[derive(Deserialize)]
@@ -382,6 +385,8 @@ pub(crate) struct RawPhenomenon {
     swirl: f32,
     #[serde(default)]
     turns_projectiles: bool,
+    #[serde(default)]
+    solid: bool,
 }
 
 /// Resolve tag names to a mask, reporting unknown names.
@@ -537,6 +542,9 @@ pub(crate) fn build_phenomena(
                     "{at}: source: may not have tags, on_vent, on_draw, on_carry or permanent"
                 ));
             }
+            if p.solid && (p.on_draw.is_some() || p.on_carry.is_some() || p.projectile.is_some()) {
+                errors.push(format!("{at}: solid may not have on_draw, on_carry or projectile"));
+            }
             if !(0.0..=5000.0).contains(&p.swirl) {
                 errors.push(format!("{at}: swirl in [0, 5000]"));
             }
@@ -575,6 +583,7 @@ pub(crate) fn build_phenomena(
                 source: p.source,
                 swirl: p.swirl,
                 turns_projectiles: p.turns_projectiles,
+                solid: p.solid,
                 emit: p
                     .emit
                     .iter()

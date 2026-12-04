@@ -732,6 +732,12 @@ pub(crate) fn build_actions(
                         d.shape.max_untunnelled_speed()
                     ));
                 }
+                if d.solid && o.speed > 0.0 {
+                    errors.push(format!(
+                        "{at}: outputs[{oi}]: solid phenomenon {:?} cannot be launched (speed > 0)",
+                        o.spawn
+                    ));
+                }
             }
             outputs.push(Output {
                 phenomenon: PhenomenonId(p.unwrap_or(0) as u16),

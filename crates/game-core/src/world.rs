@@ -206,6 +206,8 @@ pub struct World {
     pub(crate) nav: Vec<(TeamId, u8, crate::nav::FlowField)>,
     /// Bumped whenever obstacles change (nav cache key; obstacles themselves are hashed).
     pub(crate) obstacle_epoch: u64,
+    /// Live solid fields at the last check (derived from fields, not hashed).
+    pub(crate) solid_signature: u64,
     pub(crate) ai_cmds: Vec<Command>,
     /// Timing and counters for benchmarks. Not gameplay state, not hashed.
     pub diagnostics: Diagnostics,
@@ -262,6 +264,7 @@ impl World {
             last_admit: Vec::new(),
             nav: Vec::new(),
             obstacle_epoch: 0,
+            solid_signature: 0,
             ai_cmds: Vec::new(),
             diagnostics: Diagnostics::default(),
             fields: crate::field::Fields::default(),
@@ -347,13 +350,42 @@ impl World {
         &self.obstacles
     }
 
-    /// Enabled static colliders.
-    pub(crate) fn active_colliders(&self) -> impl Iterator<Item = &Collider> + '_ {
+    /// Enabled map colliders, then one capsule per live solid field (store order).
+    pub(crate) fn active_colliders(&self) -> Vec<Collider> {
         let cs = self.map().map_or(&[][..], |m| &m.colliders[..]);
-        cs.iter()
+        let mut out: Vec<Collider> = cs
+            .iter()
             .zip(&self.obstacles)
             .filter(|(_, on)| **on)
-            .map(|(c, _)| c)
+            .map(|(c, _)| *c)
+            .collect();
+        for (_, f) in self.fields.iter() {
+            let Some(d) = self.pack.phenomenon_def(f.def).filter(|d| d.solid) else {
+                continue;
+            };
+            let (a, b, radius) = d.shape.core(f.pos, f.angle);
+            out.push(Collider::Capsule {
+                a: [a.x, a.y],
+                b: [b.x, b.y],
+                radius,
+            });
+        }
+        out
+    }
+
+    /// Solid fields are obstacles: a changed set invalidates the navigation cache.
+    fn refresh_solid_obstacles(&mut self) {
+        let sig = self
+            .fields
+            .iter()
+            .filter(|(_, f)| self.pack.phenomenon_def(f.def).is_some_and(|d| d.solid))
+            .fold(0xcbf2_9ce4_8422_2325u64, |h, (_, f)| {
+                (h ^ f.serial).wrapping_mul(0x100_0000_01b3)
+            });
+        if sig != self.solid_signature {
+            self.solid_signature = sig;
+            self.obstacle_epoch += 1;
+        }
     }
 
     pub fn config(&self) -> &WorldConfig {
@@ -541,10 +573,11 @@ impl World {
         self.update_fields();
         self.update_actions();
         self.react();
+        self.refresh_solid_obstacles();
 
         let (w, h) = (self.cfg.width, self.cfg.height);
         let pack = Arc::clone(&self.pack);
-        let colliders: Vec<Collider> = self.active_colliders().copied().collect();
+        let colliders = self.active_colliders();
         for e in self.entities.iter_mut() {
             e.prev_pos = e.pos;
             if e.hitstop > 0 {

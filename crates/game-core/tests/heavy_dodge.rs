@@ -1,0 +1,418 @@
+//! M6.1b shipped heavies and dodges (FH01, WH01, AH01, WD01, ED01, AD01; FD01 unchanged).
+//! Spec: docs/superpowers/specs/2026-12-04-m61b-heavies-dodges-design.md.
+
+use game_core::field::Origin;
+use game_core::{Command, CommandKind, EntityId, Hit, Pack, Vec2, World};
+use std::sync::Arc;
+
+const SHIPPED: &str = include_str!("../../../packs/gameplay/elemental/pack.json");
+const EAST: Vec2 = Vec2::new(1.0, 0.0);
+
+/// Shipped graybox world, player holding `element` at the map start.
+fn world(element: &str) -> (World, EntityId, Vec2) {
+    let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
+    let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
+    let start = w.map().unwrap().player_start;
+    let p = w.spawn_actor(pack.archetype("player").unwrap(), start);
+    w.set_loadout(p, &[pack.element(element).unwrap()]);
+    (w, p, start)
+}
+
+fn put(w: &mut World, name: &str, at: Vec2) -> EntityId {
+    let a = w.pack().archetype(name).unwrap();
+    w.spawn_actor(a, at)
+}
+
+fn cmd(w: &mut World, actor: EntityId, kind: CommandKind) {
+    let tick = w.tick();
+    w.submit(Command { tick, actor, kind });
+}
+
+fn hold(w: &mut World, p: EntityId, slot: &str, aim: Vec2) {
+    let slot = w.pack().slot(slot).unwrap();
+    cmd(
+        w,
+        p,
+        CommandKind::SlotPress {
+            slot,
+            aim_x: aim.x,
+            aim_y: aim.y,
+        },
+    );
+}
+
+fn release(w: &mut World, p: EntityId, slot: &str) {
+    let slot = w.pack().slot(slot).unwrap();
+    cmd(w, p, CommandKind::SlotRelease { slot });
+}
+
+fn tap(w: &mut World, p: EntityId, slot: &str, aim: Vec2) {
+    hold(w, p, slot, aim);
+    release(w, p, slot);
+}
+
+fn steps(w: &mut World, n: u32) {
+    for _ in 0..n {
+        w.step();
+    }
+}
+
+fn hp(w: &World, e: EntityId) -> i32 {
+    w.entity(e).map_or(0, |e| e.health)
+}
+
+fn action(w: &World, p: EntityId) -> Option<String> {
+    let id = w.entity(p)?.actions.as_ref()?.current.as_ref()?.action;
+    Some(w.pack().action_def(id)?.name.clone())
+}
+
+fn named(w: &World, name: &str) -> Vec<Vec2> {
+    let def = w.pack().phenomenon(name).unwrap();
+    w.fields()
+        .iter()
+        .filter(|(_, f)| f.def == def)
+        .map(|(_, f)| f.pos)
+        .collect()
+}
+
+#[test]
+fn fire_heavy_burns_while_held_and_stops_on_release() {
+    let (mut w, p, start) = world("fire");
+    let d = put(&mut w, "dummy", start + Vec2::new(200.0, 0.0));
+    let full = hp(&w, d);
+    hold(&mut w, p, "strike", EAST);
+    steps(&mut w, 120);
+    assert_eq!(
+        action(&w, p).as_deref(),
+        Some("fire_strike_heavy"),
+        "still breathing fire"
+    );
+    let burned = full - hp(&w, d);
+    assert!(
+        burned >= 6 * 5 && burned % 6 == 0,
+        "repeated 6-damage hits: {burned}"
+    );
+    release(&mut w, p, "strike");
+    steps(&mut w, 2);
+    let after = hp(&w, d);
+    steps(&mut w, 60);
+    assert_eq!(hp(&w, d), after, "no burning after release");
+    assert_eq!(action(&w, p), None);
+}
+
+#[test]
+fn water_heavy_fires_bolts_with_no_wet_aftermath() {
+    let (mut w, p, start) = world("water");
+    let d = put(&mut w, "dummy", start + Vec2::new(250.0, 0.0));
+    let full = hp(&w, d);
+    hold(&mut w, p, "strike", EAST);
+    let mut most = 0;
+    for _ in 0..600 {
+        w.step();
+        most = most.max(named(&w, "water_bolt").len());
+        let others = w.fields().iter().count() - named(&w, "water_bolt").len();
+        assert_eq!(others, 0, "only bolts: no wet ground, pools or soak");
+    }
+    assert_eq!(action(&w, p).as_deref(), Some("water_strike_heavy"));
+    assert!((1..=5).contains(&most), "live bolts bounded: {most}");
+    assert!(
+        full - hp(&w, d) >= 5 * 20,
+        "the barrage landed: {}",
+        full - hp(&w, d)
+    );
+}
+
+#[test]
+fn air_heavy_pushes_enemies_and_steam_but_not_spit_bolts() {
+    let (mut w, p, start) = world("air");
+    let enemy = put(&mut w, "rusher", start + Vec2::new(150.0, 40.0));
+    let steam_def = w.pack().phenomenon("steam").unwrap();
+    let bolt_def = w.pack().phenomenon("spit_bolt").unwrap();
+    let steam_at = start + Vec2::new(180.0, -30.0);
+    let bolt_at = start + Vec2::new(160.0, 0.0);
+    w.spawn_field_oriented(steam_def, steam_at, 0.0, Origin::ENVIRONMENT)
+        .unwrap();
+    w.spawn_field_oriented(bolt_def, bolt_at, 0.0, Origin::ENVIRONMENT)
+        .unwrap();
+    hold(&mut w, p, "strike", EAST);
+    steps(&mut w, 40);
+    assert_eq!(
+        named(&w, "heaven_breath").len(),
+        1,
+        "the wind blows while held"
+    );
+    assert!(
+        w.entity(enemy).unwrap().pos.x > start.x + 180.0,
+        "enemy pushed away"
+    );
+    assert!(
+        named(&w, "steam")[0].x > steam_at.x + 40.0,
+        "steam carried downwind"
+    );
+    assert_eq!(
+        named(&w, "spit_bolt")[0],
+        bolt_at,
+        "projectiles are not redirected"
+    );
+    release(&mut w, p, "strike");
+    steps(&mut w, 2);
+    assert!(
+        named(&w, "heaven_breath").is_empty(),
+        "the wind stops on release"
+    );
+}
+
+#[test]
+fn water_dodge_leaves_one_pool_at_the_destination() {
+    let (mut w, p, start) = world("water");
+    tap(&mut w, p, "dodge", EAST);
+    w.step();
+    assert_eq!(action(&w, p).as_deref(), Some("water_dodge"));
+    steps(&mut w, 14);
+    let pools = named(&w, "ski_pool");
+    let at = w.entity(p).unwrap().pos;
+    assert_eq!(pools.len(), 1);
+    let off = (pools[0] - at).length();
+    assert!(
+        off < 4.0,
+        "pool under the stop point (residual slide): {off}"
+    );
+    assert!(at.x - start.x > 60.0, "skied forward: {}", at.x - start.x);
+    steps(&mut w, 30);
+    tap(&mut w, p, "dodge", Vec2::new(-1.0, 0.0));
+    steps(&mut w, 20);
+    assert_eq!(named(&w, "ski_pool").len(), 1, "one pool per caster");
+}
+
+#[test]
+fn earth_dodge_lands_with_a_radial_hit_and_crosses_a_wall() {
+    let (mut w, p, start) = world("earth");
+    let def = w.pack().phenomenon("stone_bastion").unwrap();
+    let wall = start + Vec2::new(60.0, 0.0);
+    w.spawn_field_oriented(def, wall, std::f32::consts::FRAC_PI_2, Origin::ENVIRONMENT)
+        .unwrap();
+    let d = put(&mut w, "dummy", start + Vec2::new(150.0, 0.0));
+    let behind = put(&mut w, "rusher", start + Vec2::new(150.0, 50.0));
+    let full = hp(&w, d);
+    tap(&mut w, p, "dodge", EAST);
+    steps(&mut w, 11);
+    let x = w.entity(p).unwrap().pos.x;
+    assert!(
+        x >= wall.x + 40.0 + 14.0 - 0.5,
+        "landed past the wall: {}",
+        x - start.x
+    );
+    assert_eq!(full - hp(&w, d), 8, "landing impact");
+    steps(&mut w, 2);
+    let v = w.entity(behind).unwrap().pos - start - Vec2::new(150.0, 50.0);
+    assert!(v.y > 0.0, "knocked radially away from the landing: {v:?}");
+}
+
+#[test]
+fn air_dodge_rides_while_held_and_is_vulnerable_after_the_window() {
+    let (mut w, p, start) = world("air");
+    let foe = put(&mut w, "dummy", start + Vec2::new(-300.0, -300.0));
+    let team = w.entity(foe).unwrap().team;
+    let hit = |w: &mut World| {
+        w.deal_damage(Hit {
+            target: p,
+            amount: 1,
+            owner: foe,
+            owner_team: Some(team),
+            credited: foe,
+            meter: true,
+        })
+    };
+    cmd(&mut w, p, CommandKind::Move { x: 1.0, y: 0.0 });
+    hold(&mut w, p, "dodge", EAST);
+    steps(&mut w, 3);
+    assert_eq!(action(&w, p).as_deref(), Some("air_dodge"));
+    assert!(!hit(&mut w), "initial window");
+    cmd(&mut w, p, CommandKind::Move { x: 0.0, y: 1.0 });
+    for _ in 0..600 {
+        w.step();
+    }
+    assert_eq!(
+        action(&w, p).as_deref(),
+        Some("air_dodge"),
+        "rides while held"
+    );
+    assert!(
+        hit(&mut w),
+        "vulnerable after the window, however long the ride"
+    );
+    let e = w.entity(p).unwrap();
+    assert!(
+        e.pos.y > start.y + 100.0,
+        "steered by movement: {:?}",
+        e.pos - start
+    );
+    release(&mut w, p, "dodge");
+    steps(&mut w, 8);
+    assert_eq!(action(&w, p), None, "dismounted");
+}
+
+#[test]
+fn air_dodge_dismounts_into_a_strike() {
+    let (mut w, p, _) = world("air");
+    hold(&mut w, p, "dodge", EAST);
+    steps(&mut w, 12); // riding on the channel tick, where the dismount window opens
+    tap(&mut w, p, "strike", EAST);
+    w.step();
+    assert_eq!(action(&w, p).as_deref(), Some("air_strike_1"));
+}
+
+#[test]
+fn fire_dodge_is_unchanged() {
+    let (mut w, p, _) = world("fire");
+    tap(&mut w, p, "dodge", EAST);
+    w.step();
+    assert_eq!(action(&w, p).as_deref(), Some("dodge"));
+}
+
+#[test]
+fn a_held_barrage_keeps_its_rate_while_the_caster_is_bitten() {
+    // Review finding: hitstop on the caster must not fire a re-emission twice.
+    let (mut w, p, start) = world("water");
+    let full = hp(&w, p);
+    hold(&mut w, p, "strike", EAST);
+    put(&mut w, "swarm", start - Vec2::new(30.0, 0.0));
+    let bolt = w.pack().phenomenon("water_bolt").unwrap();
+    let (mut ev, mut last, mut gap, mut most) = (Vec::new(), None::<u64>, u64::MAX, 0);
+    for _ in 0..900 {
+        w.step();
+        w.drain_events(&mut ev);
+        for e in ev.drain(..) {
+            if let game_core::Event::FieldSpawned { def, .. } = e {
+                if def == bolt {
+                    if let Some(l) = last {
+                        gap = gap.min(w.tick() - l);
+                    }
+                    last = Some(w.tick());
+                }
+            }
+        }
+        most = most.max(named(&w, "water_bolt").len());
+    }
+    assert!(hp(&w, p) < full, "the caster was bitten");
+    assert!(gap >= 6, "bolts at most every 6 ticks: {gap}");
+    assert!(most <= 5, "live bolts bounded: {most}");
+}
+
+#[test]
+fn a_held_repeat_strike_does_not_cut_the_air_dodge_short() {
+    let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
+    let mut w = World::from_map(pack.clone(), "graybox", 5)
+        .unwrap()
+        .with_strike_hold(1);
+    let start = w.map().unwrap().player_start;
+    let p = w.spawn_actor(pack.archetype("player").unwrap(), start);
+    w.set_loadout(p, &[pack.element("air").unwrap()]);
+    hold(&mut w, p, "strike", EAST);
+    steps(&mut w, 30);
+    tap(&mut w, p, "dodge", EAST);
+    let mut ride = 0;
+    for _ in 0..12 {
+        w.step();
+        ride += usize::from(action(&w, p).as_deref() == Some("air_dodge"));
+    }
+    assert!(
+        ride >= 9,
+        "the dodge played through its window: {ride} ticks"
+    );
+}
+
+// --- PR #18 P2.1: Earth dodge landings (crossed walls, arena edge, a wall rising mid-leap) ---
+
+/// Stone Bastion line: centre, angle, half-length 130, half-width 40 (capsule ends).
+fn wall_at(w: &mut World, c: Vec2, angle: f32) {
+    let def = w.pack().phenomenon("stone_bastion").unwrap();
+    w.spawn_field_oriented(def, c, angle, Origin::ENVIRONMENT)
+        .unwrap();
+}
+
+/// No standing wall overlaps the player's body.
+fn clear_of_walls(w: &World, p: EntityId) -> Result<(), String> {
+    let def = w.pack().phenomenon("stone_bastion").unwrap();
+    let e = w.entity(p).unwrap();
+    for (_, f) in w.fields().iter().filter(|(_, f)| f.def == def) {
+        let axis = Vec2::from_angle(f.angle);
+        let along = (e.pos - f.pos).dot(axis).clamp(-130.0, 130.0);
+        let gap = (e.pos - (f.pos + axis * along)).length() - 40.0 - 14.0;
+        if gap < -0.5 {
+            return Err(format!(
+                "{:?} overlaps wall at {:?} by {}",
+                e.pos, f.pos, -gap
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn in_arena(w: &World, p: EntityId) -> bool {
+    let (m, e) = (w.map().unwrap(), w.entity(p).unwrap());
+    (14.0 - 0.01..=m.width - 14.0 + 0.01).contains(&e.pos.x)
+        && (14.0 - 0.01..=m.height - 14.0 + 0.01).contains(&e.pos.y)
+}
+
+#[test]
+fn earth_dodge_into_crossed_walls_lands_clear() {
+    let (mut w, p, start) = world("earth");
+    // A cross centred on the diagonal landing point (90 px out): the start is 64 px
+    // from both walls (clear of their 40 px half-width plus the body), the landing
+    // point inside both.
+    let dir = Vec2::new(1.0, 1.0).normalize_or(EAST);
+    let at = start + dir * 90.0;
+    wall_at(&mut w, at, 0.0);
+    wall_at(&mut w, at, std::f32::consts::FRAC_PI_2);
+    clear_of_walls(&w, p).unwrap();
+    tap(&mut w, p, "dodge", dir);
+    w.step();
+    assert_eq!(action(&w, p).as_deref(), Some("earth_dodge"));
+    steps(&mut w, 13);
+    // Push-out takes the nearest clear side, which may be back toward the start.
+    clear_of_walls(&w, p).unwrap();
+    assert!(in_arena(&w, p));
+}
+
+#[test]
+fn earth_dodge_into_the_arena_edge_stays_inside() {
+    for dir in [
+        EAST,
+        Vec2::new(-1.0, 0.0),
+        Vec2::new(0.0, 1.0),
+        Vec2::new(0.0, -1.0),
+    ] {
+        let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
+        let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
+        let m = w.map().unwrap();
+        let (cx, cy) = (m.width * 0.5, m.height * 0.5);
+        let near = Vec2::new(cx + dir.x * (cx - 40.0), cy + dir.y * (cy - 40.0));
+        let p = w.spawn_actor(pack.archetype("player").unwrap(), near);
+        w.set_loadout(p, &[pack.element("earth").unwrap()]);
+        tap(&mut w, p, "dodge", dir);
+        for _ in 0..14 {
+            w.step();
+            assert!(in_arena(&w, p), "{dir:?}: {:?}", w.entity(p).unwrap().pos);
+        }
+    }
+}
+
+#[test]
+fn a_wall_rising_on_the_landing_point_mid_leap_still_lands_clear() {
+    for (rise_at, angle) in [
+        (3, std::f32::consts::FRAC_PI_2),
+        (7, std::f32::consts::FRAC_PI_2),
+        (8, 0.0),
+    ] {
+        let (mut w, p, start) = world("earth");
+        tap(&mut w, p, "dodge", EAST);
+        steps(&mut w, rise_at);
+        wall_at(&mut w, start + Vec2::new(90.0, 0.0), angle);
+        steps(&mut w, 14 - rise_at);
+        clear_of_walls(&w, p)
+            .map_err(|e| format!("rise at {rise_at}: {e}"))
+            .unwrap();
+        assert!(in_arena(&w, p));
+    }
+}

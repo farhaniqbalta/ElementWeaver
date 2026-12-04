@@ -1493,12 +1493,8 @@ fn finisher_still_lands_its_close_hit_when_the_field_store_is_full() {
 #[test]
 fn each_element_heavy_starts_and_hits_its_area() {
     // Offsets only the heavy reaches: off the light strike's cone, front or facing side.
-    for (element, offset, damage) in [
-        ("fire", (100.0, 84.0), 34.0),
-        ("water", (19.0, 108.0), 26.0),
-        ("earth", (150.0, 60.0), 42.0),
-        ("air", (-90.0, 0.0), 18.0),
-    ] {
+    // Fire, Water and Air heavies became held channels (M6.1b): tests/heavy_dodge.rs.
+    for (element, offset, damage) in [("earth", (150.0, 60.0), 42.0)] {
         let (mut w, p, _, d) = shipped_strike_world(element, &[offset]);
         let full = hp(&w, d[0]);
         // Press without release: `press` here is a tap.
@@ -2328,13 +2324,19 @@ fn shipped_speeds_cannot_carry_a_body_through_a_wall_in_one_tick() {
 
 #[test]
 fn a_dodge_into_a_wall_stops_at_it() {
-    let (mut w, p, start, _) = shipped_strike_world("earth", &[]);
-    let c = start + Vec2::new(70.0, 0.0);
-    raise_wall(&mut w, c, 0.0, None);
-    for _ in 0..4 {
-        press(&mut w, p, "dodge", Vec2::new(1.0, 0.0));
-        steps(&mut w, 20);
-        assert!(w.entity(p).unwrap().pos.x <= c.x - 40.0 - 14.0 + 0.5);
+    // Earth's Seismic Leap crosses walls (OD-14): tests/heavy_dodge.rs.
+    for element in ["fire", "water", "air"] {
+        let (mut w, p, start, _) = shipped_strike_world(element, &[]);
+        let c = start + Vec2::new(70.0, 0.0);
+        raise_wall(&mut w, c, 0.0, None);
+        for _ in 0..4 {
+            press(&mut w, p, "dodge", Vec2::new(1.0, 0.0));
+            steps(&mut w, 20);
+            assert!(
+                w.entity(p).unwrap().pos.x <= c.x - 40.0 - 14.0 + 0.5,
+                "{element}"
+            );
+        }
     }
 }
 

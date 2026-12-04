@@ -1,6 +1,6 @@
 # ElementWeaver — Moveset design
 
-**Revision:** 0.3 (M6.1 consolidation draft) · 2026-12-02  
+**Revision:** 0.4 (M6.1b heavies and dodges) · 2026-12-04  
 **Status:** Mixed creative review status; no discipline is design-locked or approved for production. See the status table below.  
 **Owner:** Game owner approves direction; Moves Choreographer leads movement and move design; Animation and VFX leads elaborate approved moves; gameplay/engine leads validate mechanics and feasibility.
 
@@ -49,6 +49,7 @@ Repository baseline inspected in the preceding audit: [elemental pack](https://g
 | Water | 0.5 | Owner-selected intentions and hybrid style; revised basic combo blocking pending motion review and design lock. |
 | Earth | 0.3 | Owner-selected choreography and hybrid style; physical wall feasibility and design lock pending. |
 | Air | Animation/VFX 1.0; moveset reconciliation 0.3 draft | Owner-approved creative direction, integrated combo, interruption, Rotational Evade and distinctiveness; A04 detailed selection partly inferred; gameplay/design lock pending. |
+| Heavies and dodges (all elements) | M6.1b handovers (2026-12-04) | Owner-approved creative direction for FH01–AH01 and FD01–AD01; supersede earlier dodge presentation; gameplay reconciliation pending ([M6.1b](../M6.1b-heavy-dodge-reconciliation.md)). |
 
 ## Current review catalog
 
@@ -60,6 +61,10 @@ Repository baseline inspected in the preceding audit: [elemental pack](https://g
 | Control | [F04 Flame Rampart](fire.md#f04) | [W04 Rising Spring](water.md#w04) | [E04 Stone Bastion](earth.md#e04) | [A04 Wandering Cyclone](air.md#a04) |
 | Manipulate | [F05 Vent](fire.md#f05) | [W05 Draw](water.md#w05) | [E05 Fault](earth.md#e05) | [A05 Carry](air.md#a05) |
 | Ultimate | [F06 Solar Inferno](fire.md#f06) | [W06 Torrential Dominion](water.md#w06) | [E06 Cataclysm](earth.md#e06) | [A06 Tempest](air.md#a06) |
+| Heavy (hold Strike) | [FH01 Dragon's Breath](fire.md#fh01) | [WH01 Raging Current](water.md#wh01) | [EH01 Monument Drive](earth.md#eh01) | [AH01 Heaven's Breath](air.md#ah01) |
+| Dodge | [FD01 Flame Jet](fire.md#fd01) | [WD01 Water Ski](water.md#wd01) | [ED01 Seismic Leap](earth.md#ed01) | [AD01 Whirling Sphere](air.md#ad01) |
+
+Heavy and Dodge rows: owner-approved creative direction from M6.1b ([M61-C03](../../design-decisions.md#m61-c03), [reconciliation](../M6.1b-heavy-dodge-reconciliation.md)). Gameplay reconciliation, numbers, architecture, motion and performance validation are pending; heavies map to `<element>_strike_heavy`, dodges to the shared `dodge`.
 
 ## Document integration contract
 
@@ -85,15 +90,14 @@ docs/presentation/
     air.md
 ```
 
-Stable review IDs F01–F06, W01–W06, E01–E06 and A01–A06 are documentation identifiers, not Rust action IDs. Each move has an explicit lowercase HTML anchor (e.g. `f01`). Names and slot mappings may change; keep IDs stable across refinements. For fundamentally different replacements, record the retired ID and allocate a new ID if needed; never silently reuse a locked ID for a different technique.
+Stable review IDs F01–F06, W01–W06, E01–E06 and A01–A06, plus heavy IDs (FH01, WH01, EH01, AH01) and dodge IDs (FD01, WD01, ED01, AD01) from M6.1b, are documentation identifiers, not Rust action IDs. Each move has an explicit lowercase HTML anchor (e.g. `f01`, `fh01`). Names and slot mappings may change; keep IDs stable across refinements. For fundamentally different replacements, record the retired ID and allocate a new ID if needed; never silently reuse a locked ID for a different technique.
 
 Future VFX/animation documents must reference the move's source, revision and approval status, for example `[F01 — Flame Fist](../movesets/fire.md#f01)`. Use the same lowercase anchors in downstream documents. Activate reverse links only when their targets exist. Water, Earth, Air and Fire now have supplied companion documents. Fire companion documents are supplied (v1.0). Preserve supplied reference directories: `vfx/references/water/`, `vfx/references/earth/`, `references/air/` and `references/fire/`. VFX docs own shapes, material, shaders, particles, lighting and implementation details; animation docs own rig/poses, clips, blending and event markers. This package gives only the required motion and effect intent. If a downstream document conflicts with an approved move or gameplay geometry, stop and reconcile; do not silently change either.
 
 ## Shared unresolved actions and technical questions
 
-- **Repository note (M6.1, 2026-12-02): superseded in part.** M6 added a held heavy per element ([M6-D04](../../design-decisions.md#m6-d04), pack `strike_heavy` variants) and Heavy versus Repeat is still an open experiment; the recommendation below to remove it conflicts with M6-D04 and is **not** adopted (base `strike_heavy` remains the shared lunge for archetypes without an element). Element documents do not cover heavies ([review](../M6.1-creative-review.md#conflicts-between-the-handover-and-the-repository)).
-- Heavy: the prototype `strike_heavy` is a shared short-range lunge. Recommend removing it from production design, but do not delete the working prototype until hold-to-repeat vs hold-to-heavy is decided. Charged variants remain optional.
-- Dodge: preserve current gameplay for now; consider Fire's Flame Step (approved cosmetic, creative-only), Water's yielding slide, Earth's grounded sidestep and Air's rotational evade as presentation candidates. Do not promise different invulnerability or displacement.
+- **Heavy (M6.1b, 2026-12-04):** each element has an owner-approved heavy (FH01, WH01, EH01, AH01) on its M6-D04 `strike_heavy` variant. The earlier recommendation to remove the heavy is **historical**; base `strike_heavy` stays the shared lunge for archetypes without an element. Three heavies are held channels and EH01 is a travelling wall; all need new core capabilities ([reconciliation](../M6.1b-heavy-dodge-reconciliation.md)). In Repeat hold mode no heavy is reachable (OD-10).
+- **Dodge (M6.1b):** each element has an owner-approved dodge (FD01, WD01, ED01, AD01). They supersede the M6.1 presentation candidates (Fire's Flame Step, Water's yielding slide, Earth's grounded sidestep and stone platform, Air's Rotational Evade), which are now **historical**. Unlike those candidates, WD01, ED01 and AD01 change gameplay (eased movement and destination pool, landing hit, held ride); each needs gameplay reconciliation and owner approval of numbers.
 - Element switching: transition through compatible weight shifts; preserve already committed effects and attribution. Avoid idle resets, teleporting feet and uncommanded root motion.
 - Earth barriers require collision, nav, expiry, destruction and trapping analysis; physical terrain deformation is not assumed. Water continuity may be visual-only. Extended Fire/Air shapes and Water wavefronts need authoritative geometry; Air cyclone needs bounded field behavior. Preserve existing reaction rules unless separately revised.
 - Timing, damage, knockback, range, cooldown, resource costs, target caps, performance budgets and production rendering remain unapproved here. Existing values are comparison baselines, not targets.

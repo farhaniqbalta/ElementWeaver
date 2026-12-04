@@ -1,6 +1,6 @@
 # ElementWeaver — Earth animation direction
 
-**Revision:** 0.3 · 2026-12-02  
+**Revision:** 0.4 · 2026-12-04 (M6.1b: EH01, ED01)  
 **Status:** Owner-selected creative direction; in review for design lock. No production implementation authorized.  
 **Source:** [Earth moveset v0.3](../movesets/earth.md). **Companion:** [Earth VFX](../vfx/earth.md).
 
@@ -114,11 +114,48 @@ Phase descriptions below are animator blocking instructions, not clip durations 
 
 **Transition:** Recover independently of the remaining eruptions as current gameplay permits; avoid mandatory channeling.
 
+<a id="eh01"></a>
+
+## EH01 — Monument Drive
+
+[Move specification](../movesets/earth.md#eh01) · [VFX](../vfx/earth.md#eh01) · Owner-approved creative concept (M6.1b)
+
+**Movement:** Raise and Drive (Double Palm Drive is the initial candidate). Exact stance transitions, arm sequencing and footwork are open to motion validation. One cast: the character disengages and the monument travels on its own.
+
+| Key pose / phase | Character blocking | Synchronized elemental response |
+|---|---|---|
+| Anchor | Wide rooted stance, knees compressed, both arms chambered. | Ground tension at the raise point; no damage. |
+| Raise | Powerful two-arm lift; legs extend, hips and torso coordinate. | Monument rises from fractured ground on the authoritative spawn. |
+| Drive | Weight transfers forward into a decisive double-palm thrust. | Monument surges forward on the authoritative launch. |
+| Release | Forward gesture completes; hands leave the stone. | Monument continues independently with momentum. |
+| Recover | Directly back to grounded combat posture. | Travel, settling and endpoint wall follow the core. |
+
+**Avoid:** sustained pushing animation, unnecessary spins, mandatory forward character displacement, prolonged casting poses.
+
+<a id="ed01"></a>
+
+## ED01 — Seismic Leap
+
+[Move specification](../movesets/earth.md#ed01) · [VFX](../vfx/earth.md#ed01) · Owner-approved creative direction (M6.1b)
+
+**Movement:** Ground Breaker. No added input latency: the anchor overlaps the authoritative start. Height is visual; gameplay stays on the ground plane.
+
+| Key pose / phase | Character blocking | Synchronized elemental response |
+|---|---|---|
+| Anchor | Briefly plant the supporting foot, compress knees. | Ground cracks under the foot. |
+| Launch | Sharp upward palm gesture. | Angled pillar emerges beneath the supporting foot and propels; cosmetic, no hit. |
+| Leap | Carried upward and toward the dodge direction along the authoritative displacement, over enemies and walls where the core lets it cross (OD-14). | Pillar crumbles shortly after launch. |
+| Prepare impact | Compact airborne posture, knees bent, one fist chambered. | None. |
+| Land | Low three-point landing; chambered fist strikes the ground on the authoritative landing hit. | Compact radial shockwave matching the authoritative radius. |
+| Recover | Retract fist, extend through the legs into grounded combat posture. | Fractures settle; no persistent field. |
+
+**Avoid:** unnecessary flips, prolonged flight, exaggerated recovery. Express the transfer of accumulated momentum into the ground.
+
 ## Combo and interruption review
 
 E01 → E02: retract thrust directly into origin-side hip load; do not reset feet arbitrarily. E02 → E03: load receiving leg and release other foot into stomp; chamber fists during sweep recovery. E03 → E01: retract fist and reduce stance depth into compact guard. For standalone E02/E03, establish own base instead of relying on previous animation. Mirror orientation only when it preserves foot support and aimed geometry. Exact lead side and mirrored clip rules remain animator exploration, not locked.
 
-Dodge: transition through a grounded sidestep candidate without changing actual dodge displacement or invulnerability. Element switching: blend through compatible weight shifts; no teleporting feet; committed effects retain ownership. On whiff, finish the intended gesture and recover normally, with effect endpoint tied to core. Cancellation windows must be reconciled with core, not invented by animator.
+Dodge is [ED01 Seismic Leap](#ed01); the earlier grounded-sidestep candidate is historical (M6.1b). Its presentation follows the authoritative displacement, invulnerability and landing hit. Element switching: blend through compatible weight shifts; no teleporting feet; committed effects retain ownership. On whiff, finish the intended gesture and recover normally, with effect endpoint tied to core. Cancellation windows must be reconciled with core, not invented by animator.
 
 ## Review checklist
 

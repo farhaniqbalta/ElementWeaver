@@ -1,6 +1,6 @@
 # ElementWeaver — Water animation direction
 
-**Revision:** 0.5 · 2026-12-02  
+**Revision:** 0.6 · 2026-12-04 (M6.1b: WH01, WD01)  
 **Status:** Owner-selected move intentions; revised basic-attack blocking pending motion review and design lock. No production implementation authorized.  
 **Source:** [Water moveset v0.5](../movesets/water.md). **Companion:** [Water VFX](../vfx/water.md).
 
@@ -116,6 +116,42 @@ Phase names below are animator blocking instructions, not clip durations or new 
 
 **Transition:** Character resumes combat independently; manipulating child fields does not automatically stop storm. Expiry of storm does not erase surviving child fields.
 
+<a id="wh01"></a>
+
+## WH01 — Raging Current
+
+[Move specification](../movesets/water.md#wh01) · [VFX](../vfx/water.md#wh01) · Owner-approved creative direction (M6.1b)
+
+**Movement:** Cloud Hands with repeated palm pushes. Tai Chi circular movement establishes and sustains the ring; rhythmic forward open-palm pushes redirect portions of it toward the aim. Alternating palm pushes are the initial blocking candidate; exact hand sequencing is open to motion validation. One gesture does not equal one bolt: the body drives the whole circulating system, and authoritative emission sets the bolt cadence. Stationary feet (the core roots the caster); waist and upper body follow aim adjustment.
+
+| Key pose / phase | Character blocking | Synchronized elemental response |
+|---|---|---|
+| Gather | Relaxed grounded stance, soft knees, rounded Cloud Hands with waist and arm rotation. | Water gathers around the caster. |
+| Establish | Arms continue circling at waist height. | Horizontal ring at about waist height. |
+| Barrage | Transition into rhythmic push, push, push with open palms. | Portions separate, compress and launch as bolts on authoritative emission ticks. |
+| Sustain | Fluid arm recovery between pushes, coordinated waist rotation, stable foot support; loops for as long as held. | Ring persists; no visual depletion. |
+| Release | Input ends: arms lower through a circular recovery. | No new bolts; remaining ring water disperses; launched bolts resolve under core rules. |
+
+**Avoid:** gun-holding poses, rigid arm extension, frantic punching, a disconnected loop. **Transition:** cancels into WD01 where the core permits.
+
+<a id="wd01"></a>
+
+## WD01 — Water Ski
+
+[Move specification](../movesets/water.md#wd01) · [VFX](../vfx/water.md#wd01) · Owner-approved creative direction (M6.1b)
+
+**Movement:** Current Rider. No added input latency: gather overlaps the authoritative start.
+
+| Key pose / phase | Character blocking | Synchronized elemental response |
+|---|---|---|
+| Gather | Soften knees, lower center, compact rounded palm guides water under the feet. | Shallow water body forms beneath the feet. |
+| Establish | Slightly sideways surfing stance, bent knees, relaxed open arms. | One cohesive flowing platform. |
+| Glide | Lean into the movement; balance through torso and arms. | Current carries the character along the authoritative path, easing in and out. |
+| Decelerate | Yield into the ending movement, guide the water toward the destination. | Current slows with the authoritative profile. |
+| Deposit | Transition directly into a mobile Tai Chi combat stance. | Water settles into the real destination pool. |
+
+**Avoid:** airborne propulsion, jumping, rigid standing, mandatory acrobatics. Recovers into locomotion or the next permitted attack.
+
 ## Combo and interruption review
 
 <a id="basic-combo-blocking-contract"></a>
@@ -132,7 +168,7 @@ Block the full phrase as one continuous character sequence before dividing it in
 
 Mirror the complete phrase only as a unit for a compatible chain; do not independently mirror W02 or W03. If movement, aim change or interruption makes a shared pose impossible, blend from actual pose into an economical valid entry, not a forced planted stance or teleport. No new root motion. Review both normal and mirrored blocking before locking clip rules.
 
-Standalone W02/W03 need equivalent visual entry without prior water or animation state; not a request for new controls. If combo stops, cosmetic water falls and settles while committed effects remain authoritative. Aim changes may require a shortened cosmetic handoff and new aligned entry; never drag committed hit areas. Dodge through yielding slide candidate without changing gameplay displacement/invulnerability. Element switches blend from actual pose, no teleporting feet or forced idle; committed effects retain ownership. Whiffs finish according to actual endpoint; reconcile cancellation windows with core.
+Standalone W02/W03 need equivalent visual entry without prior water or animation state; not a request for new controls. If combo stops, cosmetic water falls and settles while committed effects remain authoritative. Aim changes may require a shortened cosmetic handoff and new aligned entry; never drag committed hit areas. Dodge is [WD01 Water Ski](#wd01); the earlier yielding-slide candidate is historical (M6.1b). Dodge presentation follows the authoritative displacement and invulnerability. Element switches blend from actual pose, no teleporting feet or forced idle; committed effects retain ownership. Whiffs finish according to actual endpoint; reconcile cancellation windows with core.
 
 ## Review checklist
 

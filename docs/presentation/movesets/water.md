@@ -1,6 +1,6 @@
 # ElementWeaver — Water moveset
 
-**Revision:** 0.5 · 2026-12-02  
+**Revision:** 0.6 · 2026-12-04 (M6.1b: WH01, WD01)  
 **Status:** Owner-selected move intentions; revised basic-attack blocking pending motion review and design lock. No production implementation authorized.  
 **Parent:** [Moveset design](README.md)  
 **Animation:** [water.md](../animation/water.md)  
@@ -102,6 +102,35 @@ Original Tai Chi-inspired fictional choreography; see parent research foundation
 - **Gameplay compatibility / open design:** Preserve original baseline ~12 s torrent and rain_pool/flood_water emissions; verify current core. No new damage stage, drowning, knockback, storm movement or reaction rules. Actual source and child-field coverage/lifetime authoritative.
 - **Transition and continuity:** Character resumes combat independently; manipulating child fields does not automatically stop storm. Expiry of storm does not erase surviving child fields.
 
+<a id="wh01"></a>
+
+### WH01 — Raging Current
+
+**Slot:** Heavy (hold Strike) · **Status:** Owner-approved creative direction (M6.1b, [M61-C03](../../design-decisions.md#m61-c03)); design lock pending  
+**Prototype mapping:** `water_strike_heavy`  
+**Change:** New; replaces the prototype sweep heavy's presentation  
+**References:** [Animation](../animation/water.md#wh01) · [VFX](../vfx/water.md#wh01) · [Source](../references/heavy-dodge/water-handover.md)
+
+- **Intent:** Gather a circulating horizontal water ring around the caster, then continuously launch rapid liquid water bolts from it toward the aim. The ring is a projectile source, not a shield or radial attack.
+- **Approved gameplay direction:** Hold to sustain until release or valid interruption; **no mandatory maximum duration**; no depletion or ammunition; stationary casting with directional aim adjustment; continuous directional bolts; the ring persists throughout; impact aftermath is cosmetic splash only (no wet field, no extra soaked status).
+- **Choreography:** Cloud Hands with repeated palm pushes (alternating pushes are the initial blocking candidate).
+- **Open design:** Firing rate, bolt geometry, damage, speed, range, hit behavior, aim adjustment, Heavy/Repeat compatibility. Core needs: held channel, steering, repeated emission at the current aim, and a bound on live bolts rather than on time ([reconciliation](../M6.1b-heavy-dodge-reconciliation.md#wh01--raging-current)).
+- **Transition and continuity:** Stops generating bolts on release or cancel; bolts already launched resolve under authoritative rules. Can cancel into WD01 where permitted.
+
+<a id="wd01"></a>
+
+### WD01 — Water Ski
+
+**Slot:** Dodge · **Status:** Owner-approved creative direction (M6.1b); design lock pending  
+**Prototype mapping:** `dodge` (shared)  
+**Change:** New; supersedes the yielding-slide dodge candidate  
+**References:** [Animation](../animation/water.md#wd01) · [VFX](../vfx/water.md#wd01)
+
+- **Intent:** Ride one cohesive shallow body of flowing water across the ground with smooth acceleration and deceleration, depositing a small **real** wet pool at the destination. No ski, surfboard or separate per-foot tracks; no trail along the path.
+- **Choreography:** Current Rider.
+- **Gameplay compatibility / open design:** Needs an eased dodge movement profile and a pool spawned where the dodge actually ends. Recommended pool: reuse the temporary wet-field primitives (as `spring_pool`), existing reactions, Draw moves it whole, no volume conservation, normal cap and expiry. Open: distance, duration, invulnerability, acceleration profile, pool footprint, lifetime, Carry eligibility, and how pools from repeated dodges accumulate ([reconciliation](../M6.1b-heavy-dodge-reconciliation.md#wd01--water-ski)).
+- **Transition and continuity:** Recovers into locomotion or the next permitted attack. The pool persists for its gameplay lifetime.
+
 ## Decision history and superseded concepts
 
 - W01: A+C compact scoop/rounded sweep; medium water volume; retain selected body. Flowing Whip and detached projectile superseded; B circular sweep not selected.
@@ -110,6 +139,7 @@ Original Tai Chi-inspired fictional choreography; see parent research foundation
 - W04: Initial A+C guide/open movement adapted to groundwater extraction after owner rejected unexplained river creation. Revised A Rising Spring and finite pool selected. River’s Passage, continuous replenishing spring, convergence, waterfall and suspended reservoir not selected.
 - W05: A+C gather/guide plus circular redirection; A+B flowing relocation with selective elevation. Rolling surge not selected.
 - W06: A+B+C gather upward/open outward/guide downward; A+B Sovereign Downpour plus Deluge. Original storm intent retained, no lightning.
+- Dodge: the M6.1 yielding-slide candidate is **historical**, superseded by WD01 Water Ski (M6.1b).
 - Combo A Ebb and Flow selected. A+C Ocean’s Embrace (elevated W02 swell) deferred. Hybrid material direction independent of combo choice.
 
 ## Basic attack continuity contract
@@ -128,6 +158,7 @@ Use one canonical W01–W03 master choreography phrase with shared body poses P0
 
 ## Change history
 
+- v0.6 (2026-12-04, M6.1b): Add WH01 Raging Current (heavy) and WD01 Water Ski (dodge) as owner-approved creative directions; yielding slide made historical. W01–W06 unchanged.
 - v0.5: Refine W01–W03 hand roles, shared poses, W02→W03 preparation and repeat recovery. No changes to W04–W06 or selected elemental behaviors; blocking pending motion validation.
 - v0.4: Consolidate W01–W06 individual owner reviews into Earth-style moveset, animation and VFX documents. W04 Rising Spring replaces River’s Passage in creative design. No repository, code, gameplay pack or production assets changed.
 - v0.3: Ebb and Flow selected for exploration, Ocean’s Embrace deferred; provisional choreography.

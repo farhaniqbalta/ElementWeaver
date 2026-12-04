@@ -1861,3 +1861,40 @@ fn stone_bastion_rises_and_moves_enemies_to_the_far_side() {
         );
     }
 }
+
+#[test]
+fn spit_bolt_stops_at_stone_bastion() {
+    let (mut w, p, start) = stone_bastion_world();
+    let before = hp(&w, p);
+    let s = spawn(&mut w, "spitter", start.x + 330.0, start.y);
+    press(&mut w, s, "strike", Vec2::new(-1.0, 0.0));
+    let mut fired = false;
+    for t in 0..90 {
+        w.step();
+        let bolts = fields_named(&w, "spit_bolt");
+        fired |= !bolts.is_empty();
+        assert!(
+            bolts.iter().all(|b| b.x > start.x + 150.0 - 40.0),
+            "tick {t}: a bolt passed the wall: {bolts:?}"
+        );
+    }
+    assert!(fired, "the spitter fired");
+    assert_eq!(hp(&w, p), before);
+}
+
+#[test]
+fn own_fire_wave_stops_at_stone_bastion() {
+    let (mut w, p, dummies) = shipped_loadout_world(&["earth", "fire"], &[(360.0, 0.0)]);
+    let target_hp = hp(&w, dummies[0]);
+    press(&mut w, p, "control", Vec2::new(1.0, 0.0));
+    steps(&mut w, 12);
+    assert_eq!(fields_named(&w, "stone_bastion").len(), 1);
+    cmd(&mut w, p, CommandKind::SelectElement { index: 1 });
+    let seen = chain_to_finisher(&mut w, p);
+    assert!(seen.iter().any(|n| n == "fire_strike_3"), "{seen:?}");
+    assert_eq!(
+        hp(&w, dummies[0]),
+        target_hp,
+        "the wave went through the wall"
+    );
+}

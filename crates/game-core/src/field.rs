@@ -437,6 +437,15 @@ impl World {
         let mut turners = Vec::new(); // (centre, angle, shape, team, credited)
         let ids: Vec<FieldId> = self.fields.iter().map(|(id, _)| id).collect();
         let (w, h) = (self.cfg.width, self.cfg.height);
+        // Walls (solid fields never move): projectiles stop at them (M61-D11).
+        let solids: Vec<(Vec2, f32, crate::phenomena::Shape)> = self
+            .fields
+            .iter()
+            .filter_map(|(_, f)| {
+                let d = pack.phenomenon_def(f.def)?;
+                d.solid.then_some((f.pos, f.angle, d.shape))
+            })
+            .collect();
         // Attraction wells: (centre, angle, shape, pull, team, own id)
         let mut wells: Vec<(
             Vec2,
@@ -505,6 +514,16 @@ impl World {
             // and lives one more tick, so this tick's hits still land.
             let walled = def.source && def.projectile.is_some() && f.pos != to;
             if walled {
+                f.remaining = f.remaining.min(2);
+            }
+            // A projectile that reaches a wall stops there; like the arena edge, it lives
+            // one more tick so this tick's hits still land.
+            if def.projectile.is_some()
+                && solids
+                    .iter()
+                    .any(|(c, a, s)| def.shape.overlaps(f.pos, f.angle, s, *c, *a))
+            {
+                f.vel = Vec2::ZERO;
                 f.remaining = f.remaining.min(2);
             }
             f.age += 1;

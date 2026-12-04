@@ -130,9 +130,9 @@ fn capsule_pushes_out_and_blocks_segments() {
 - Modify: `docs/contracts/gameplay-pack-v4.md` (one line: phenomenon `solid`, its validation, map `capsule` not allowed)
 - Modify: `docs/presentation/M6.1a-gameplay-reconciliation.md` (E04 section: blocking wall per M61-D11, no flow; Follow-through test list)
 - Modify: `docs/WORKLOG.md` (one line, links)
-- Create: `docs/work/0022-m6.1a-first-pass.md` (work record for the PR #17 pass, incl. E04 wall, check results, workloads whose state hash changed vs `main`)
+- Create: `docs/work/0022-m6.1a-first-pass.md` (work record for the PR #17 pass, incl. E04 wall, check results, benchmark deferred to M6.5)
 
 - [ ] **Step 1:** Run `scripts/check.sh` — expect exit 0, `SMOKE OK`, `FEEDBACK OK`, `PAD OK`, `MAIN INPUT OK`, `MAIN SCENE OK`.
-- [ ] **Step 2:** Compare 1800-tick, seed-7 workload state hashes on `main` and `HEAD` (same method as the PR #17 review); list changed workloads in the work record as the iPad quick-mode re-run set.
+- [ ] **Step 2:** No benchmark run now: the owner deferred benchmarking to M6.5, after VFX integration (2026-12-04). Record that in the work record.
 - [ ] **Step 3:** Write the docs above; `git diff --check`.
 - [ ] **Step 4: Commit** `docs: E04 blocking wall record`. Do not push or merge without the owner.

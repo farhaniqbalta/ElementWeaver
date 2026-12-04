@@ -64,5 +64,5 @@ Exact placement of the solid-set change detection (e.g. comparing a running sign
 ## Risks
 
 - The wall can block the player's own retreat or waves; this is intended (option C) but may feel bad in play.
-- Benchmarks change again (the control slot fires in every workload); record which workloads change.
+- Benchmarks change again; device benchmarking is deferred to M6.5 after VFX integration (owner, 2026-12-04).
 - Seal-ins: a 260-long wall cannot enclose anyone on its own, but two walls plus map walls could briefly close a gap. Pathfinding treats unreachable targets by holding, as it does today.

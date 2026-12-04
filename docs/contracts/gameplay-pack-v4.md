@@ -246,3 +246,19 @@ All optional; absent means previous behaviour. See [ADR 0011 items 27–31](../d
 | `rules.max_offers` | Orbs that can exist at once; a further drop removes the oldest. Default 8, in [1, 64]. |
 
 An archetype may map **at most one slot** to a base action with `hold`: the held aim that repeats use is one value per actor. A pack with more is rejected.
+
+## M6.1b additions (optional fields; schema stays 4)
+
+Heavies and dodges ([design](../superpowers/specs/2026-12-04-m61b-heavies-dodges-design.md)). Every field defaults off; existing data behaves the same.
+
+| Field | Meaning |
+| --- | --- |
+| action `channel` | `{turn_deg 0–180, rehit_every, emit_every}` (both ≤ 3600; 0 = off). While the starting slot is held, the action stays on its last active tick (`windup + active − 1`); release moves on to recovery. On those ticks the aim turns toward the held drag (`movement` aim: the move intent) by at most `turn_deg` per tick; every `rehit_every` channel ticks targets can be hit again; every `emit_every` ticks the non-attached outputs fire again along the current aim. Needs `active` > 0; `emit_every` needs outputs; `invulnerable` must end before the channel tick. The attacker's hitstop applies on its first landed hit only. |
+| action `outputs[].attach` | The field follows its caster at `offset` along the current aim, angle aim + `turn_deg`, never expires by lifetime while attached, and ends as soon as the action leaves its active phase (release, cancel, finish, death). Needs `speed` 0, `at: "actor"`, `count` 1. Fires once, not on re-emission. |
+| `movement.lunge_ease_in` / `lunge_ease_out` | Ticks the lunge speed ramps up over at its start and down over at its end (linear). Their sum ≤ `lunge_ticks`. |
+| `movement.pass_through` | While lunging, the body ignores map colliders, solid fields and other bodies, except on the last lunge tick, which resolves the landing normally. Arena bounds still apply. |
+| `movement.yields` | While the action runs, body collisions move only this body, never the other one. |
+| `phenomena[].flow_fields` | Needs `flow` > 0. The flow also carries fields with `on_carry` (never projectiles, sources or fields being Drawn) at `flow` px/s along the field's angle. |
+| `phenomena[].max_per_owner` | ≤ 64 (0 = no limit). A new field of this definition ends the owner's oldest when the owner already has that many; environment fields are not limited. |
+
+A drag (`SlotAim`) never re-aims an action while it lunges.

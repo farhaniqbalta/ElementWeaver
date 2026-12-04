@@ -1,0 +1,271 @@
+//! M6.1b shipped heavies and dodges (FH01, WH01, AH01, WD01, ED01, AD01; FD01 unchanged).
+//! Spec: docs/superpowers/specs/2026-12-04-m61b-heavies-dodges-design.md.
+
+use game_core::field::Origin;
+use game_core::{Command, CommandKind, EntityId, Hit, Pack, Vec2, World};
+use std::sync::Arc;
+
+const SHIPPED: &str = include_str!("../../../packs/gameplay/elemental/pack.json");
+const EAST: Vec2 = Vec2::new(1.0, 0.0);
+
+/// Shipped graybox world, player holding `element` at the map start.
+fn world(element: &str) -> (World, EntityId, Vec2) {
+    let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
+    let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
+    let start = w.map().unwrap().player_start;
+    let p = w.spawn_actor(pack.archetype("player").unwrap(), start);
+    w.set_loadout(p, &[pack.element(element).unwrap()]);
+    (w, p, start)
+}
+
+fn put(w: &mut World, name: &str, at: Vec2) -> EntityId {
+    let a = w.pack().archetype(name).unwrap();
+    w.spawn_actor(a, at)
+}
+
+fn cmd(w: &mut World, actor: EntityId, kind: CommandKind) {
+    let tick = w.tick();
+    w.submit(Command { tick, actor, kind });
+}
+
+fn hold(w: &mut World, p: EntityId, slot: &str, aim: Vec2) {
+    let slot = w.pack().slot(slot).unwrap();
+    cmd(
+        w,
+        p,
+        CommandKind::SlotPress {
+            slot,
+            aim_x: aim.x,
+            aim_y: aim.y,
+        },
+    );
+}
+
+fn release(w: &mut World, p: EntityId, slot: &str) {
+    let slot = w.pack().slot(slot).unwrap();
+    cmd(w, p, CommandKind::SlotRelease { slot });
+}
+
+fn tap(w: &mut World, p: EntityId, slot: &str, aim: Vec2) {
+    hold(w, p, slot, aim);
+    release(w, p, slot);
+}
+
+fn steps(w: &mut World, n: u32) {
+    for _ in 0..n {
+        w.step();
+    }
+}
+
+fn hp(w: &World, e: EntityId) -> i32 {
+    w.entity(e).map_or(0, |e| e.health)
+}
+
+fn action(w: &World, p: EntityId) -> Option<String> {
+    let id = w.entity(p)?.actions.as_ref()?.current.as_ref()?.action;
+    Some(w.pack().action_def(id)?.name.clone())
+}
+
+fn named(w: &World, name: &str) -> Vec<Vec2> {
+    let def = w.pack().phenomenon(name).unwrap();
+    w.fields()
+        .iter()
+        .filter(|(_, f)| f.def == def)
+        .map(|(_, f)| f.pos)
+        .collect()
+}
+
+#[test]
+fn fire_heavy_burns_while_held_and_stops_on_release() {
+    let (mut w, p, start) = world("fire");
+    let d = put(&mut w, "dummy", start + Vec2::new(200.0, 0.0));
+    let full = hp(&w, d);
+    hold(&mut w, p, "strike", EAST);
+    steps(&mut w, 120);
+    assert_eq!(
+        action(&w, p).as_deref(),
+        Some("fire_strike_heavy"),
+        "still breathing fire"
+    );
+    let burned = full - hp(&w, d);
+    assert!(
+        burned >= 6 * 5 && burned % 6 == 0,
+        "repeated 6-damage hits: {burned}"
+    );
+    release(&mut w, p, "strike");
+    steps(&mut w, 2);
+    let after = hp(&w, d);
+    steps(&mut w, 60);
+    assert_eq!(hp(&w, d), after, "no burning after release");
+    assert_eq!(action(&w, p), None);
+}
+
+#[test]
+fn water_heavy_fires_bolts_with_no_wet_aftermath() {
+    let (mut w, p, start) = world("water");
+    let d = put(&mut w, "dummy", start + Vec2::new(250.0, 0.0));
+    let full = hp(&w, d);
+    hold(&mut w, p, "strike", EAST);
+    let mut most = 0;
+    for _ in 0..600 {
+        w.step();
+        most = most.max(named(&w, "water_bolt").len());
+        let others = w.fields().iter().count() - named(&w, "water_bolt").len();
+        assert_eq!(others, 0, "only bolts: no wet ground, pools or soak");
+    }
+    assert_eq!(action(&w, p).as_deref(), Some("water_strike_heavy"));
+    assert!((1..=5).contains(&most), "live bolts bounded: {most}");
+    assert!(
+        full - hp(&w, d) >= 5 * 20,
+        "the barrage landed: {}",
+        full - hp(&w, d)
+    );
+}
+
+#[test]
+fn air_heavy_pushes_enemies_and_steam_but_not_spit_bolts() {
+    let (mut w, p, start) = world("air");
+    let enemy = put(&mut w, "rusher", start + Vec2::new(150.0, 40.0));
+    let steam_def = w.pack().phenomenon("steam").unwrap();
+    let bolt_def = w.pack().phenomenon("spit_bolt").unwrap();
+    let steam_at = start + Vec2::new(180.0, -30.0);
+    let bolt_at = start + Vec2::new(160.0, 0.0);
+    w.spawn_field_oriented(steam_def, steam_at, 0.0, Origin::ENVIRONMENT)
+        .unwrap();
+    w.spawn_field_oriented(bolt_def, bolt_at, 0.0, Origin::ENVIRONMENT)
+        .unwrap();
+    hold(&mut w, p, "strike", EAST);
+    steps(&mut w, 40);
+    assert_eq!(
+        named(&w, "heaven_breath").len(),
+        1,
+        "the wind blows while held"
+    );
+    assert!(
+        w.entity(enemy).unwrap().pos.x > start.x + 180.0,
+        "enemy pushed away"
+    );
+    assert!(
+        named(&w, "steam")[0].x > steam_at.x + 40.0,
+        "steam carried downwind"
+    );
+    assert_eq!(
+        named(&w, "spit_bolt")[0],
+        bolt_at,
+        "projectiles are not redirected"
+    );
+    release(&mut w, p, "strike");
+    steps(&mut w, 2);
+    assert!(
+        named(&w, "heaven_breath").is_empty(),
+        "the wind stops on release"
+    );
+}
+
+#[test]
+fn water_dodge_leaves_one_pool_at_the_destination() {
+    let (mut w, p, start) = world("water");
+    tap(&mut w, p, "dodge", EAST);
+    w.step();
+    assert_eq!(action(&w, p).as_deref(), Some("water_dodge"));
+    steps(&mut w, 14);
+    let pools = named(&w, "ski_pool");
+    let at = w.entity(p).unwrap().pos;
+    assert_eq!(pools.len(), 1);
+    let off = (pools[0] - at).length();
+    assert!(
+        off < 4.0,
+        "pool under the stop point (residual slide): {off}"
+    );
+    assert!(at.x - start.x > 60.0, "skied forward: {}", at.x - start.x);
+    steps(&mut w, 30);
+    tap(&mut w, p, "dodge", Vec2::new(-1.0, 0.0));
+    steps(&mut w, 20);
+    assert_eq!(named(&w, "ski_pool").len(), 1, "one pool per caster");
+}
+
+#[test]
+fn earth_dodge_lands_with_a_radial_hit_and_crosses_a_wall() {
+    let (mut w, p, start) = world("earth");
+    let def = w.pack().phenomenon("stone_bastion").unwrap();
+    let wall = start + Vec2::new(60.0, 0.0);
+    w.spawn_field_oriented(def, wall, std::f32::consts::FRAC_PI_2, Origin::ENVIRONMENT)
+        .unwrap();
+    let d = put(&mut w, "dummy", start + Vec2::new(150.0, 0.0));
+    let behind = put(&mut w, "rusher", start + Vec2::new(150.0, 50.0));
+    let full = hp(&w, d);
+    tap(&mut w, p, "dodge", EAST);
+    steps(&mut w, 11);
+    let x = w.entity(p).unwrap().pos.x;
+    assert!(
+        x >= wall.x + 40.0 + 14.0 - 0.5,
+        "landed past the wall: {}",
+        x - start.x
+    );
+    assert_eq!(full - hp(&w, d), 8, "landing impact");
+    steps(&mut w, 2);
+    let v = w.entity(behind).unwrap().pos - start - Vec2::new(150.0, 50.0);
+    assert!(v.y > 0.0, "knocked radially away from the landing: {v:?}");
+}
+
+#[test]
+fn air_dodge_rides_while_held_and_is_vulnerable_after_the_window() {
+    let (mut w, p, start) = world("air");
+    let foe = put(&mut w, "dummy", start + Vec2::new(-300.0, -300.0));
+    let team = w.entity(foe).unwrap().team;
+    let hit = |w: &mut World| {
+        w.deal_damage(Hit {
+            target: p,
+            amount: 1,
+            owner: foe,
+            owner_team: Some(team),
+            credited: foe,
+            meter: true,
+        })
+    };
+    cmd(&mut w, p, CommandKind::Move { x: 1.0, y: 0.0 });
+    hold(&mut w, p, "dodge", EAST);
+    steps(&mut w, 3);
+    assert_eq!(action(&w, p).as_deref(), Some("air_dodge"));
+    assert!(!hit(&mut w), "initial window");
+    cmd(&mut w, p, CommandKind::Move { x: 0.0, y: 1.0 });
+    for _ in 0..600 {
+        w.step();
+    }
+    assert_eq!(
+        action(&w, p).as_deref(),
+        Some("air_dodge"),
+        "rides while held"
+    );
+    assert!(
+        hit(&mut w),
+        "vulnerable after the window, however long the ride"
+    );
+    let e = w.entity(p).unwrap();
+    assert!(
+        e.pos.y > start.y + 100.0,
+        "steered by movement: {:?}",
+        e.pos - start
+    );
+    release(&mut w, p, "dodge");
+    steps(&mut w, 8);
+    assert_eq!(action(&w, p), None, "dismounted");
+}
+
+#[test]
+fn air_dodge_dismounts_into_a_strike() {
+    let (mut w, p, _) = world("air");
+    hold(&mut w, p, "dodge", EAST);
+    steps(&mut w, 4);
+    tap(&mut w, p, "strike", EAST);
+    w.step();
+    assert_eq!(action(&w, p).as_deref(), Some("air_strike_1"));
+}
+
+#[test]
+fn fire_dodge_is_unchanged() {
+    let (mut w, p, _) = world("fire");
+    tap(&mut w, p, "dodge", EAST);
+    w.step();
+    assert_eq!(action(&w, p).as_deref(), Some("dodge"));
+}

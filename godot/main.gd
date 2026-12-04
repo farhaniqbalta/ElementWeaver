@@ -319,7 +319,9 @@ func _set_field_styles() -> void:
 		var wave: Dictionary = {"fire_wave": [Color(1.0, 0.45, 0.1), 0.0], "tide_crest": [Color(0.25, 0.55, 1.0), 3.0], "gale_column": [Color(0.85, 1.0, 0.95), 3.0],
 			"flame_rampart": [Color(1.0, 0.5, 0.15), 3.0],
 			"inferno_front": [Color(1.0, 0.35, 0.05), 0.0], "torrent": [Color(0.35, 0.6, 1.0), 4.0], "tempest": [Color(0.8, 1.0, 0.95), 5.0], "cyclone": [Color(0.8, 1.0, 0.95), 5.0],
-			"cataclysm": [Color(0.8, 0.65, 0.45), 1.0], "crater": [Color(0.9, 0.7, 0.4), 1.0]}
+			"cataclysm": [Color(0.8, 0.65, 0.45), 1.0], "crater": [Color(0.9, 0.7, 0.4), 1.0],
+			# M6.1b heavies (untagged); ski_pool is wet and takes the wet ripple below.
+			"water_bolt": [Color(0.3, 0.6, 1.0), 1.0], "heaven_breath": [Color(0.85, 1.0, 0.95), 3.0]}
 		if wave.has(info.get("name", "")):
 			colors.append(wave[info.name][0])
 			kinds.append(wave[info.name][1])

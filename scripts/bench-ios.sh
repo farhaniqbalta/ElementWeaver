@@ -5,7 +5,7 @@
 # The iPad must be unlocked.
 # Usage: scripts/bench-ios.sh <device-id> [seconds=60] [mode=legacy|horde|quick]
 #   legacy: historical bouncer sweep (M1-M3b baseline); horde: M4+M5 workloads (spec v7, ~13 min: 11 workloads x 3 health-bar modes);
-#   quick: only overlap + concentrated_force (changed since the last device run), damaged bars, ~1 min.
+#   quick: QUICK_WORKLOADS in godot/main.gd (what changed since the last device run), damaged bars only, ~23 s each.
 set -euo pipefail
 D="$1"; SECS="${2:-60}"; MODE="${3:-legacy}"
 BUNDLE=dev.elementweaver.poc

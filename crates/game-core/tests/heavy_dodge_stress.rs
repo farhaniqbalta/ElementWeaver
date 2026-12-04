@@ -59,6 +59,7 @@ fn run(case: Case, ticks: u64) -> Tally {
         player: "bench_mage",
         seed_fields: case == Case::AirHeavyCrowdedFields,
         top_up_meter: false,
+        moves: workload::Moves::None,
     };
     let (mut w, p): (World, EntityId) = workload::setup(pack.clone(), wl, SEED).unwrap();
     let (element, slot, expect) = match case {

@@ -8,6 +8,10 @@ use crate::pack::Pack;
 use crate::world::World;
 use std::sync::Arc;
 
+/// v8 (M6.1b/EH01): adds the six move workloads (`heavy500_fire`, `heavy500_water`,
+/// `heavy500_air`, `dodge500_air`, `dodge500_earth`, `monument500`), each one move used
+/// the way `tests/heavy_dodge_stress.rs` uses it in the 500 crowd. Earlier workloads
+/// unchanged.
 /// v7 (R51-C02): element Ultimates replace the shared one for element casters (content
 /// change in the magic workloads); adds `ult500_fw` / `ult500_ea`. M4 workloads are
 /// unchanged (their player has no element, so it casts the base Ultimate).
@@ -26,7 +30,7 @@ use std::sync::Arc;
 /// v1 (PR #7 review): same workloads and windows; AI behaviour corrected (reservations,
 /// clear-path attacks, encounter teardown) and device metrics corrected (per-tick samples,
 /// whole-window frame stats). v0 results are historical.
-pub const WORKLOAD_SPEC_VERSION: u32 = 7;
+pub const WORKLOAD_SPEC_VERSION: u32 = 8;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Workload {
@@ -43,12 +47,30 @@ pub struct Workload {
     /// Refill the player's meter on a schedule so element Ultimates keep casting
     /// (benchmark upkeep only: no command or bridge path can do this).
     pub top_up_meter: bool,
+    /// One move used throughout instead of the standard tap schedule (spec v8).
+    pub moves: Moves,
+}
+
+/// Scripted use of one M6.1b/EH01 move. `element` is the index in the caster's two.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Moves {
+    /// The standard tap schedule.
+    None,
+    /// Strike held from tick 0 (the heavy channel), its aim turning.
+    HeavyHold { element: u8 },
+    /// Dodge held from tick 0 (the Air ride), steered by movement in a slow turn.
+    DodgeRide { element: u8 },
+    /// A Stone Bastion across the path every 40 ticks; a dodge (the Earth leap) at it
+    /// every 30.
+    LeapAtWalls { element: u8 },
+    /// Strike held 20 ticks then released (the Earth heavy) every 60, aim turning.
+    HeavyEvery60 { element: u8 },
 }
 
 /// Target live fields for magic workloads (below the default cap of 256).
 pub const OVERLAP_FIELDS: usize = 200;
 
-pub const WORKLOADS: [Workload; 11] = [
+pub const WORKLOADS: [Workload; 17] = [
     Workload {
         name: "horde300",
         encounter: "bench_300",
@@ -57,6 +79,7 @@ pub const WORKLOADS: [Workload; 11] = [
         player: "bench_player",
         seed_fields: false,
         top_up_meter: false,
+        moves: Moves::None,
     },
     Workload {
         name: "horde500",
@@ -66,6 +89,7 @@ pub const WORKLOADS: [Workload; 11] = [
         player: "bench_player",
         seed_fields: false,
         top_up_meter: false,
+        moves: Moves::None,
     },
     Workload {
         name: "concentrated300",
@@ -75,6 +99,7 @@ pub const WORKLOADS: [Workload; 11] = [
         player: "bench_player",
         seed_fields: false,
         top_up_meter: false,
+        moves: Moves::None,
     },
     Workload {
         name: "dense",
@@ -84,6 +109,7 @@ pub const WORKLOADS: [Workload; 11] = [
         player: "bench_player",
         seed_fields: false,
         top_up_meter: false,
+        moves: Moves::None,
     },
     // The designed Dense fixture as currently tuned (changes with pilot balancing; record
     // the pack commit with each capture).
@@ -95,6 +121,7 @@ pub const WORKLOADS: [Workload; 11] = [
         player: "bench_player",
         seed_fields: false,
         top_up_meter: false,
+        moves: Moves::None,
     },
     // M5 overlap (spec v3): many overlapping fields and reactions around a crowd.
     Workload {
@@ -105,6 +132,7 @@ pub const WORKLOADS: [Workload; 11] = [
         player: "bench_mage",
         seed_fields: true,
         top_up_meter: false,
+        moves: Moves::None,
     },
     // M5b (spec v4): the concentrated crowd with the real force primitives (Earth Fault
     // and ground shock, Air Carry) cast into it by a stationary Earth/Air player.
@@ -116,6 +144,7 @@ pub const WORKLOADS: [Workload; 11] = [
         player: "bench_earth",
         seed_fields: false,
         top_up_meter: false,
+        moves: Moves::None,
     },
     // Post-merge review (spec v6): progressive element strikes (streams, sweeps,
     // fronts, finisher waves and the Earth ring) inside the 500-enemy crowd. The player
@@ -128,6 +157,7 @@ pub const WORKLOADS: [Workload; 11] = [
         player: "bench_mage",
         seed_fields: false,
         top_up_meter: false,
+        moves: Moves::None,
     },
     Workload {
         name: "horde500_ea",
@@ -137,6 +167,7 @@ pub const WORKLOADS: [Workload; 11] = [
         player: "bench_earth",
         seed_fields: false,
         top_up_meter: false,
+        moves: Moves::None,
     },
     // R51-C02 (spec v7): the 500 crowd with each caster's two element Ultimates cast in
     // turn, the meter refilled by upkeep.
@@ -148,6 +179,7 @@ pub const WORKLOADS: [Workload; 11] = [
         player: "bench_mage",
         seed_fields: false,
         top_up_meter: true,
+        moves: Moves::None,
     },
     Workload {
         name: "ult500_ea",
@@ -157,8 +189,65 @@ pub const WORKLOADS: [Workload; 11] = [
         player: "bench_earth",
         seed_fields: false,
         top_up_meter: true,
+        moves: Moves::None,
     },
+    // M6.1b/EH01 (spec v8): one move each in the 500 crowd, standing (the ride moves).
+    move_workload(
+        "heavy500_fire",
+        "bench_mage",
+        false,
+        Moves::HeavyHold { element: 0 },
+    ),
+    move_workload(
+        "heavy500_water",
+        "bench_mage",
+        false,
+        Moves::HeavyHold { element: 1 },
+    ),
+    // The Air heavy among ~200 seeded fields (its wind moves fields).
+    move_workload(
+        "heavy500_air",
+        "bench_earth",
+        true,
+        Moves::HeavyHold { element: 1 },
+    ),
+    move_workload(
+        "dodge500_air",
+        "bench_earth",
+        false,
+        Moves::DodgeRide { element: 1 },
+    ),
+    move_workload(
+        "dodge500_earth",
+        "bench_earth",
+        false,
+        Moves::LeapAtWalls { element: 0 },
+    ),
+    move_workload(
+        "monument500",
+        "bench_earth",
+        false,
+        Moves::HeavyEvery60 { element: 0 },
+    ),
 ];
+
+const fn move_workload(
+    name: &'static str,
+    player: &'static str,
+    seed_fields: bool,
+    moves: Moves,
+) -> Workload {
+    Workload {
+        name,
+        encounter: "bench_500",
+        moving: false,
+        magic: true,
+        player,
+        seed_fields,
+        top_up_meter: false,
+        moves,
+    }
+}
 
 pub fn workload(name: &str) -> Option<Workload> {
     WORKLOADS.iter().copied().find(|w| w.name == name)
@@ -192,6 +281,9 @@ pub fn maintain(world: &mut World, w: Workload) -> bool {
     if w.top_up_meter && world.tick() % TOP_UP_EVERY == TOP_UP_PHASE {
         top_up_meter(world, w.player);
     }
+    if matches!(w.moves, Moves::LeapAtWalls { .. }) && world.tick().is_multiple_of(40) {
+        wall_ahead(world, w.player);
+    }
     const STRAGGLERS: u32 = 2;
     match (world.encounter_status(), world.encounter_index()) {
         (Some(st), Some(enc)) if st.waves_done && st.live <= STRAGGLERS => {
@@ -222,6 +314,32 @@ fn top_up_meter(world: &mut World, archetype: &str) {
             }
         }
     }
+}
+
+/// A Stone Bastion 80 px ahead of the caster, across its leap direction.
+fn wall_ahead(world: &mut World, archetype: &str) {
+    let (Some(a), Some(wall)) = (
+        world.pack().archetype(archetype),
+        world.pack().phenomenon("stone_bastion"),
+    ) else {
+        return;
+    };
+    let Some(pos) = world
+        .entities()
+        .iter()
+        .find(|(_, e)| e.archetype == a)
+        .map(|(_, e)| e.pos)
+    else {
+        return;
+    };
+    let ahead = leap_aim(world.tick());
+    let angle = ahead.y.atan2(ahead.x) + std::f32::consts::FRAC_PI_2;
+    let o = crate::field::Origin::ENVIRONMENT;
+    world.spawn_field_oriented(wall, pos + ahead * 80.0, angle, o);
+}
+
+fn leap_aim(tick: u64) -> crate::vec2::Vec2 {
+    crate::vec2::Vec2::from_angle(tick as f32 * 0.01)
 }
 
 fn seed_overlap(world: &mut World) {
@@ -257,6 +375,10 @@ pub fn player_commands(
 ) {
     out.clear();
     let mut push = |kind| out.push(Command { tick, actor, kind });
+    if w.moves != Moves::None {
+        move_commands(pack, w.moves, tick, &mut push);
+        return;
+    }
     let (x, y) = if w.moving {
         let a = tick as f32 * 0.01;
         (a.cos() * 0.8, a.sin() * 0.8)
@@ -287,6 +409,62 @@ pub fn player_commands(
                 push(CommandKind::SlotRelease { slot });
             }
         }
+    }
+}
+
+fn move_commands(pack: &Pack, moves: Moves, tick: u64, push: &mut impl FnMut(CommandKind)) {
+    let (Some(strike), Some(dodge)) = (pack.slot("strike"), pack.slot("dodge")) else {
+        return;
+    };
+    let turn = crate::vec2::Vec2::from_angle(tick as f32 * 0.03);
+    let (Moves::HeavyHold { element }
+    | Moves::DodgeRide { element }
+    | Moves::LeapAtWalls { element }
+    | Moves::HeavyEvery60 { element }) = moves
+    else {
+        return;
+    };
+    if tick == 0 {
+        push(CommandKind::SelectElement { index: element });
+    }
+    let press = |slot, aim: crate::vec2::Vec2| CommandKind::SlotPress {
+        slot,
+        aim_x: aim.x,
+        aim_y: aim.y,
+    };
+    match moves {
+        Moves::HeavyHold { .. } => {
+            if tick == 0 {
+                push(press(strike, crate::vec2::Vec2::new(1.0, 0.0)));
+            } else if tick.is_multiple_of(4) {
+                push(CommandKind::SlotAim {
+                    slot: strike,
+                    aim_x: turn.x,
+                    aim_y: turn.y,
+                });
+            }
+        }
+        Moves::DodgeRide { .. } => {
+            if tick == 0 {
+                push(press(dodge, crate::vec2::Vec2::new(1.0, 0.0)));
+            }
+            push(CommandKind::Move {
+                x: turn.x,
+                y: turn.y,
+            });
+        }
+        Moves::LeapAtWalls { .. } => {
+            if tick.is_multiple_of(30) {
+                push(press(dodge, leap_aim(tick)));
+                push(CommandKind::SlotRelease { slot: dodge });
+            }
+        }
+        Moves::HeavyEvery60 { .. } => match tick % 60 {
+            0 => push(press(strike, turn)),
+            20 => push(CommandKind::SlotRelease { slot: strike }),
+            _ => {}
+        },
+        Moves::None => {}
     }
 }
 
@@ -361,6 +539,57 @@ mod tests {
             let (h, live) = run();
             assert!(live > 0, "{} spawns enemies", wl.name);
             assert_eq!(run().0, h, "{} replays identically", wl.name);
+        }
+    }
+
+    /// The move workloads keep their move going in authoritative state (spec v8).
+    #[test]
+    fn move_workloads_use_their_move() {
+        let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
+        let ticks = 600u64;
+        for (name, action, min_ticks, min_starts) in [
+            ("heavy500_fire", "fire_strike_heavy", ticks - 40, 1),
+            ("heavy500_water", "water_strike_heavy", ticks - 40, 1),
+            ("heavy500_air", "air_strike_heavy", ticks - 40, 1),
+            ("dodge500_air", "air_dodge", ticks - 10, 1),
+            ("dodge500_earth", "earth_dodge", 1, ticks / 30 - 1),
+            ("monument500", "earth_strike_heavy", 1, ticks / 60 - 1),
+        ] {
+            let wl = workload(name).unwrap();
+            let (mut w, p) = setup(pack.clone(), wl, 7).unwrap();
+            let (mut cmds, mut ev) = (Vec::new(), Vec::new());
+            let (mut in_action, mut starts) = (0u64, 0u64);
+            for t in 0..ticks {
+                maintain(&mut w, wl);
+                player_commands(&pack, wl, t, p, &mut cmds);
+                for c in &cmds {
+                    w.submit(*c);
+                }
+                w.step();
+                w.drain_events(&mut ev);
+                for e in ev.drain(..) {
+                    if let crate::world::Event::ActionStarted {
+                        actor, action: a, ..
+                    } = e
+                    {
+                        starts +=
+                            u64::from(actor == p && pack.action_def(a).unwrap().name == action);
+                    }
+                }
+                let cur = w
+                    .entity(p)
+                    .and_then(|e| e.actions.as_ref()?.current.as_ref().map(|c| c.action));
+                in_action +=
+                    u64::from(cur.is_some_and(|a| pack.action_def(a).unwrap().name == action));
+            }
+            assert!(
+                in_action >= min_ticks,
+                "{name}: in {action} for {in_action} ticks"
+            );
+            assert!(
+                starts >= min_starts,
+                "{name}: {action} started {starts} times"
+            );
         }
     }
 

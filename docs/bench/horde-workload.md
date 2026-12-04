@@ -40,6 +40,19 @@ Every press is a tap (press and release on the same tick) with zero aim, so Stri
 | `dense_designed` | `dense` (the designed fixture as currently tuned) | After pilot round 1: 630 swarm + 4 rushers in 6 groups over ~50 s, live cap 400. The device window (3 s warm-up + 20 s) covers the early peak (~360 live, two 200/160 fronts). The headless default warm-up (600 ticks) skips it. Record the pack commit with each capture, because the fixture changes with balancing. |
 | `dense` | `bench_dense`: a frozen copy of the pre-pilot designed Dense fixture. The designed `dense` fixture is retuned during pilots without changing this workload | 90-swarm front (north), 2 rushers, then a 70-swarm front (south), under default pressure. **Benchmark-only cycling:** once every wave has run and at most 2 actors remain, the stragglers are removed and the encounter restarts, so defeat bursts recur through the window. |
 
+## Move workloads (spec v8, M6.1b/EH01)
+
+`WORKLOAD_SPEC_VERSION = 8` adds six workloads; earlier workloads are unchanged. Each one uses one move for the whole window in `bench_500` (seed 42, `default` pressure), with the inputs of `crates/game-core/tests/heavy_dodge_stress.rs`. The caster stands still (the ride steers by movement), selects its element on tick 0, and uses no other slot. Quick mode (`scripts/bench-ios.sh <udid> <secs> quick`) runs these six and `horde500`, damaged health bars only.
+
+| Name | Caster, element | Input |
+| --- | --- | --- |
+| `heavy500_fire` | `bench_mage`, Fire | Strike held from tick 0 (Fire Breath channel); aim turns 0.03 rad/tick, re-aimed every 4 ticks. |
+| `heavy500_water` | `bench_mage`, Water | The same (Water Barrage). |
+| `heavy500_air` | `bench_earth`, Air | The same (Air heavy), among ~200 seeded heat/wake fields. |
+| `dodge500_air` | `bench_earth`, Air | Dodge held from tick 0 (the ride); movement turns 0.03 rad/tick. |
+| `dodge500_earth` | `bench_earth`, Earth | A Stone Bastion 80 px ahead every 40 ticks; a dodge (Seismic Leap) at it every 30 (aim angle tick × 0.01). |
+| `monument500` | `bench_earth`, Earth | Strike held 20 ticks then released every 60 (Monument Drive); aim turns 0.03 rad/tick. |
+
 ## Measurement
 - **Headless (sim only, any machine):** 600 warm-up ticks, then the window (default 60 s = 3,600 ticks). Reports per-tick step time, live count, nav rebuild count and cost, events per tick, deaths, the realized-pressure maxima (`near60`: enemies within 60 units of the player; `enclosure`: blocked directions of 8), and the final state hash (determinism check). **Mac numbers are relative only** (ADR 0003).
 - **Godot / device:** each workload runs three times, with health bars `damaged` (default: damaged actors only), `off` and `all` (worst case: a bar per actor): 3 s warm-up, then a 20 s window. Header fields: run id, mode, device model, OS, Godot version, build type, contract, renderer, screen Hz, windows, seed, overlay (`hud`: the debug label is visible). Per phase it records:

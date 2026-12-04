@@ -69,3 +69,4 @@ Milestones: [M0](milestones/M0-repo-foundation.md) · [M1](milestones/M1-ipad-po
 - 2026-12-04 · M6.1a · First gameplay pass implemented: F04 curtain, E04 rightward flow, W04 Draw pool, F03 gameplay retained. Local workspace and Godot checks passed; play and presentation review pending → [reconciliation](presentation/M6.1a-gameplay-reconciliation.md#follow-through)
 - 2026-12-04 · M6.1a · Owner retained F03's separate close-range hit alongside the travelling wave → [M61-D09](design-decisions.md#m61-d09)
 - 2026-12-04 · M6.1a · Owner chose whole-pool Draw and no Air Carry for W04 → [M61-D10](design-decisions.md#m61-d10)
+- 2026-12-04 · M6.1a · Owner chose a blocking E04 wall (enemies, player, projectiles; core change allowed for this move; no push); design drafted, awaiting approval → [M61-D11](design-decisions.md#m61-d11) · [design](superpowers/specs/2026-12-04-e04-blocking-wall-design.md)

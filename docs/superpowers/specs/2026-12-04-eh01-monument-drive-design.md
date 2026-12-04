@@ -94,7 +94,9 @@ Unchanged. Settling happens in the field update, where projectiles already stop 
 - **The cast tick.** The monument is spawned with the wall-aware placement for outputs, which for a settling field also counts map walls and the arena edge. A cast with no room in front of the caster places nothing: the wall never rises behind or on top of the caster (owner decision after review).
 - **Enemies at the stopping point** are moved to the far side from the player by the existing rising-wall rule.
 - **One wall per caster.** A new cast ends the old wall when the stone launches: wall count stays bounded.
-- **A full field store** still gets the wall: the stone's own slot is freed first.
+- **A full field store** still gets the wall: the stone's own slot is freed first. Slots reserved for sources are never used: when sources fill them, the stone ends without a wall, and a new launch is refused without ending the old wall (PR #20 review).
+- **Final impact first.** On the tick the stone stops, its hits land before the wall rises (PR #20 review).
+- **Two stones settling into one spot on one tick** (two casters; not reachable in single-player today): the first wall to rise breaks the other stone, so one wall stands.
 
 ## What could go wrong (Review Focus)
 

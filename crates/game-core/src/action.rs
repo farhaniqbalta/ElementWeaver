@@ -692,7 +692,7 @@ pub(crate) fn build_actions(
         if !(0.0..=4.0).contains(&m.speed_mul) || !(0.0..=10_000.0).contains(&m.lunge_speed) {
             err("movement speed_mul must be in [0, 4] and lunge_speed in [0, 10000]".into());
         }
-        if m.lunge_ease_in + m.lunge_ease_out > m.lunge_ticks {
+        if m.lunge_ease_in.saturating_add(m.lunge_ease_out) > m.lunge_ticks {
             err("movement lunge_ease_in + lunge_ease_out must be <= lunge_ticks".into());
         }
         let mut cancels = Vec::new();
@@ -814,6 +814,23 @@ pub(crate) fn build_actions(
                 errors.push(format!(
                     "{at}: outputs[{oi}]: attach needs speed 0, at \"actor\" and count 1"
                 ));
+            }
+            if let Some(d) = p.map(|i| &phenomena[i]).filter(|_| o.attach) {
+                // An attached field is moved only by its caster: nothing that moves, blocks
+                // or transforms fields on its own (walls never move; tags would let
+                // reactions and Manipulate verbs select it).
+                if d.solid
+                    || d.projectile.is_some()
+                    || d.on_draw.is_some()
+                    || d.on_carry.is_some()
+                    || d.tags.0 != 0
+                {
+                    errors.push(format!(
+                        "{at}: outputs[{oi}]: attach target {:?} may not be solid, a projectile, \
+                         have on_draw or on_carry, or have tags",
+                        o.spawn
+                    ));
+                }
             }
             if let Some(d) = p.map(|i| &phenomena[i]) {
                 if d.projectile.is_some() && o.speed > d.shape.max_untunnelled_speed() {
@@ -970,8 +987,13 @@ pub struct ActionInstance {
     /// Outputs have been emitted (once, at the start of the active phase; again on
     /// channel ticks with `emit_every`).
     pub outputs_done: bool,
-    /// Ticks spent held on the channel tick (M6.1b).
+    /// Ticks spent held on the channel tick (M6.1b). One per tick: a u32 wraps only
+    /// after ~2.27 years held at 60 Hz, so no saturation (overflow policy, PR #18).
     pub ct: u32,
+    /// Channel steering target from drags on this instance's own slot (zero: keep the
+    /// current aim). Instance-local, so other slots and earlier holds never steer it,
+    /// and the archetype's single `held_aim` stays with its hold slot (M6 invariant).
+    pub steer: Vec2,
     /// Fields this instance attached: (field, offset along aim, turn). They follow it
     /// while it is active and end when it leaves its active phase.
     pub attached: Vec<(crate::field::FieldId, f32, f32)>,

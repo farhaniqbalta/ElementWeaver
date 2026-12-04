@@ -667,7 +667,7 @@ impl World {
     /// Attached fields follow their caster's active action, along its current aim; any
     /// whose action has left its active phase (released, cancelled, finished, or the
     /// caster gone) ends. While attached, a field never expires by lifetime.
-    fn sync_attached(&mut self) {
+    pub(crate) fn sync_attached(&mut self) {
         if !self.fields.iter().any(|(_, f)| f.attached) {
             return;
         }
@@ -737,7 +737,6 @@ impl World {
             let Some(st) = e.actions.as_mut() else {
                 continue;
             };
-            let held_aim = st.held_aim;
             let Some(cur) = st.current.as_mut() else {
                 continue;
             };
@@ -750,7 +749,7 @@ impl World {
             }
             let want = match def.aim {
                 AimMode::Movement => intent,
-                _ => held_aim,
+                _ => cur.steer,
             };
             if ch.turn_deg > 0.0 && want.length_squared() > 1e-12 {
                 cur.aim = turn_toward(cur.aim, want, ch.turn_deg.to_radians());
@@ -895,17 +894,6 @@ impl World {
             }
             st.combo = None;
             let held = st.is_held(r.slot);
-            // A channel steers by the drag given during it, never by one left over from an
-            // earlier hold (hold slots reset theirs on press).
-            if def.channel.is_some() {
-                let slots = &pack
-                    .archetype_def(e.archetype)
-                    .expect("pack archetype")
-                    .slots;
-                if !has_hold(&pack, slots, r.slot) {
-                    st.held_aim = Vec2::ZERO;
-                }
-            }
             st.current = Some(ActionInstance {
                 action: r.action,
                 slot: r.slot,
@@ -918,6 +906,7 @@ impl World {
                 base: r.base,
                 outputs_done: false,
                 ct: 0,
+                steer: Vec2::ZERO,
                 attached: Vec::new(),
                 hit: Vec::new(),
                 first_hit_tick: None,
@@ -1380,13 +1369,18 @@ impl World {
                     .filter(|cur| cur.slot == slot)
                     .and_then(|cur| self.pack.action_def(cur.action))
                     .is_some_and(|d| d.channel.is_some());
-                if channel || self.slot_has_hold(c.actor, slot) {
-                    if let Some(st) = self
-                        .entities
-                        .get_mut(c.actor)
-                        .and_then(|e| e.actions.as_mut())
-                    {
+                let holds = self.slot_has_hold(c.actor, slot);
+                if let Some(st) = self
+                    .entities
+                    .get_mut(c.actor)
+                    .and_then(|e| e.actions.as_mut())
+                {
+                    // The held aim belongs to the hold slot only; a channel keeps its own.
+                    if holds {
                         st.held_aim = raw;
+                    }
+                    if let Some(cur) = st.current.as_mut().filter(|_| channel) {
+                        cur.steer = raw;
                     }
                 }
                 let windup = self
@@ -1691,6 +1685,8 @@ impl World {
                             mix(c.base.0 as u64);
                             mix(c.outputs_done as u64);
                             mix(c.ct as u64);
+                            mix(c.steer.x.to_bits() as u64);
+                            mix(c.steer.y.to_bits() as u64);
                             mix(c.attached.len() as u64);
                             for (f, off, turn) in &c.attached {
                                 mix(((f.index as u64) << 32) | f.generation as u64);

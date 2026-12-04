@@ -321,3 +321,98 @@ fn a_held_repeat_strike_does_not_cut_the_air_dodge_short() {
         "the dodge played through its window: {ride} ticks"
     );
 }
+
+// --- PR #18 P2.1: Earth dodge landings (crossed walls, arena edge, a wall rising mid-leap) ---
+
+/// Stone Bastion line: centre, angle, half-length 130, half-width 40 (capsule ends).
+fn wall_at(w: &mut World, c: Vec2, angle: f32) {
+    let def = w.pack().phenomenon("stone_bastion").unwrap();
+    w.spawn_field_oriented(def, c, angle, Origin::ENVIRONMENT)
+        .unwrap();
+}
+
+/// No standing wall overlaps the player's body.
+fn clear_of_walls(w: &World, p: EntityId) -> Result<(), String> {
+    let def = w.pack().phenomenon("stone_bastion").unwrap();
+    let e = w.entity(p).unwrap();
+    for (_, f) in w.fields().iter().filter(|(_, f)| f.def == def) {
+        let axis = Vec2::from_angle(f.angle);
+        let along = (e.pos - f.pos).dot(axis).clamp(-130.0, 130.0);
+        let gap = (e.pos - (f.pos + axis * along)).length() - 40.0 - 14.0;
+        if gap < -0.5 {
+            return Err(format!(
+                "{:?} overlaps wall at {:?} by {}",
+                e.pos, f.pos, -gap
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn in_arena(w: &World, p: EntityId) -> bool {
+    let (m, e) = (w.map().unwrap(), w.entity(p).unwrap());
+    (14.0 - 0.01..=m.width - 14.0 + 0.01).contains(&e.pos.x)
+        && (14.0 - 0.01..=m.height - 14.0 + 0.01).contains(&e.pos.y)
+}
+
+#[test]
+fn earth_dodge_into_crossed_walls_lands_clear() {
+    let (mut w, p, start) = world("earth");
+    // A cross centred on the diagonal landing point (90 px out): the start is 64 px
+    // from both walls (clear of their 40 px half-width plus the body), the landing
+    // point inside both.
+    let dir = Vec2::new(1.0, 1.0).normalize_or(EAST);
+    let at = start + dir * 90.0;
+    wall_at(&mut w, at, 0.0);
+    wall_at(&mut w, at, std::f32::consts::FRAC_PI_2);
+    clear_of_walls(&w, p).unwrap();
+    tap(&mut w, p, "dodge", dir);
+    w.step();
+    assert_eq!(action(&w, p).as_deref(), Some("earth_dodge"));
+    steps(&mut w, 13);
+    // Push-out takes the nearest clear side, which may be back toward the start.
+    clear_of_walls(&w, p).unwrap();
+    assert!(in_arena(&w, p));
+}
+
+#[test]
+fn earth_dodge_into_the_arena_edge_stays_inside() {
+    for dir in [
+        EAST,
+        Vec2::new(-1.0, 0.0),
+        Vec2::new(0.0, 1.0),
+        Vec2::new(0.0, -1.0),
+    ] {
+        let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
+        let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
+        let m = w.map().unwrap();
+        let (cx, cy) = (m.width * 0.5, m.height * 0.5);
+        let near = Vec2::new(cx + dir.x * (cx - 40.0), cy + dir.y * (cy - 40.0));
+        let p = w.spawn_actor(pack.archetype("player").unwrap(), near);
+        w.set_loadout(p, &[pack.element("earth").unwrap()]);
+        tap(&mut w, p, "dodge", dir);
+        for _ in 0..14 {
+            w.step();
+            assert!(in_arena(&w, p), "{dir:?}: {:?}", w.entity(p).unwrap().pos);
+        }
+    }
+}
+
+#[test]
+fn a_wall_rising_on_the_landing_point_mid_leap_still_lands_clear() {
+    for (rise_at, angle) in [
+        (3, std::f32::consts::FRAC_PI_2),
+        (7, std::f32::consts::FRAC_PI_2),
+        (8, 0.0),
+    ] {
+        let (mut w, p, start) = world("earth");
+        tap(&mut w, p, "dodge", EAST);
+        steps(&mut w, rise_at);
+        wall_at(&mut w, start + Vec2::new(90.0, 0.0), angle);
+        steps(&mut w, 14 - rise_at);
+        clear_of_walls(&w, p)
+            .map_err(|e| format!("rise at {rise_at}: {e}"))
+            .unwrap();
+        assert!(in_arena(&w, p));
+    }
+}

@@ -18,7 +18,9 @@ const EXTRA: &str = r#""phenomena": [
     { "id": "carried_bolt", "shape": { "circle": { "radius": 10 } }, "lifetime": 600,
       "projectile": { "damage": 1 }, "on_carry": { "speed": 300 } },
     { "id": "puddle", "shape": { "circle": { "radius": 30 } }, "lifetime": 600, "max_per_owner": 1 },
-    { "id": "block", "shape": { "line": { "length": 200, "width": 30 } }, "lifetime": 600, "solid": true },"#;
+    { "id": "block", "shape": { "line": { "length": 200, "width": 30 } }, "lifetime": 600, "solid": true },
+    { "id": "aura", "shape": { "circle": { "radius": 30 } }, "lifetime": 20,
+      "tick": { "every": 1, "damage": 1 } },"#;
 
 fn world_with(action: &str) -> World {
     let json = TEST_PACK_JSON
@@ -626,4 +628,259 @@ fn slot_aim_never_steers_a_lunge() {
     steps(&mut w, 8);
     let e = w.entity(p).unwrap();
     assert!((e.pos.y - 500.0).abs() < 1e-3, "kept its line: {:?}", e.pos);
+}
+
+// --- PR #18 hardening: P1.1 channel input ownership ---
+
+fn ride_on_control() -> World {
+    world_with(
+        r#"{ "id": "held", "windup": 0, "active": 4, "recovery": 4, "aim": "movement",
+      "movement": { "speed_mul": 0.0, "lunge_speed": 300, "lunge_from": 0, "lunge_ticks": 4 },
+      "channel": { "turn_deg": 6 } }"#,
+    )
+}
+
+fn held_aim(w: &World, p: EntityId) -> Vec2 {
+    w.entity(p).unwrap().actions.as_ref().unwrap().held_aim
+}
+
+fn strike_drag(w: &mut World, p: EntityId, x: f32, y: f32) {
+    let slot = w.pack().slot("strike").unwrap();
+    submit(
+        w,
+        p,
+        CommandKind::SlotAim {
+            slot,
+            aim_x: x,
+            aim_y: y,
+        },
+    );
+}
+
+#[test]
+fn a_drag_on_another_slot_never_steers_the_channel() {
+    let mut w = world_with(BEAM);
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    hold(&mut w, p, 1.0, 0.0);
+    steps(&mut w, 3);
+    strike_drag(&mut w, p, 0.0, 1.0); // Strike owns the hold upgrade and its held aim
+    steps(&mut w, 20);
+    let aim = now(&w, p).unwrap().2;
+    assert!(
+        (aim.x - 1.0).abs() < 1e-4,
+        "the control channel kept its aim: {aim:?}"
+    );
+}
+
+#[test]
+fn a_channel_drag_leaves_the_repeat_aim_alone() {
+    let mut w = world_with(BEAM);
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    strike_drag(&mut w, p, -1.0, 0.0);
+    hold(&mut w, p, 1.0, 0.0);
+    steps(&mut w, 3);
+    drag(&mut w, p, 0.0, 1.0);
+    steps(&mut w, 30);
+    assert!(
+        (now(&w, p).unwrap().2.y - 1.0).abs() < 1e-3,
+        "the channel still steers"
+    );
+    assert_eq!(
+        held_aim(&w, p),
+        Vec2::new(-1.0, 0.0),
+        "Strike's held aim untouched"
+    );
+}
+
+#[test]
+fn a_movement_channel_never_touches_the_held_aim() {
+    let mut w = ride_on_control();
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    strike_drag(&mut w, p, -1.0, 0.0);
+    submit(&mut w, p, CommandKind::Move { x: 0.0, y: 1.0 });
+    hold(&mut w, p, 0.0, 0.0);
+    drag(&mut w, p, 1.0, 0.0);
+    steps(&mut w, 40);
+    let aim = now(&w, p).unwrap().2;
+    assert!((aim.y - 1.0).abs() < 1e-3, "steered by movement: {aim:?}");
+    assert_eq!(held_aim(&w, p), Vec2::new(-1.0, 0.0));
+}
+
+#[test]
+fn steering_stops_at_the_release_boundary() {
+    let mut w = world_with(BEAM);
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    hold(&mut w, p, 1.0, 0.0);
+    steps(&mut w, 10);
+    drag(&mut w, p, 0.0, 1.0);
+    release(&mut w, p);
+    steps(&mut w, 4);
+    let aim = now(&w, p).unwrap().2;
+    // The release tick is the final active tick: at most one turn step, none after.
+    assert!(aim.y.atan2(aim.x).to_degrees() <= 5.0 + 1e-3, "{aim:?}");
+}
+
+#[test]
+fn a_cancelled_channel_leaves_no_aim_for_the_next_one() {
+    let beam = BEAM.replace(
+        r#""channel""#,
+        r#""cancels": [ { "from": 0, "to": 9, "into": ["dodge"] } ], "channel""#,
+    );
+    let mut w = world_with(&beam);
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    hold(&mut w, p, 1.0, 0.0);
+    steps(&mut w, 4);
+    drag(&mut w, p, 0.0, 1.0);
+    let dodge = w.pack().slot("dodge").unwrap();
+    submit(
+        &mut w,
+        p,
+        CommandKind::SlotPress {
+            slot: dodge,
+            aim_x: 1.0,
+            aim_y: 0.0,
+        },
+    );
+    submit(&mut w, p, CommandKind::SlotRelease { slot: dodge });
+    steps(&mut w, 40);
+    hold(&mut w, p, 1.0, 0.0);
+    steps(&mut w, 30);
+    let aim = now(&w, p).unwrap().2;
+    assert!((aim.x - 1.0).abs() < 1e-4, "no stale steer: {aim:?}");
+}
+
+#[test]
+fn clear_input_releases_the_channel() {
+    let mut w = world_with(BEAM);
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    hold(&mut w, p, 1.0, 0.0);
+    steps(&mut w, 20);
+    submit(&mut w, p, CommandKind::ClearInput);
+    steps(&mut w, 2);
+    assert_eq!(now(&w, p).unwrap().0, Phase::Recovery);
+}
+
+// --- P1.2 attached phenomenon compatibility ---
+
+fn attaching(phenomenon: &str) -> String {
+    WIND.replace(r#""spawn": "gust""#, &format!(r#""spawn": "{phenomenon}""#))
+}
+
+#[test]
+fn attach_rejects_phenomena_that_move_or_react_on_their_own() {
+    // block: solid (walls never move); bolt: projectile; carried_bolt: Carry;
+    // steam: tagged (reactions, Manipulate) and Draw.
+    for p in ["block", "bolt", "carried_bolt", "steam"] {
+        let e = pack_error(&attaching(p));
+        assert!(e.contains("attach"), "{p}: {e}");
+    }
+    world_with(&attaching("puddle")); // untagged, still, per-owner limited: fine
+}
+
+#[test]
+fn a_transformed_attached_field_stops_following() {
+    // A reaction that names the attached definition directly (not by tag).
+    let json = TEST_PACK_JSON
+        .replace(r#""phenomena": ["#, EXTRA)
+        .replace(r#""actions": ["#, &format!("\"actions\": [\n    {WIND},"))
+        .replace(
+            r#""control": "control_placeholder""#,
+            r#""control": "held""#,
+        )
+        .replace(
+            r#""reactions": ["#,
+            r#""reactions": [
+    { "id": "gust_settles", "priority": 99, "a": { "def": "gust" }, "b": { "tags_all": ["hot"] },
+      "outputs": [ { "transform": { "who": "a", "into": "puddle" } } ] },"#,
+        );
+    let mut w = World::new(test_config(), Arc::new(Pack::from_json(&json).unwrap()));
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    hold(&mut w, p, 1.0, 0.0);
+    steps(&mut w, 4);
+    place(&mut w, "steam", 560.0, 500.0, Origin::ENVIRONMENT);
+    steps(&mut w, 4);
+    assert_eq!(of(&w, "puddle").len(), 1, "the reaction ran");
+    release(&mut w, p);
+    steps(&mut w, 3);
+    assert_eq!(
+        of(&w, "puddle").len(),
+        1,
+        "the product lives its own lifetime"
+    );
+}
+
+// --- P1.3 attached field lifecycle: the last tick it has an effect ---
+
+const AURA: &str = r#"{ "id": "held", "windup": 1, "active": 2, "recovery": 8,
+      "outputs": [ { "spawn": "aura", "at": "actor", "offset": 40, "attach": true } ],
+      "cancels": [ { "from": 0, "to": 10, "into": ["dodge"] } ],
+      "channel": { "turn_deg": 0 } }"#;
+
+/// Damage the aura deals to a dummy on each of the next `n` steps.
+fn aura_ticks(w: &mut World, d: EntityId, n: usize) -> Vec<i32> {
+    (0..n)
+        .map(|_| {
+            let before = health(w, d);
+            w.step();
+            before - health(w, d)
+        })
+        .collect()
+}
+
+fn aura_world() -> (World, EntityId, EntityId) {
+    let mut w = world_with(AURA);
+    let p = spawn(&mut w, "player", 500.0, 500.0);
+    let d = spawn(&mut w, "dummy", 545.0, 500.0);
+    hold(&mut w, p, 1.0, 0.0);
+    assert!(
+        aura_ticks(&mut w, d, 12).ends_with(&[1, 1, 1]),
+        "the aura burns while held"
+    );
+    (w, p, d)
+}
+
+#[test]
+fn release_ends_the_aura_after_the_final_active_tick() {
+    let (mut w, p, d) = aura_world();
+    release(&mut w, p);
+    assert_eq!(aura_ticks(&mut w, d, 3), [1, 0, 0]);
+}
+
+#[test]
+fn clear_input_ends_the_aura_after_the_final_active_tick() {
+    let (mut w, p, d) = aura_world();
+    submit(&mut w, p, CommandKind::ClearInput);
+    assert_eq!(aura_ticks(&mut w, d, 3), [1, 0, 0]);
+}
+
+#[test]
+fn a_dodge_cancel_ends_the_aura_on_the_cancel_tick() {
+    let (mut w, p, d) = aura_world();
+    let dodge = w.pack().slot("dodge").unwrap();
+    submit(
+        &mut w,
+        p,
+        CommandKind::SlotPress {
+            slot: dodge,
+            aim_x: -1.0,
+            aim_y: 0.0,
+        },
+    );
+    submit(&mut w, p, CommandKind::SlotRelease { slot: dodge });
+    assert_eq!(aura_ticks(&mut w, d, 3), [1, 0, 0]);
+}
+
+#[test]
+fn a_dead_casters_aura_never_acts_again() {
+    let (mut w, p, d) = aura_world();
+    w.despawn(p);
+    assert_eq!(aura_ticks(&mut w, d, 3), [0, 0, 0]);
+}
+
+// --- P2.4 overflow-safe validation ---
+
+#[test]
+fn huge_lunge_ease_is_rejected_not_overflowed() {
+    let bad = lunge(r#", "lunge_ease_in": 4294967295, "lunge_ease_out": 4294967295"#);
+    assert!(pack_error(&bad).contains("ease"));
 }

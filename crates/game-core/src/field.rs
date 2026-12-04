@@ -566,6 +566,9 @@ impl World {
     /// Per-tick phenomena and status update: field motion, lifetime, periodic effects on
     /// actors inside fields (slot order), status ticking and expiry.
     pub(crate) fn update_fields(&mut self) {
+        // Attached fields whose action ended between steps (death, despawn) end before
+        // they act again; the end-of-step sync handles the rest (PR #18 P1.3).
+        self.sync_attached();
         let pack = Arc::clone(&self.pack);
         // Motion and lifetime.
         let mut expired = Vec::new();

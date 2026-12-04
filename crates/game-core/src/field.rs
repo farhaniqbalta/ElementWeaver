@@ -450,13 +450,21 @@ impl World {
                 Some((f.pos, f.angle, w.shape, ahead))
             })
             .collect();
-        if walls.is_empty() {
+        // A field that settles into a wall must never start in a map wall either (EH01):
+        // map walls stop it wherever they are, ahead or behind.
+        let map = if d.settle.is_some() {
+            self.map_colliders()
+        } else {
+            Vec::new()
+        };
+        if walls.is_empty() && map.is_empty() {
             return Some(to);
         }
         let meets = |p: Vec2, only_ahead: bool| {
-            walls.iter().any(|&(c, a, s, ahead)| {
-                (ahead || !only_ahead) && d.shape.overlaps(p, angle, &s, c, a)
-            })
+            shape_hits_colliders(d.shape, p, angle, &map)
+                || walls.iter().any(|&(c, a, s, ahead)| {
+                    (ahead || !only_ahead) && d.shape.overlaps(p, angle, &s, c, a)
+                })
         };
         let (w, h) = (self.cfg.width, self.cfg.height);
         let clear =
@@ -514,6 +522,10 @@ impl World {
             return;
         };
         let (pos, angle) = (f.pos, f.angle);
+        // Backstop: a replacement that would overlap a map wall is not placed.
+        let into_shape = self.pack.phenomenon_def(into).map(|d| d.shape);
+        let blocked = into_shape
+            .is_some_and(|sh| shape_hits_colliders(sh, pos, angle, &self.map_colliders()));
         let origin = Origin {
             owner: f.owner,
             owner_team: f.owner_team,
@@ -521,7 +533,9 @@ impl World {
             lineage: f.lineage,
         };
         self.end_field(id, false);
-        self.spawn_field_oriented(into, pos, angle, origin);
+        if !blocked {
+            self.spawn_field_oriented(into, pos, angle, origin);
+        }
     }
 
     pub fn end_field(&mut self, id: FieldId, consumed: bool) -> bool {

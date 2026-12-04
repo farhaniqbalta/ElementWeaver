@@ -531,3 +531,55 @@ fn a_second_monument_replaces_the_first_wall() {
         "the newer (southward-cast) wall stands"
     );
 }
+
+/// Whether a field's capsule overlaps any map collider (sampled along its core).
+fn overlaps_map(w: &World, f: &game_core::field::Field) -> bool {
+    let axis = Vec2::from_angle(f.angle);
+    (0..=26).any(|i| {
+        let p = f.pos + axis * (-130.0 + 10.0 * i as f32);
+        w.map()
+            .unwrap()
+            .colliders
+            .iter()
+            .any(|c| c.push_out(p, 40.0).is_some())
+    })
+}
+
+fn monument_at(at: Vec2, aim: Vec2) -> (World, EntityId) {
+    let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
+    let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
+    let p = w.spawn_actor(pack.archetype("player").unwrap(), at);
+    w.set_loadout(p, &[pack.element("earth").unwrap()]);
+    cast_monument(&mut w, p, aim);
+    (w, p)
+}
+
+#[test]
+fn a_point_blank_monument_never_settles_inside_a_map_wall() {
+    // graybox bar: x 300..900, y 500..560; the player just below it, casting north.
+    let (mut w, _) = monument_at(Vec2::new(600.0, 576.0), Vec2::new(0.0, -1.0));
+    for _ in 0..120 {
+        w.step();
+        for f in walls_of(&w, "monument")
+            .iter()
+            .chain(walls_of(&w, "monument_wall").iter())
+        {
+            assert!(!overlaps_map(&w, f), "inside the bar: {:?}", f.pos);
+        }
+    }
+}
+
+#[test]
+fn a_monument_cast_along_a_corridor_wall_never_overlaps_it() {
+    // 130 px below the bar, casting east: the monument's ends would reach into it.
+    let (mut w, _) = monument_at(Vec2::new(450.0, 650.0), EAST);
+    for _ in 0..120 {
+        w.step();
+        for f in walls_of(&w, "monument")
+            .iter()
+            .chain(walls_of(&w, "monument_wall").iter())
+        {
+            assert!(!overlaps_map(&w, f), "overlaps the bar: {:?}", f.pos);
+        }
+    }
+}

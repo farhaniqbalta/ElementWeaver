@@ -144,7 +144,7 @@ Phase descriptions below are animator blocking instructions, not clip durations 
 |---|---|---|
 | Anchor | Briefly plant the supporting foot, compress knees. | Ground cracks under the foot. |
 | Launch | Sharp upward palm gesture. | Angled pillar emerges beneath the supporting foot and propels; cosmetic, no hit. |
-| Leap | Carried upward and toward the dodge direction along the authoritative displacement. | Pillar crumbles shortly after launch. |
+| Leap | Carried upward and toward the dodge direction along the authoritative displacement, over enemies and walls where the core lets it cross (OD-14). | Pillar crumbles shortly after launch. |
 | Prepare impact | Compact airborne posture, knees bent, one fist chambered. | None. |
 | Land | Low three-point landing; chambered fist strikes the ground on the authoritative landing hit. | Compact radial shockwave matching the authoritative radius. |
 | Recover | Retract fist, extend through the legs into grounded combat posture. | Fractures settle; no persistent field. |

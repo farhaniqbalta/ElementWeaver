@@ -102,7 +102,7 @@ Wide 3/4 top-down gameplay view; assess at actual camera scale with enemies pres
 [Move specification](../movesets/earth.md#ed01) · [Animation](../animation/earth.md#ed01) · Owner-approved creative direction (M6.1b)
 
 - **Launch:** A compact, substantial angled pillar bursts from fractured ground with clear physical propulsion and small fragments, then crumbles shortly after. Cosmetic; no solid or hit.
-- **Airborne:** A clear directional leap silhouette with visible ground separation; no flight trails; momentum and weight.
+- **Airborne:** A clear directional leap silhouette with visible ground separation, reading clearly as passing over enemies and walls it crosses; no flight trails; momentum and weight.
 - **Landing:** A compact radial seismic shockwave with ground fractures from the landing point, small stones and restrained dust. Strong and brief. Coverage matches the authoritative damage and knockback radius. Must not resemble a large-scale Earth Ultimate.
 
 ## Reference register

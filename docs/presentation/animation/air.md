@@ -162,17 +162,17 @@ Effortless guidance of an enormous current, not struggle. **Avoid:** rigid beam-
 
 <a id="ad01"></a>
 
-### AD01 — Air Scooter (Classic Scooter)
+### AD01 — Whirling Sphere (seated sphere ride)
 
 Owner-approved creative direction, M6.1b ([moveset](../movesets/air.md#ad01)). No added input latency: gather overlaps the authoritative start.
 
 1. **Gather:** compact circular palm movement; rotating air forms beneath the character.
 2. **Mount:** quickly into a compact seated or crouched posture atop the sphere.
-3. **Ride:** hold the Classic Scooter posture while travelling; loops while the dodge is held.
+3. **Ride:** hold the compact seated or crouched riding posture while travelling; loops while the dodge is held.
 4. **Steer:** natural leaning and small balancing adjustments follow the authoritative direction changes.
 5. **Dismount:** sphere dissipates; return directly to a mobile combat stance, or into another permitted action.
 
-Keep the Classic Scooter silhouette: not a standing surfing posture, not an acrobatic riding sequence. The pose must not suggest invulnerability after the initial window.
+Keep the compact seated riding silhouette: not a standing surfing posture, not an acrobatic riding sequence. Reference: a rider seated or crouched on a compact, continuously spinning ball of air, travelling fast just above the ground and steered by leaning. Original choreography; no named technique or character. The pose must not suggest invulnerability after the initial window.
 
 ## 3. Integrated combo — approved
 
@@ -203,7 +203,7 @@ Key transition A01→A02: reuse lateral follow-through as gathering entry. A02�
 | Interrupted before commit | Follow core outcome; no committed attack from cosmetic release |
 | Interrupted after commit | Follow core outcome; already committed effects remain independent where rules allow |
 | Whiff | Complete/recover through compatible pose; no fake contact feedback |
-| Dodge | Transition into [AD01 Air Scooter](#ad01) only when authorized by gameplay |
+| Dodge | Transition into [AD01 Whirling Sphere](#ad01) only when authorized by gameplay |
 | Element switch | Compatible weight shift into new discipline; preserve committed effects and attribution |
 
 Do not impose animation-controlled aim sampling, input buffering, lockout, displacement, hit timing or cancellation. Specific transition/cancel windows, aim rules, movement and event ordering are unresolved gameplay contracts. Angle bands shown in earlier diagrams were illustrative only.

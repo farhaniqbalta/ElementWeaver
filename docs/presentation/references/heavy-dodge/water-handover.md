@@ -1,6 +1,6 @@
 # Water heavy attack and dodge — owner handover (verbatim source)
 
-Received 2026-12-04 for M6.1b. Text below is as supplied by the owner; reconciliation is in [M6.1b](../../M6.1b-heavy-dodge-reconciliation.md).
+Received 2026-12-04 for M6.1b. Text below is as supplied by the owner; reconciliation is in [M6.1b](../../M6.1b-heavy-dodge-reconciliation.md). Named characters, scenes and techniques below are kept only as the source record; the element documents replace them with plain descriptions (OD-16, [M61-D15](../../../design-decisions.md#m61-d15)).
 
 ---
 

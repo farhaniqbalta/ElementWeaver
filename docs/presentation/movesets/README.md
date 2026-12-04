@@ -62,7 +62,7 @@ Repository baseline inspected in the preceding audit: [elemental pack](https://g
 | Manipulate | [F05 Vent](fire.md#f05) | [W05 Draw](water.md#w05) | [E05 Fault](earth.md#e05) | [A05 Carry](air.md#a05) |
 | Ultimate | [F06 Solar Inferno](fire.md#f06) | [W06 Torrential Dominion](water.md#w06) | [E06 Cataclysm](earth.md#e06) | [A06 Tempest](air.md#a06) |
 | Heavy (hold Strike) | [FH01 Dragon's Breath](fire.md#fh01) | [WH01 Raging Current](water.md#wh01) | [EH01 Monument Drive](earth.md#eh01) | [AH01 Heaven's Breath](air.md#ah01) |
-| Dodge | [FD01 Flame Jet](fire.md#fd01) | [WD01 Water Ski](water.md#wd01) | [ED01 Seismic Leap](earth.md#ed01) | [AD01 Air Scooter](air.md#ad01) |
+| Dodge | [FD01 Flame Jet](fire.md#fd01) | [WD01 Water Ski](water.md#wd01) | [ED01 Seismic Leap](earth.md#ed01) | [AD01 Whirling Sphere](air.md#ad01) |
 
 Heavy and Dodge rows: owner-approved creative direction from M6.1b ([M61-C03](../../design-decisions.md#m61-c03), [reconciliation](../M6.1b-heavy-dodge-reconciliation.md)). Gameplay reconciliation, numbers, architecture, motion and performance validation are pending; heavies map to `<element>_strike_heavy`, dodges to the shared `dodge`.
 

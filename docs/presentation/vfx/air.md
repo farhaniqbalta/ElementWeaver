@@ -155,7 +155,7 @@ Owner-approved creative direction, M6.1b ([moveset](../movesets/air.md#ah01), [a
 
 <a id="ad01"></a>
 
-### AD01 — Air Scooter
+### AD01 — Whirling Sphere
 
 Owner-approved creative direction, M6.1b ([moveset](../movesets/air.md#ad01), [animation](../animation/air.md#ad01)). Supersedes the Rotational Evade wind trail (historical).
 
@@ -203,7 +203,7 @@ The supplied revision 0.2 source is the baseline, not a fresh audit of current r
 | A05 | Existing mobile eligibility and fallback | Confirm target eligibility, actual velocity/orientation result, fallback appearance, attribution and interaction semantics |
 | A06 | Stationary source, ~10 s baseline | Confirm coverage, pull/swirl, projectile redirection, field drift, lifetime and visual formation; no cosmetic extra sources |
 | AH01 | `air_strike_heavy` (full-circle burst today) | Held channel, steering, caster-attached flow, flow on eligible mobile fields ([M6.1b](../M6.1b-heavy-dodge-reconciliation.md#ah01--heavens-breath)) |
-| AD01 | Shared `dodge` | Held ride, initial-only invulnerability, Air dodge variant and cooldown ([M6.1b](../M6.1b-heavy-dodge-reconciliation.md#ad01--air-scooter)) |
+| AD01 | Shared `dodge` | Held ride, initial-only invulnerability, Air dodge variant and cooldown ([M6.1b](../M6.1b-heavy-dodge-reconciliation.md#ad01--whirling-sphere)) |
 | All | Current authoritative actions, movement and reactions | Aim sampling, phase/commit/contact, cancellation, movement permissions, expiry, ownership, reaction timing and event mapping |
 
 No new damage, knockback, resource, cooldown, range, targeting, duration, reaction or collision rules are approved here. Rust owns authoritative gameplay. Godot only presents confirmed state/results; no visual-driven hits. Do not alter committed effects due to animation reset or element switch unless actual rules require it.

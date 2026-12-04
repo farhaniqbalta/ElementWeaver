@@ -93,7 +93,7 @@ Prototype IDs and behavior are from the supplied v0.2 document, not a current co
 ## FH01 — Dragon's Breath
 
 **Status:** Owner-approved creative direction (M6.1b, [M61-C03](../../design-decisions.md#m61-c03)). Not design-locked; gameplay reconciliation, architecture, numbers, motion and performance validation pending. Source: [handover](../references/heavy-dodge/fire-handover.md). Action: `fire_strike_heavy` (entered by holding Strike).
-**Intent:** A massive, continuous flame torrent generated from one palm, sustained while held. Unlike F03, which releases an independent flame mass, the fire stays connected to the palm and stops when the channel ends.
+**Intent:** A massive, continuous flame torrent generated from one palm, sustained while held. **Reference (plain description, OD-16):** a climactic one-on-one duel between two fire users at the peak of their power, with enormous, continuous flame bodies thrown from the hands and short fire-propelled dashes. Use it for the scale of the fire and the feel of fire-powered movement only; the choreography is original. Unlike F03, which releases an independent flame mass, the fire stays connected to the palm and stops when the channel ends.
 **Approved gameplay direction:** Hold to sustain; slow movement while channelling; limited steering; rapid expansion to full size; continuous pressure; generation stops at channel end; dodge can interrupt (subject to reconciliation); no indefinite growth or resource depletion.
 **Choreography:** Sovereign Palm: see [animation](../animation/fire.md#fh01).
 **Manifestation:** Expanding Inferno + Rolling Combustion: see [VFX](../vfx/fire.md#fh01).

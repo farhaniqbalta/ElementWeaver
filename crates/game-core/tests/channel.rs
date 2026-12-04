@@ -17,7 +17,8 @@ const EXTRA: &str = r#""phenomena": [
       "flow": 120, "flow_fields": true },
     { "id": "carried_bolt", "shape": { "circle": { "radius": 10 } }, "lifetime": 600,
       "projectile": { "damage": 1 }, "on_carry": { "speed": 300 } },
-    { "id": "puddle", "shape": { "circle": { "radius": 30 } }, "lifetime": 600, "max_per_owner": 1 },"#;
+    { "id": "puddle", "shape": { "circle": { "radius": 30 } }, "lifetime": 600, "max_per_owner": 1 },
+    { "id": "block", "shape": { "line": { "length": 200, "width": 30 } }, "lifetime": 600, "solid": true },"#;
 
 fn world_with(action: &str) -> World {
     let json = TEST_PACK_JSON
@@ -448,4 +449,181 @@ fn max_per_owner_ends_the_oldest() {
         2,
         "other owners are not limited by it"
     );
+}
+
+// --- Task 4: eased, pass-through and yielding lunges ---
+
+fn lunge(extra: &str) -> String {
+    format!(
+        r#"{{ "id": "held", "windup": 9, "active": 2, "recovery": 6,
+      "movement": {{ "speed_mul": 0.0, "lunge_speed": 600, "lunge_from": 0, "lunge_ticks": 9{extra} }},
+      "hitbox": {{ "shape": "circle", "offset": 0, "radius": 70, "damage": 8 }} }}"#
+    )
+}
+
+fn tap(w: &mut World, a: EntityId, x: f32, y: f32) {
+    hold(w, a, x, y);
+    release(w, a);
+}
+
+fn xs(w: &mut World, p: EntityId, n: usize) -> Vec<f32> {
+    (0..n)
+        .map(|_| {
+            w.step();
+            w.entity(p).unwrap().pos.x
+        })
+        .collect()
+}
+
+#[test]
+fn eased_lunge_ramps_up_and_down() {
+    let mut w = world_with(&lunge(r#", "lunge_ease_in": 3, "lunge_ease_out": 3"#));
+    let p = spawn(&mut w, "player", 300.0, 500.0);
+    tap(&mut w, p, 1.0, 0.0);
+    let x = xs(&mut w, p, 9);
+    let d: Vec<f32> = std::iter::once(x[0] - 300.0)
+        .chain(x.windows(2).map(|v| v[1] - v[0]))
+        .collect();
+    let full = 600.0 / 60.0;
+    let want = [
+        1.0 / 3.0,
+        2.0 / 3.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        2.0 / 3.0,
+        1.0 / 3.0,
+    ];
+    for (k, (got, f)) in d.iter().zip(want).enumerate() {
+        assert!(
+            (got - full * f).abs() < 0.05,
+            "tick {k}: {got} vs {}",
+            full * f
+        );
+    }
+}
+
+#[test]
+fn ease_must_fit_the_lunge() {
+    let bad = lunge(r#", "lunge_ease_in": 5, "lunge_ease_out": 5"#);
+    assert!(pack_error(&bad).contains("ease"));
+}
+
+#[test]
+fn pass_through_lunge_crosses_a_wall_and_lands_clear() {
+    let mut w = world_with(&lunge(r#", "pass_through": true"#));
+    let p = spawn(&mut w, "player", 300.0, 500.0);
+    // A vertical wall 40 px ahead; the 90 px leap ends past its far face.
+    let def = w.pack().phenomenon("block").unwrap();
+    w.spawn_field_oriented(
+        def,
+        Vec2::new(340.0, 500.0),
+        std::f32::consts::FRAC_PI_2,
+        Origin::ENVIRONMENT,
+    )
+    .unwrap();
+    let d = spawn(&mut w, "dummy", 420.0, 500.0);
+    tap(&mut w, p, 1.0, 0.0);
+    steps(&mut w, 12);
+    let x = w.entity(p).unwrap().pos.x;
+    assert!(
+        x >= 340.0 + 15.0 + 14.0 - 0.01,
+        "landed clear past the wall: {x}"
+    );
+    assert_eq!(
+        health(&w, d),
+        42,
+        "the landing hit the dummy beyond the wall"
+    );
+}
+
+#[test]
+fn a_lunge_without_pass_through_stops_at_the_wall() {
+    let mut w = world_with(&lunge(""));
+    let p = spawn(&mut w, "player", 300.0, 500.0);
+    let def = w.pack().phenomenon("block").unwrap();
+    w.spawn_field_oriented(
+        def,
+        Vec2::new(340.0, 500.0),
+        std::f32::consts::FRAC_PI_2,
+        Origin::ENVIRONMENT,
+    )
+    .unwrap();
+    tap(&mut w, p, 1.0, 0.0);
+    steps(&mut w, 12);
+    assert!(w.entity(p).unwrap().pos.x < 340.0);
+}
+
+#[test]
+fn pass_through_lunge_stays_in_the_arena() {
+    let mut w = world_with(&lunge(r#", "pass_through": true"#));
+    let width = test_config().width;
+    let p = spawn(&mut w, "player", width - 30.0, 500.0);
+    tap(&mut w, p, 1.0, 0.0);
+    for _ in 0..12 {
+        w.step();
+        let x = w.entity(p).unwrap().pos.x;
+        assert!(x <= width - 14.0 + 0.01, "{x}");
+    }
+}
+
+#[test]
+fn pass_through_lunge_passes_enemies() {
+    let mut w = world_with(&lunge(r#", "pass_through": true"#));
+    let p = spawn(&mut w, "player", 300.0, 500.0);
+    let e = spawn(&mut w, "ally", 340.0, 500.0);
+    tap(&mut w, p, 1.0, 0.0);
+    steps(&mut w, 9);
+    assert!(
+        w.entity(p).unwrap().pos.x > 380.0,
+        "went through, not around"
+    );
+    assert!(
+        (w.entity(e).unwrap().pos.y - 500.0).abs() < 1.0,
+        "the enemy was not shoved aside"
+    );
+}
+
+#[test]
+fn yielding_body_never_moves_others() {
+    let ride = r#"{ "id": "held", "windup": 0, "active": 10, "recovery": 6, "aim": "movement",
+      "movement": { "speed_mul": 0.0, "lunge_speed": 420, "lunge_from": 0, "lunge_ticks": 10, "yields": true },
+      "channel": { "turn_deg": 6 } }"#;
+    let mut w = world_with(ride);
+    let p = spawn(&mut w, "player", 200.0, 500.0);
+    let crowd: Vec<EntityId> = (0..6)
+        .map(|i| {
+            spawn(
+                &mut w,
+                "ally",
+                300.0 + 30.0 * i as f32,
+                500.0 + 8.0 * (i % 2) as f32,
+            )
+        })
+        .collect();
+    let before: Vec<Vec2> = crowd.iter().map(|&c| w.entity(c).unwrap().pos).collect();
+    submit(&mut w, p, CommandKind::Move { x: 1.0, y: 0.0 });
+    hold(&mut w, p, 1.0, 0.0);
+    // Grunts have no brain in this world unless told to think; only collisions move them.
+    for _ in 0..600 {
+        w.step();
+    }
+    for (c, b) in crowd.iter().zip(before) {
+        let now = w.entity(*c).unwrap().pos;
+        assert!((now - b).length() < 1e-3, "pushed: {b:?} -> {now:?}");
+    }
+}
+
+#[test]
+fn slot_aim_never_steers_a_lunge() {
+    let mut w = world_with(&lunge(""));
+    let p = spawn(&mut w, "player", 300.0, 500.0);
+    hold(&mut w, p, 1.0, 0.0);
+    w.step();
+    drag(&mut w, p, 0.0, 1.0);
+    steps(&mut w, 8);
+    let e = w.entity(p).unwrap();
+    assert!((e.pos.y - 500.0).abs() < 1e-3, "kept its line: {:?}", e.pos);
 }

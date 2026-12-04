@@ -177,6 +177,14 @@ pub struct Movement {
     pub lunge_speed: f32,
     pub lunge_from: u32,
     pub lunge_ticks: u32,
+    /// Ticks the lunge speed ramps up over at its start and down over at its end (M6.1b).
+    pub lunge_ease_in: u32,
+    pub lunge_ease_out: u32,
+    /// While lunging, ignore map colliders, solid fields and other bodies, except on the
+    /// last lunge tick, which resolves the landing normally. Arena bounds still apply.
+    pub pass_through: bool,
+    /// While this action runs, body collisions move only this body, never the other.
+    pub yields: bool,
 }
 
 impl Default for Movement {
@@ -186,6 +194,10 @@ impl Default for Movement {
             lunge_speed: 0.0,
             lunge_from: 0,
             lunge_ticks: 0,
+            lunge_ease_in: 0,
+            lunge_ease_out: 0,
+            pass_through: false,
+            yields: false,
         }
     }
 }
@@ -438,6 +450,28 @@ impl Action {
         let m = &self.movement;
         m.lunge_ticks > 0 && t >= m.lunge_from && t < m.lunge_from + m.lunge_ticks
     }
+
+    /// Lunge speed at `t` (0 when not lunging), with the ease ramps applied.
+    pub fn lunge_speed_at(&self, t: u32) -> f32 {
+        if !self.lunging_at(t) {
+            return 0.0;
+        }
+        let m = &self.movement;
+        let (k, n) = ((t - m.lunge_from) as f32, m.lunge_ticks as f32);
+        let ramp = |len: u32, x: f32| {
+            if len == 0 {
+                1.0
+            } else {
+                (x / len as f32).min(1.0)
+            }
+        };
+        m.lunge_speed * ramp(m.lunge_ease_in, k + 1.0) * ramp(m.lunge_ease_out, n - k)
+    }
+
+    /// Ignoring obstacles and bodies at `t`: a pass-through lunge, except its last tick.
+    pub fn passing_at(&self, t: u32) -> bool {
+        self.movement.pass_through && self.lunging_at(t) && self.lunging_at(t + 1)
+    }
 }
 
 #[derive(Deserialize)]
@@ -657,6 +691,9 @@ pub(crate) fn build_actions(
         let m = &a.movement;
         if !(0.0..=4.0).contains(&m.speed_mul) || !(0.0..=10_000.0).contains(&m.lunge_speed) {
             err("movement speed_mul must be in [0, 4] and lunge_speed in [0, 10000]".into());
+        }
+        if m.lunge_ease_in + m.lunge_ease_out > m.lunge_ticks {
+            err("movement lunge_ease_in + lunge_ease_out must be <= lunge_ticks".into());
         }
         let mut cancels = Vec::new();
         for (ci, c) in a.cancels.iter().enumerate() {

@@ -588,7 +588,7 @@ impl World {
                 continue; // frozen: velocity (incl. pending knockback) is kept for after
             }
             // Current action's movement policy (speed scale, lunge) for this tick.
-            let (acting, mul, lunge) = match e
+            let (acting, mul, lunge, passing) = match e
                 .actions
                 .as_ref()
                 .and_then(|a| a.current.as_ref())
@@ -597,9 +597,10 @@ impl World {
                 Some((c, d)) => (
                     true,
                     d.movement.speed_mul,
-                    d.lunging_at(c.t).then(|| c.aim * d.movement.lunge_speed),
+                    d.lunging_at(c.t).then(|| c.aim * d.lunge_speed_at(c.t)),
+                    d.passing_at(c.t),
                 ),
-                None => (false, 1.0, None),
+                None => (false, 1.0, None, false),
             };
             match e.motion {
                 Motion::Steered => {
@@ -614,7 +615,9 @@ impl World {
             }
             e.pos += e.vel * DT;
             keep_in_bounds(e, w, h, true);
-            push_out_of(e, &colliders, true);
+            if !passing {
+                push_out_of(e, &colliders, true);
+            }
             // While acting, facing stays on the action's aim.
             if !acting && e.vel.length_squared() > 1.0 {
                 e.facing = e.vel.y.atan2(e.vel.x);
@@ -627,7 +630,9 @@ impl World {
         }
         if !colliders.is_empty() {
             for e in self.entities.iter_mut() {
-                push_out_of(e, &colliders, false);
+                if collision_mode(&pack, e) != Collide::Pass {
+                    push_out_of(e, &colliders, false);
+                }
                 keep_in_bounds(e, w, h, false);
             }
         }
@@ -1391,7 +1396,9 @@ impl World {
                     .filter(|cur| cur.slot == slot)
                     .and_then(|cur| {
                         let d = self.pack.action_def(cur.action)?;
-                        (d.phase_at(cur.t) == Some(Phase::Windup)).then_some(cur.action)
+                        // A lunge is never steered by a drag (it would bend a dodge mid-flight).
+                        (d.phase_at(cur.t) == Some(Phase::Windup) && !d.lunging_at(cur.t))
+                            .then_some(cur.action)
                     });
                 let resolved = windup.map(|a| self.resolve_aim(c.actor, a, raw, None));
                 if let Some(e) = self.entities.get_mut(c.actor) {
@@ -1487,16 +1494,30 @@ impl World {
         corr.clear();
         corr.resize(ents.capacity(), Vec2::ZERO);
         let max_r = self.max_radius;
+        let pack = &self.pack;
         let weight = |e: &Entity| if e.motion == Motion::Static { 0.0 } else { 1.0 };
         for (id, e) in ents.iter() {
             let i = id.index;
-            let (er, ew) = (e.radius(), weight(e));
+            let (er, em) = (e.radius(), collision_mode(pack, e));
+            if em == Collide::Pass {
+                continue;
+            }
             self.grid.query(e.pos, er + max_r, |j| {
                 if j <= i {
                     return;
                 }
                 let Some(o) = ents.by_index(j) else { return };
-                let ow = weight(o);
+                let om = collision_mode(pack, o);
+                if om == Collide::Pass {
+                    return;
+                }
+                // A yielding body takes the whole correction (unless both yield).
+                let (mut ew, mut ow) = (weight(e), weight(o));
+                match (em, om) {
+                    (Collide::Yield, Collide::Normal) if ew > 0.0 => ow = 0.0,
+                    (Collide::Normal, Collide::Yield) if ow > 0.0 => ew = 0.0,
+                    _ => {}
+                }
                 if ew + ow == 0.0 {
                     return;
                 }
@@ -1776,6 +1797,33 @@ fn ready(st: &crate::action::ActionState, pack: &Pack, action: ActionId, tick: u
 /// Re-establish invariants after any stat change: health clamped to the new max (never
 /// refilled), and return the new radius so the caller keeps the collision
 /// broad-phase bound (`max_radius`) >= every live radius.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Collide {
+    Normal,
+    /// `movement.yields`: takes the whole body-collision correction.
+    Yield,
+    /// A pass-through lunge before its last tick: no bodies, colliders or solids.
+    Pass,
+}
+
+fn collision_mode(pack: &Pack, e: &Entity) -> Collide {
+    let Some((c, d)) = e
+        .actions
+        .as_ref()
+        .and_then(|a| a.current.as_ref())
+        .and_then(|c| pack.action_def(c.action).map(|d| (c, d)))
+    else {
+        return Collide::Normal;
+    };
+    if d.passing_at(c.t) {
+        Collide::Pass
+    } else if d.movement.yields {
+        Collide::Yield
+    } else {
+        Collide::Normal
+    }
+}
+
 /// `from` rotated toward `to`'s direction by at most `max` radians (both non-zero).
 fn turn_toward(from: Vec2, to: Vec2, max: f32) -> Vec2 {
     let (a, b) = (from.y.atan2(from.x), to.y.atan2(to.x));

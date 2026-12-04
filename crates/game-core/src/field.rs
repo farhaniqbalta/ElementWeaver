@@ -264,7 +264,7 @@ impl World {
             .pack
             .phenomenon_def(def)
             .expect("phenomenon id from this pack");
-        let (source, lifetime) = (d.source, d.lifetime);
+        let (source, lifetime, solid, shape) = (d.source, d.lifetime, d.solid, d.shape);
         if source && origin.owner != EntityId::NONE {
             // One live source per (owner, definition): a new cast ends the old one.
             let old: Vec<FieldId> = self
@@ -309,7 +309,166 @@ impl World {
             hit: Vec::new(),
         });
         self.events.push(Event::FieldSpawned { field: id, def });
+        if solid {
+            self.clear_rising_wall(shape, pos, angle, origin.owner);
+        }
         Some(id)
+    }
+
+    /// A rising solid field moves bodies it lands on to its far side from the owner, so
+    /// the wall ends up between them (M61-D11). Without a live owner: the nearest side.
+    /// Projectiles it lands on break: they could otherwise reach the moved bodies.
+    fn clear_rising_wall(
+        &mut self,
+        shape: crate::phenomena::Shape,
+        pos: Vec2,
+        angle: f32,
+        owner: EntityId,
+    ) {
+        let pack = Arc::clone(&self.pack);
+        let broken: Vec<FieldId> = self
+            .fields
+            .iter()
+            .filter(|(_, f)| {
+                pack.phenomenon_def(f.def).is_some_and(|d| {
+                    d.projectile.is_some() && d.shape.overlaps(f.pos, f.angle, &shape, pos, angle)
+                })
+            })
+            .map(|(id, _)| id)
+            .collect();
+        for id in broken {
+            self.end_field(id, true);
+        }
+        let owner_pos = self.entities.get(owner).map(|e| e.pos);
+        let (a, b, half) = shape.core(pos, angle);
+        let ab = b - a;
+        let touched: Vec<EntityId> = self
+            .entities
+            .iter()
+            .filter(|(id, e)| {
+                e.motion != crate::entity::Motion::Static
+                    && *id != owner
+                    && shape.touches(pos, angle, e.pos, e.radius())
+            })
+            .map(|(id, _)| id)
+            .collect();
+        // Never across another wall or out of the arena: every obstacle but this one.
+        let own = crate::map::Collider::Capsule {
+            a: [a.x, a.y],
+            b: [b.x, b.y],
+            radius: half,
+        };
+        let others: Vec<_> = self
+            .active_colliders()
+            .into_iter()
+            .filter(|c| *c != own)
+            .collect();
+        let (w, h) = (self.cfg.width, self.cfg.height);
+        for id in touched {
+            let e = self.entities.get_mut(id).expect("live");
+            let r = e.radius();
+            let t = if ab.length_squared() > 1e-12 {
+                ((e.pos - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let on_axis = a + ab * t;
+            let near = shape.away(pos, angle, e.pos);
+            let far = owner_pos.map_or(near, |o| shape.away(pos, angle, o) * -1.0);
+            let clear = |to: Vec2| {
+                (r..=w - r).contains(&to.x)
+                    && (r..=h - r).contains(&to.y)
+                    && !others
+                        .iter()
+                        .any(|c| c.overlaps(to, r) || c.blocks_segment(e.pos, to, r))
+            };
+            // Far side first; else the nearest side; else the caster's side (against an
+            // arena edge both may be blocked); else leave it to normal push-out.
+            if let Some(to) = [far, near, far * -1.0]
+                .into_iter()
+                .map(|side| on_axis + side * (half + r + 0.01))
+                .find(|&to| clear(to))
+            {
+                e.pos = to;
+                self.grid_dirty = true; // same-tick queries must see the new position
+            }
+        }
+    }
+
+    /// Where a projectile launched from `from` toward `to` starts: `to`, or, when a wall
+    /// ahead is in the way, the last point along the path (2 px steps) where its shape is
+    /// still clear of that wall. Without this a point-blank cast spawns past the wall.
+    /// `None` when no clear spot exists (the shot breaks on the wall, unplaced): the final
+    /// spot must be clear of every wall and inside the arena (no later clamp moves it).
+    pub(crate) fn short_of_walls(
+        &self,
+        def: PhenomenonId,
+        from: Vec2,
+        to: Vec2,
+        angle: f32,
+    ) -> Option<Vec2> {
+        let Some(d) = self
+            .pack
+            .phenomenon_def(def)
+            .filter(|d| d.projectile.is_some())
+        else {
+            return Some(to);
+        };
+        // (centre, angle, shape, ahead of the caster)
+        let walls: Vec<_> = self
+            .fields
+            .iter()
+            .filter_map(|(_, f)| {
+                let w = self.pack.phenomenon_def(f.def).filter(|w| w.solid)?;
+                let (a, b, _) = w.shape.core(f.pos, f.angle);
+                let ab = b - a;
+                let t = if ab.length_squared() > 1e-12 {
+                    ((from - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let ahead = (a + ab * t - from).dot(to - from) > 0.0;
+                Some((f.pos, f.angle, w.shape, ahead))
+            })
+            .collect();
+        if walls.is_empty() {
+            return Some(to);
+        }
+        let meets = |p: Vec2, only_ahead: bool| {
+            walls.iter().any(|&(c, a, s, ahead)| {
+                (ahead || !only_ahead) && d.shape.overlaps(p, angle, &s, c, a)
+            })
+        };
+        let (w, h) = (self.cfg.width, self.cfg.height);
+        let clear =
+            |p: Vec2| (0.0..=w).contains(&p.x) && (0.0..=h).contains(&p.y) && !meets(p, false);
+        // Only walls ahead stop the shot: one behind the caster must not stop a shot away
+        // from it. A long shot already meeting a wall ahead at the caster would reach
+        // through it: it starts behind the caster instead, so it still sweeps the near side.
+        let start = from;
+        let mut from = from;
+        if meets(from, true) {
+            let back = (from - to).normalize_or(Vec2::ZERO) * 2.0;
+            from = (0..=(d.shape.reach() as u32))
+                .map(|i| from + back * i as f32)
+                .find(|&p| clear(p))?;
+        }
+        let n = ((to - from).length() / 2.0).ceil().max(1.0) as u32;
+        let (mut last, mut stopped) = (from, false);
+        for i in 1..=n {
+            let p = from + (to - from) * (i as f32 / n as f32);
+            if meets(p, true) {
+                stopped = true;
+                break;
+            }
+            last = p;
+        }
+        if from == start && !stopped {
+            return Some(to); // no wall ahead in the way: unchanged (the arena clamp applies)
+        }
+        // A moved spot must be clear of walls behind too and inside the arena, or the
+        // shot is not placed at all.
+        clear(last).then_some(last)
     }
 
     /// Spawns refused because the store was full (hashed).
@@ -397,6 +556,15 @@ impl World {
         let mut turners = Vec::new(); // (centre, angle, shape, team, credited)
         let ids: Vec<FieldId> = self.fields.iter().map(|(id, _)| id).collect();
         let (w, h) = (self.cfg.width, self.cfg.height);
+        // Walls (solid fields never move): projectiles stop at them (M61-D11).
+        let solids: Vec<(Vec2, f32, crate::phenomena::Shape)> = self
+            .fields
+            .iter()
+            .filter_map(|(_, f)| {
+                let d = pack.phenomenon_def(f.def)?;
+                d.solid.then_some((f.pos, f.angle, d.shape))
+            })
+            .collect();
         // Attraction wells: (centre, angle, shape, pull, team, own id)
         let mut wells: Vec<(
             Vec2,
@@ -465,6 +633,16 @@ impl World {
             // and lives one more tick, so this tick's hits still land.
             let walled = def.source && def.projectile.is_some() && f.pos != to;
             if walled {
+                f.remaining = f.remaining.min(2);
+            }
+            // A projectile that reaches a wall stops there; like the arena edge, it lives
+            // one more tick so this tick's hits still land.
+            if def.projectile.is_some()
+                && solids
+                    .iter()
+                    .any(|(c, a, s)| def.shape.overlaps(f.pos, f.angle, s, *c, *a))
+            {
+                f.vel = Vec2::ZERO;
                 f.remaining = f.remaining.min(2);
             }
             f.age += 1;

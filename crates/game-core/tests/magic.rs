@@ -1294,8 +1294,8 @@ fn shipped_earth_strikes_roll_out_then_erupt_remote() {
 }
 
 #[test]
-fn shipped_air_strikes_sweep_wide_then_send_a_wave_out() {
-    // +-60 deg at 100 px (sweep only); 220 px on the axis (beyond the sweep: wave only).
+fn shipped_air_strikes_sweep_wide_then_raise_a_dome() {
+    // +-60 deg at 100 px: the sweep, then the dome. 220 px on the axis: beyond the dome.
     let (mut w, p, _, d) =
         shipped_strike_world("air", &[(50.0, -86.6), (50.0, 86.6), (220.0, 0.0)]);
     let full = hp(&w, d[0]);
@@ -1305,13 +1305,13 @@ fn shipped_air_strikes_sweep_wide_then_send_a_wave_out() {
         Some("air_strike_2"),
         "stage 2 chains from the cancel window"
     );
-    assert_eq!(full - hp(&w, d[0]), 9.0, "the sweep reached one side");
-    assert_eq!(full - hp(&w, d[1]), 9.0, "and the other");
     assert_eq!(
-        full - hp(&w, d[2]),
-        10.0,
-        "the pressure wave travelled to 220 px"
+        full - hp(&w, d[0]),
+        9.0 + 10.0,
+        "sweep and dome on one side"
     );
+    assert_eq!(full - hp(&w, d[1]), 9.0 + 10.0, "and the other");
+    assert_eq!(full - hp(&w, d[2]), 0.0, "the dome stops at 180 px");
 }
 
 #[test]
@@ -1364,8 +1364,10 @@ fn chain_to_finisher(w: &mut World, p: EntityId) -> Vec<String> {
 }
 
 #[test]
-fn shipped_fire_and_water_stage_one_extend_as_narrow_streams() {
-    for (el, reach) in [("fire", 150.0), ("water", 170.0)] {
+fn shipped_fire_stage_one_extends_as_a_narrow_stream() {
+    // Water stage 1 became a sweep (M61-D12): `water_strikes_sweep_left_to_right_then_back`.
+    {
+        let (el, reach) = ("fire", 150.0);
         // On the axis at `reach` (hit); 60 px out at 40 deg (outside the narrow stream).
         let side = Vec2::from_angle(40f32.to_radians()) * 60.0;
         let (mut w, p, d) = shipped_loadout_world(&[el], &[(reach, 0.0), (side.x, side.y)]);
@@ -1386,8 +1388,10 @@ fn shipped_fire_and_water_stage_one_extend_as_narrow_streams() {
 }
 
 #[test]
-fn shipped_fire_and_water_stage_two_sweep_both_sides() {
-    for el in ["fire", "water"] {
+fn shipped_fire_stage_two_sweeps_both_sides() {
+    // Water's return sweep is covered by `water_strikes_sweep_left_to_right_then_back`.
+    {
+        let el = "fire";
         // +-70 deg at 100 px: outside stage 1's narrow stream, inside stage 2's sweep.
         let a = Vec2::from_angle(70f32.to_radians()) * 100.0;
         let (mut w, p, d) = shipped_loadout_world(&[el], &[(a.x, a.y), (a.x, -a.y)]);
@@ -1400,7 +1404,7 @@ fn shipped_fire_and_water_stage_two_sweep_both_sides() {
 }
 
 #[test]
-fn shipped_finishers_send_waves_out_and_earth_ring_spreads() {
+fn shipped_finishers_send_waves_out() {
     // A target 330 px out on the axis is beyond every stage-1/2 shape and the finisher's
     // close hitbox: only the travelling wave reaches it, once.
     for (el, wave_dmg) in [("fire", 18.0), ("water", 14.0), ("air", 12.0)] {
@@ -1417,16 +1421,7 @@ fn shipped_finishers_send_waves_out_and_earth_ring_spreads() {
             "{el}: the wave travelled out and hit once"
         );
     }
-    // Earth: a ring spreading all round; 180 px to the side is beyond stages 1 and 2.
-    let (mut w, p, d) = shipped_loadout_world(&["earth"], &[(0.0, 180.0)]);
-    let full = hp(&w, d[0]);
-    let seen = chain_to_finisher(&mut w, p);
-    assert!(seen.contains(&"earth_strike_3".to_string()), "{seen:?}");
-    assert_eq!(
-        full - hp(&w, d[0]),
-        22.0,
-        "the seismic ring reached the side"
-    );
+    // Earth now upheaves along the aim (M61-D12): `earth_finisher_upheaves_along_the_aim_only`.
 }
 
 #[test]
@@ -1582,4 +1577,995 @@ fn shipped_fixtures_have_one_earth_and_one_air_carrier() {
                 .is_none()));
         }
     }
+}
+
+#[test]
+fn m61_control_casts_spawn_the_selected_fields() {
+    for (element, field, offset) in [
+        ("fire", "flame_rampart", 240.0),
+        ("earth", "stone_bastion", 150.0),
+        ("water", "spring_pool", 240.0),
+    ] {
+        let (mut w, p, start, _) = shipped_strike_world(element, &[]);
+        press(&mut w, p, "control", Vec2::new(1.0, 0.0));
+        steps(&mut w, 12);
+        assert!(
+            w.pack().phenomenon(field).is_some(),
+            "{element} needs {field}"
+        );
+        assert_eq!(fields_named(&w, field), [start + Vec2::new(offset, 0.0)]);
+        if element == "water" {
+            assert!(fields_named(&w, "wake").is_empty());
+        }
+        if element == "fire" {
+            assert!(fields_named(&w, "heat_patch").is_empty());
+        }
+    }
+}
+
+#[test]
+fn m61_rising_spring_draw_moves_the_cast_pool_without_carry() {
+    let (mut w, p, _) = shipped_loadout_world(&["water", "air"], &[]);
+    press(&mut w, p, "control", Vec2::new(0.5, 0.0));
+    steps(&mut w, 25);
+    let def = w.pack().phenomenon("spring_pool").unwrap();
+    let (id, field) = w.fields().iter().find(|(_, f)| f.def == def).unwrap();
+    let original = field.pos;
+
+    cmd(&mut w, p, CommandKind::SelectElement { index: 1 });
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
+    steps(&mut w, 25);
+    assert_eq!(w.fields().get(id).unwrap().pos, original);
+
+    cmd(&mut w, p, CommandKind::SelectElement { index: 0 });
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
+    steps(&mut w, 20);
+    let drawn = w.fields().get(id).unwrap();
+    assert_eq!(drawn.def, def);
+    assert_eq!(drawn.credited, p);
+    assert!(drawn.pos.x > original.x);
+    assert!(fields_named(&w, "wake").is_empty());
+
+    let pos = drawn.pos;
+    let fault = put(&mut w, "fault_line", pos.x, pos.y, Origin::ENVIRONMENT);
+    w.step();
+    assert!(w.fields().get(id).is_none());
+    assert_eq!(
+        w.fields().get(fault).unwrap().def,
+        w.pack().phenomenon("mud_trench").unwrap()
+    );
+}
+
+#[test]
+fn m61_flame_rampart_vents_and_uses_existing_reactions() {
+    let (mut w, p, start, _) = shipped_strike_world("fire", &[]);
+    press(&mut w, p, "control", Vec2::new(0.5, 0.0));
+    steps(&mut w, 25);
+    let pos = start + Vec2::new(120.0, 0.0);
+    let rampart = w.pack().phenomenon("flame_rampart").unwrap();
+    let (id, field) = w.fields().iter().find(|(_, f)| f.def == rampart).unwrap();
+    assert_eq!(field.credited, p);
+    assert!(w.pack().phenomenon_def(rampart).unwrap().on_carry.is_none());
+
+    let wet = put(&mut w, "flood_water", pos.x, pos.y, Origin::ENVIRONMENT);
+    w.step();
+    assert_eq!(
+        w.fields().get(wet).unwrap().def,
+        w.pack().phenomenon("steam").unwrap()
+    );
+    assert!(w.fields().get(id).is_some());
+    w.end_field(wet, true);
+
+    press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
+    steps(&mut w, 10);
+    assert!(w.fields().get(id).is_none(), "Vent consumed the curtain");
+
+    let fault = put(&mut w, "fault_line", pos.x, pos.y, Origin::ENVIRONMENT);
+    steps(&mut w, 23);
+    press(&mut w, p, "control", Vec2::new(0.5, 0.0));
+    steps(&mut w, 10);
+    assert_eq!(
+        w.fields().get(fault).unwrap().def,
+        w.pack().phenomenon("magma_seam").unwrap()
+    );
+    assert!(fields_named(&w, "flame_rampart").is_empty());
+}
+
+#[test]
+fn m61_control_fields_expire_and_respect_the_field_cap() {
+    for (element, name, lifetime) in [
+        ("fire", "flame_rampart", 420),
+        ("earth", "stone_bastion", 150),
+        ("water", "spring_pool", 420),
+    ] {
+        let (mut w, p, _, _) = shipped_strike_world(element, &[]);
+        let aim = Vec2::new(1.0, 0.0);
+        press(&mut w, p, "control", aim);
+        steps(&mut w, 12);
+        let def = w.pack().phenomenon(name).unwrap();
+        let (id, field) = w.fields().iter().find(|(_, f)| f.def == def).unwrap();
+        assert_eq!(field.remaining + field.age, lifetime);
+        let remaining = field.remaining;
+        steps(&mut w, remaining);
+        assert!(w.fields().get(id).is_none());
+
+        while w.fields().len() < w.field_cap(false) {
+            put(&mut w, "crosswind", 200.0, 200.0, Origin::ENVIRONMENT);
+        }
+        press(&mut w, p, "control", aim);
+        steps(&mut w, 12);
+        assert!(fields_named(&w, name).is_empty());
+    }
+}
+
+/// Earth caster at the graybox start with a Stone Bastion raised along +x (centre
+/// `start + (150, 0)`, running along y). Returns the world, caster and start.
+fn stone_bastion_world() -> (World, EntityId, Vec2) {
+    let (mut w, p, start, _) = shipped_strike_world("earth", &[]);
+    press(&mut w, p, "control", Vec2::new(1.0, 0.0));
+    steps(&mut w, 12);
+    assert_eq!(
+        fields_named(&w, "stone_bastion"),
+        [start + Vec2::new(150.0, 0.0)]
+    );
+    (w, p, start)
+}
+
+/// Distance from `e` to the wall's surface (negative inside), for a wall at `c` along y.
+fn wall_gap(w: &World, e: EntityId, c: Vec2) -> f32 {
+    let b = w.entity(e).unwrap();
+    let (a, z) = (c - Vec2::new(0.0, 130.0), c + Vec2::new(0.0, 130.0));
+    game_core::phenomena::dist_point_segment(b.pos, a, z) - 40.0 - b.radius()
+}
+
+fn enemy_nav(w: &World, enemy: EntityId) -> &game_core::nav::FlowField {
+    let team = w.entity(enemy).unwrap().team;
+    (0..4)
+        .find_map(|c| w.flow_field(team, c))
+        .expect("enemy flow field")
+}
+
+#[test]
+fn stone_bastion_is_solid_without_flow() {
+    let w = shipped_strike_world("earth", &[]).0;
+    let def = w.pack().phenomenon("stone_bastion").unwrap();
+    let def = w.pack().phenomenon_def(def).unwrap();
+    assert!(def.solid);
+    assert_eq!(def.flow, 0.0);
+}
+
+#[test]
+fn stone_bastion_blocks_enemies() {
+    let (mut w, p, start) = stone_bastion_world();
+    let wall = start + Vec2::new(150.0, 0.0);
+    let swarm = spawn(&mut w, "swarm", start.x + 260.0, start.y);
+    for t in 0..120 {
+        if t == 40 {
+            press(&mut w, p, "control", Vec2::new(1.0, 0.0)); // a second, overlapping wall
+        }
+        w.step();
+        if w.entity(swarm).is_some() {
+            assert!(
+                wall_gap(&w, swarm, wall) >= -0.5,
+                "tick {t}: enemy inside the wall"
+            );
+        }
+    }
+}
+
+#[test]
+fn stone_bastion_blocks_the_player() {
+    let (mut w, p, start) = stone_bastion_world();
+    for _ in 0..60 {
+        cmd(&mut w, p, CommandKind::Move { x: 1.0, y: 0.0 });
+        w.step();
+    }
+    let x = w.entity(p).unwrap().pos.x;
+    assert!(
+        x <= start.x + 150.0 - 40.0 - 14.0 + 0.5,
+        "player crossed: {x}"
+    );
+}
+
+#[test]
+fn stone_bastion_expiry_clears_navigation() {
+    let (mut w, _, start) = stone_bastion_world();
+    let wall = start + Vec2::new(150.0, 0.0);
+    let swarm = spawn(&mut w, "swarm", start.x + 600.0, start.y);
+    w.step();
+    let nav = enemy_nav(&w, swarm);
+    assert!(
+        !nav.walkable(nav.cell_of(wall)),
+        "standing wall blocks navigation"
+    );
+    let def = w.pack().phenomenon("stone_bastion").unwrap();
+    let left = w
+        .fields()
+        .iter()
+        .map(|(_, f)| f)
+        .find(|f| f.def == def)
+        .unwrap()
+        .remaining;
+    steps(&mut w, left + 2);
+    assert!(fields_named(&w, "stone_bastion").is_empty());
+    let nav = enemy_nav(&w, swarm);
+    assert!(
+        nav.walkable(nav.cell_of(wall)),
+        "expired wall no longer blocks"
+    );
+}
+
+#[test]
+fn full_field_store_makes_no_wall() {
+    let (mut w, p, start, _) = shipped_strike_world("earth", &[]);
+    let swarm = spawn(&mut w, "swarm", start.x + 600.0, start.y);
+    while w.fields().len() < w.field_cap(false) {
+        put(&mut w, "crosswind", 200.0, 200.0, Origin::ENVIRONMENT);
+    }
+    press(&mut w, p, "control", Vec2::new(1.0, 0.0));
+    steps(&mut w, 13);
+    assert!(fields_named(&w, "stone_bastion").is_empty());
+    let nav = enemy_nav(&w, swarm);
+    assert!(nav.walkable(nav.cell_of(start + Vec2::new(150.0, 0.0))));
+}
+
+#[test]
+fn solid_phenomena_reject_movement() {
+    for (from, to) in [
+        (
+            r#""id": "stone_bastion","#,
+            r#""id": "stone_bastion", "on_carry": { "speed": 300, "drag": 1.6 },"#,
+        ),
+        (
+            r#""spawn": "stone_bastion", "at": "actor","#,
+            r#""spawn": "stone_bastion", "at": "actor", "speed": 100,"#,
+        ),
+    ] {
+        let json = SHIPPED.replace(from, to);
+        assert_ne!(json, SHIPPED);
+        let e = game_core::Pack::from_json(&json)
+            .unwrap_err()
+            .errors
+            .join("\n");
+        assert!(e.contains("solid"), "{e}");
+    }
+}
+
+#[test]
+fn stone_bastion_rises_and_moves_enemies_to_the_far_side() {
+    let (mut w, p, start, _) = shipped_strike_world("earth", &[]);
+    press(&mut w, p, "control", Vec2::new(1.0, 0.0));
+    steps(&mut w, 8);
+    assert!(fields_named(&w, "stone_bastion").is_empty());
+    // On the axis, on the caster's side, and on the far side of where the wall will rise.
+    let swarms = [(150.0, 0.0), (130.0, 30.0), (170.0, -50.0)]
+        .map(|(dx, dy)| spawn(&mut w, "swarm", start.x + dx, start.y + dy));
+    for _ in 0..6 {
+        w.step();
+        if !fields_named(&w, "stone_bastion").is_empty() {
+            break;
+        }
+    }
+    assert!(!fields_named(&w, "stone_bastion").is_empty(), "wall rose");
+    for s in swarms {
+        let e = w.entity(s).unwrap();
+        assert!(
+            e.pos.x >= start.x + 150.0 + 40.0 + e.radius() - 0.5,
+            "{s:?} left on the caster's side: {:?}",
+            e.pos
+        );
+    }
+}
+
+#[test]
+fn spit_bolt_stops_at_stone_bastion() {
+    let (mut w, p, start) = stone_bastion_world();
+    let before = hp(&w, p);
+    let s = spawn(&mut w, "spitter", start.x + 330.0, start.y);
+    press(&mut w, s, "strike", Vec2::new(-1.0, 0.0));
+    let mut fired = false;
+    for t in 0..90 {
+        w.step();
+        let bolts = fields_named(&w, "spit_bolt");
+        fired |= !bolts.is_empty();
+        assert!(
+            bolts.iter().all(|b| b.x > start.x + 150.0 - 40.0),
+            "tick {t}: a bolt passed the wall: {bolts:?}"
+        );
+    }
+    assert!(fired, "the spitter fired");
+    assert_eq!(hp(&w, p), before);
+}
+
+#[test]
+fn own_fire_wave_stops_at_stone_bastion() {
+    let (mut w, p, dummies) = shipped_loadout_world(&["earth", "fire"], &[(360.0, 0.0)]);
+    let target_hp = hp(&w, dummies[0]);
+    press(&mut w, p, "control", Vec2::new(1.0, 0.0));
+    steps(&mut w, 12);
+    assert_eq!(fields_named(&w, "stone_bastion").len(), 1);
+    cmd(&mut w, p, CommandKind::SelectElement { index: 1 });
+    let seen = chain_to_finisher(&mut w, p);
+    assert!(seen.iter().any(|n| n == "fire_strike_3"), "{seen:?}");
+    assert_eq!(
+        hp(&w, dummies[0]),
+        target_hp,
+        "the wave went through the wall"
+    );
+}
+
+#[test]
+fn enemies_route_around_a_standing_stone_bastion() {
+    let (mut w, _, start) = stone_bastion_world();
+    let swarm = spawn(&mut w, "swarm", start.x + 250.0, start.y);
+    // Pressing against the wall would keep it near the axis; routing takes it past a tip.
+    let rounded = (0..120).any(|_| {
+        w.step();
+        w.entity(swarm)
+            .is_some_and(|e| (e.pos.y - start.y).abs() > 130.0)
+    });
+    assert!(
+        rounded,
+        "enemy stalled at the wall: {:?}",
+        w.entity(swarm).map(|e| e.pos)
+    );
+    assert_eq!(
+        fields_named(&w, "stone_bastion").len(),
+        1,
+        "wall still standing"
+    );
+}
+
+#[test]
+fn a_rising_wall_never_moves_enemies_through_a_map_wall() {
+    // Graybox map wall AABB (300, 500)–(900, 560); the stone wall rises across it.
+    let pack = std::sync::Arc::new(game_core::Pack::from_json(SHIPPED).unwrap());
+    let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
+    let p = w.spawn_actor(pack.archetype("player").unwrap(), Vec2::new(600.0, 380.0));
+    w.set_loadout(p, &[pack.element("earth").unwrap()]);
+    press(&mut w, p, "control", Vec2::new(0.0, 1.0));
+    steps(&mut w, 8);
+    let swarm = spawn(&mut w, "swarm", 640.0, 492.0);
+    for _ in 0..6 {
+        w.step();
+        if !fields_named(&w, "stone_bastion").is_empty() {
+            break;
+        }
+    }
+    assert_eq!(fields_named(&w, "stone_bastion"), [Vec2::new(600.0, 530.0)]);
+    steps(&mut w, 3);
+    let y = w.entity(swarm).unwrap().pos.y;
+    assert!(y < 500.0, "enemy pushed through the map wall to y {y}");
+}
+
+// --- M61-D12: reconciled strike chains ---
+
+/// Strikes pressed every 2 ticks until `ticks` pass (the chain advances in its cancel
+/// windows). Returns, per dummy, the ticks on which it lost health.
+fn strike_hit_ticks(w: &mut World, p: EntityId, d: &[EntityId], ticks: u32) -> Vec<Vec<u32>> {
+    let mut out = vec![Vec::new(); d.len()];
+    let mut last: Vec<f32> = d.iter().map(|&e| hp(w, e)).collect();
+    for t in 0..ticks {
+        if t % 2 == 0 {
+            press(w, p, "strike", Vec2::new(1.0, 0.0));
+        }
+        w.step();
+        for (i, &e) in d.iter().enumerate() {
+            let now = hp(w, e);
+            if now < last[i] {
+                out[i].push(t);
+            }
+            last[i] = now;
+        }
+    }
+    out
+}
+
+/// Polar offset in the caster's frame: +deg is toward the caster's right (y down).
+fn at(deg: f32, dist: f32) -> (f32, f32) {
+    let v = Vec2::from_angle(deg.to_radians()) * dist;
+    (v.x, v.y)
+}
+
+#[test]
+fn water_strikes_sweep_left_to_right_then_back() {
+    // ±60° at 100 px: inside W01's sweep and W02's return; left is -60.
+    let (mut w, p, d) = shipped_loadout_world(&["water"], &[at(-60.0, 100.0), at(60.0, 100.0)]);
+    let hits = strike_hit_ticks(&mut w, p, &d, 30);
+    let (left, right) = (&hits[0], &hits[1]);
+    assert!(
+        left.len() >= 2 && right.len() >= 2,
+        "W01 and W02 both hit each side: {hits:?}"
+    );
+    assert!(left[0] < right[0], "W01 sweeps left to right: {hits:?}");
+    assert!(right[1] < left[1], "W02 returns right to left: {hits:?}");
+}
+
+#[test]
+fn water_finisher_breaks_as_a_broad_crest() {
+    // 80 px off the axis at 330: outside the old r52 wave, inside the 200-long crest.
+    let (mut w, p, d) = shipped_loadout_world(&["water"], &[(330.0, -80.0), (330.0, 80.0)]);
+    let full = hp(&w, d[0]);
+    let seen = chain_to_finisher(&mut w, p);
+    assert!(seen.contains(&"water_strike_3".to_string()), "{seen:?}");
+    assert_eq!(full - hp(&w, d[0]), 14.0, "crest reached the left, once");
+    assert_eq!(full - hp(&w, d[1]), 14.0, "and the right");
+}
+
+#[test]
+fn earth_second_strike_slides_a_slab_left_to_right() {
+    // (120, ±90): beside the old remote circle at 170, inside the sliding slab.
+    let (mut w, p, d) = shipped_loadout_world(&["earth"], &[(120.0, -90.0), (120.0, 90.0)]);
+    let hits = strike_hit_ticks(&mut w, p, &d, 40);
+    assert_eq!(
+        (hits[0].len(), hits[1].len()),
+        (1, 1),
+        "one slab hit each: {hits:?}"
+    );
+    assert!(
+        hits[0][0] < hits[1][0],
+        "slides from the caster's left: {hits:?}"
+    );
+}
+
+#[test]
+fn earth_finisher_upheaves_along_the_aim_only() {
+    // 25° off the aim at 225 px: only the directional upheaval reaches it. 180 px to the
+    // side: the old all-round ring reached it; the upheaval does not.
+    let (mut w, p, d) = shipped_loadout_world(&["earth"], &[at(25.0, 225.0), (0.0, 180.0)]);
+    let full = [hp(&w, d[0]), hp(&w, d[1])];
+    let seen = chain_to_finisher(&mut w, p);
+    assert!(seen.contains(&"earth_strike_3".to_string()), "{seen:?}");
+    assert_eq!(full[0] - hp(&w, d[0]), 22.0, "upheaval along the aim");
+    assert_eq!(full[1] - hp(&w, d[1]), 0.0, "nothing to the side");
+}
+
+#[test]
+fn air_second_strike_is_a_radial_dome() {
+    // Behind the caster: no A01 sweep reaches it; the dome does, once.
+    let (mut w, p, d) = shipped_loadout_world(&["air"], &[(-150.0, 0.0)]);
+    let full = hp(&w, d[0]);
+    let hits = strike_hit_ticks(&mut w, p, &d, 24);
+    assert_eq!(hits[0].len(), 1, "{hits:?}");
+    assert_eq!(full - hp(&w, d[0]), 10.0);
+}
+
+#[test]
+fn air_finisher_sends_a_full_column_along_the_aim() {
+    let (mut w, p, _) = shipped_loadout_world(&["air"], &[]);
+    let def = w.pack().phenomenon("gale_column").unwrap();
+    for _ in 0..120 {
+        press(&mut w, p, "strike", Vec2::new(1.0, 0.0));
+        w.step();
+        if let Some((_, f)) = w.fields().iter().find(|(_, f)| f.def == def) {
+            assert!(f.angle.abs() < 1e-4, "column runs along the aim");
+            assert!(f.vel.x > 0.0 && f.vel.y.abs() < 1e-3);
+            return;
+        }
+    }
+    panic!("no gale_column");
+}
+
+// --- M61-D13: A04 travelling vortex, W04 Draw feel ---
+
+#[test]
+fn spring_pool_draws_with_the_old_wake_force() {
+    let w = shipped_strike_world("water", &[]).0;
+    let def = w.pack().phenomenon("spring_pool").unwrap();
+    let d = w.pack().phenomenon_def(def).unwrap().on_draw.unwrap();
+    assert_eq!((d.speed, d.push), (260.0, 240.0));
+    let flood = w.pack().phenomenon("flood_water").unwrap();
+    let f = w.pack().phenomenon_def(flood).unwrap().on_draw.unwrap();
+    assert_eq!(
+        (f.speed, f.push),
+        (200.0, 60.0),
+        "the Ultimate's flood water is unchanged"
+    );
+}
+
+#[test]
+fn air_cyclone_travels_along_the_aim_and_carries_enemies() {
+    let (mut w, p, start, _) = shipped_strike_world("air", &[]);
+    let swarm = spawn(&mut w, "swarm", start.x + 260.0, start.y);
+    press(&mut w, p, "control", Vec2::new(1.0, 0.0));
+    steps(&mut w, 8);
+    let first = fields_named(&w, "cyclone");
+    assert_eq!(first.len(), 1, "one cyclone");
+    assert!((first[0].y - start.y).abs() < 1e-3 && first[0].x >= start.x + 80.0);
+    steps(&mut w, 60);
+    let later = fields_named(&w, "cyclone");
+    assert!(
+        (later[0].x - first[0].x - 180.0).abs() < 4.0,
+        "travels about 180 px per second: {first:?} -> {later:?}"
+    );
+    let pushed = (0..60).any(|_| {
+        w.step();
+        w.entity(swarm).is_some_and(|e| e.vel.x > 100.0)
+    });
+    assert!(
+        pushed,
+        "the travelling flow carries the enemy along the aim"
+    );
+    steps(&mut w, 150);
+    assert!(fields_named(&w, "cyclone").is_empty(), "expires");
+}
+
+// --- PR #17 technical review: wall hardening ---
+
+/// A wall at `c` facing `facing` (0 = runs along y, like a cast aimed along +x), spawned
+/// by `owner` (or the environment).
+fn raise_wall(w: &mut World, c: Vec2, facing: f32, owner: Option<EntityId>) {
+    let angle = facing + std::f32::consts::FRAC_PI_2;
+    let def = w.pack().phenomenon("stone_bastion").unwrap();
+    let o = owner.map_or(Origin::ENVIRONMENT, |p| Origin {
+        owner: p,
+        owner_team: Some(w.entity(p).unwrap().team),
+        credited: p,
+        lineage: 0,
+    });
+    w.spawn_field_oriented(def, c, angle, o).unwrap();
+}
+
+/// True if any live projectile's shape reaches the point `p`.
+fn projectile_reaches(w: &World, p: Vec2) -> Option<String> {
+    w.fields().iter().find_map(|(_, f)| {
+        let d = w.pack().phenomenon_def(f.def).unwrap();
+        (d.projectile.is_some() && d.shape.touches(f.pos, f.angle, p, 0.0))
+            .then(|| format!("{} at {:?}", d.name, f.pos))
+    })
+}
+
+#[test]
+fn a_rising_wall_refreshes_the_spatial_grid() {
+    let (mut w, p, start, _) = shipped_strike_world("earth", &[]);
+    let c = start + Vec2::new(150.0, 0.0);
+    let swarm = spawn(&mut w, "swarm", c.x - 10.0, c.y);
+    let mut found = Vec::new();
+    w.query_radius(c, 300.0, &mut found); // the grid is now built
+    raise_wall(&mut w, c, 0.0, Some(p));
+    let moved = w.entity(swarm).unwrap().pos;
+    assert!(moved.x > c.x + 50.0, "moved across grid cells: {moved:?}");
+    w.query_radius(moved, 1.0, &mut found);
+    assert_eq!(found, [swarm], "same-tick query at the new position");
+}
+
+#[test]
+fn point_blank_finishers_never_reach_past_a_wall() {
+    let mut past = Vec::new();
+    for element in ["fire", "water", "air"] {
+        let (mut w, p, start, _) = shipped_strike_world(element, &[]);
+        // The caster (r14) hugs the near surface; nothing else is near.
+        let c = start + Vec2::new(55.0, 0.0);
+        raise_wall(&mut w, c, 0.0, None);
+        let far_surface = Vec2::new(c.x + 40.0 + 0.5, c.y);
+        let mut launched = false;
+        for i in 0..120 {
+            if i % 2 == 0 && i < 60 {
+                press(&mut w, p, "strike", Vec2::new(1.0, 0.0));
+            }
+            w.step();
+            launched |= w
+                .fields()
+                .iter()
+                .any(|(_, f)| w.pack().phenomenon_def(f.def).unwrap().projectile.is_some());
+            // Neither reaching the far surface nor flying on beyond it.
+            let beyond = w.fields().iter().find(|(_, f)| {
+                w.pack().phenomenon_def(f.def).unwrap().projectile.is_some() && f.pos.x > c.x
+            });
+            if let Some(hit) = projectile_reaches(&w, far_surface)
+                .or_else(|| beyond.map(|(_, f)| format!("centre at {:?}", f.pos)))
+            {
+                past.push(format!("{element} tick {i}: {hit}"));
+                break;
+            }
+        }
+        assert!(launched, "{element}: the finisher launched");
+    }
+    assert!(past.is_empty(), "reached past the wall: {past:?}");
+}
+
+/// Launches `element`'s finisher along `aim` at a wall `dist` ahead (rotated `tilt` from
+/// square-on) with a dummy hugging its far side; returns the dummy's health lost.
+fn finisher_through_wall(element: &str, aim: Vec2, dist: f32, tilt: f32) -> f32 {
+    let (mut w, p, start, _) = shipped_strike_world(element, &[]);
+    let aim = aim.normalize_or(Vec2::new(1.0, 0.0));
+    let c = start + aim * dist;
+    let angle = aim.y.atan2(aim.x) + tilt;
+    raise_wall(&mut w, c, angle, None);
+    // Behind the wall along the aim, its surface 1 px from the wall's far surface.
+    let behind = (40.0 + 18.0 + 1.0) / tilt.cos();
+    let dummy = w.spawn_actor(w.pack().archetype("dummy").unwrap(), c + aim * behind);
+    let before = hp(&w, dummy);
+    for i in 0..120 {
+        if i % 2 == 0 && i < 60 {
+            press(&mut w, p, "strike", aim);
+        }
+        w.step();
+    }
+    before - hp(&w, dummy)
+}
+
+#[test]
+fn launched_waves_never_hit_behind_a_wall() {
+    // 250 ahead: beyond every melee reach (≤ 230), so only the launched wave could hit.
+    for element in ["fire", "water", "air"] {
+        assert_eq!(
+            finisher_through_wall(element, Vec2::new(1.0, 0.0), 250.0, 0.0),
+            0.0,
+            "{element} square-on"
+        );
+        assert_eq!(
+            finisher_through_wall(element, Vec2::new(1.0, 0.0), 250.0, 45f32.to_radians()),
+            0.0,
+            "{element} oblique"
+        );
+    }
+}
+
+#[test]
+fn attraction_never_drags_a_projectile_through_a_wall() {
+    let (mut w, _, start, _) = shipped_strike_world("earth", &[]);
+    let c = start + Vec2::new(200.0, 0.0);
+    raise_wall(&mut w, c, 0.0, None);
+    put(&mut w, "tempest", c.x + 150.0, c.y, Origin::ENVIRONMENT);
+    for name in ["fire_wave", "tide_crest", "gale_column"] {
+        put(&mut w, name, c.x - 120.0, c.y, Origin::ENVIRONMENT);
+    }
+    let far_surface = Vec2::new(c.x + 40.0 + 0.5, c.y);
+    for i in 0..240 {
+        w.step();
+        if let Some(hit) = projectile_reaches(&w, far_surface) {
+            panic!("tick {i}: {hit} pulled past the wall");
+        }
+    }
+}
+
+#[test]
+fn a_wall_rising_on_a_projectile_breaks_it() {
+    let (mut w, p, start, _) = shipped_strike_world("earth", &[]);
+    let c = start + Vec2::new(150.0, 0.0);
+    let swarm = spawn(&mut w, "swarm", c.x - 5.0, c.y);
+    put(&mut w, "fire_wave", c.x + 5.0, c.y, Origin::ENVIRONMENT);
+    raise_wall(&mut w, c, 0.0, Some(p));
+    let before = hp(&w, swarm);
+    steps(&mut w, 3);
+    assert_eq!(hp(&w, swarm), before, "hit on the protected side");
+}
+
+#[test]
+fn coincident_and_crossing_walls_leave_bodies_outside_both() {
+    let (mut w, p, start, _) = shipped_strike_world("earth", &[]);
+    let c = start + Vec2::new(200.0, 0.0);
+    let walls = [(c, 0.0), (c, std::f32::consts::FRAC_PI_2)];
+    raise_wall(&mut w, c, 0.0, Some(p));
+    let a = spawn(&mut w, "swarm", c.x - 10.0, c.y + 80.0); // inside the second (crossing)
+    let b = spawn(&mut w, "swarm", c.x + 60.0, c.y + 5.0); // inside the second, near the first
+    raise_wall(&mut w, c, std::f32::consts::FRAC_PI_2, Some(p));
+    raise_wall(&mut w, c, 0.0, Some(p)); // coincident with the first
+    for e in [a, b] {
+        let pos = w.entity(e).unwrap().pos;
+        for (wc, angle) in walls {
+            let along = Vec2::from_angle(angle + std::f32::consts::FRAC_PI_2) * 130.0;
+            let d = game_core::phenomena::dist_point_segment(pos, wc - along, wc + along);
+            assert!(d >= 40.0 + 10.0 - 0.01, "{e:?} at {pos:?} inside a wall");
+        }
+    }
+}
+
+#[test]
+fn a_wall_against_the_arena_edge_moves_bodies_out_in_bounds() {
+    let (mut w, p, start, _) = shipped_strike_world("earth", &[]);
+    // Wall axis 50 from the left edge; caster on the open side, so far = the edge side.
+    let c = Vec2::new(50.0, start.y);
+    let swarm = spawn(&mut w, "swarm", 45.0, start.y);
+    raise_wall(&mut w, c, 0.0, Some(p));
+    for i in 0..30 {
+        w.step();
+        let e = w.entity(swarm).unwrap();
+        let (cw, ch) = (w.config().width, w.config().height);
+        assert!(
+            e.pos.x.is_finite()
+                && (10.0..=cw - 10.0).contains(&e.pos.x)
+                && (10.0..=ch - 10.0).contains(&e.pos.y),
+            "tick {i}: out of bounds at {:?}",
+            e.pos
+        );
+    }
+    // No room on the edge side: it rises out on the caster's side rather than staying inside.
+    let e = w.entity(swarm).unwrap();
+    assert!(
+        e.pos.x >= c.x + 40.0 + 10.0 - 0.5,
+        "left inside the wall at {:?}",
+        e.pos
+    );
+}
+
+#[test]
+fn shipped_speeds_cannot_carry_a_body_through_a_wall_in_one_tick() {
+    // A body is pushed out each tick to the side its centre is on; it tunnels only if one
+    // tick carries its centre past the axis: speed * DT >= half-width + radius.
+    let pack: serde_json::Value = serde_json::from_str(SHIPPED).unwrap();
+    let mut speeds = Vec::new();
+    fn collect(v: &serde_json::Value, out: &mut Vec<f64>) {
+        match v {
+            serde_json::Value::Object(m) => {
+                for (k, x) in m {
+                    let body = [
+                        "max_speed",
+                        "lunge_speed",
+                        "knockback",
+                        "impulse",
+                        "push",
+                        "pull",
+                        "swirl",
+                        "flow",
+                    ];
+                    if body.contains(&k.as_str()) {
+                        out.extend(x.as_f64());
+                    }
+                    collect(x, out);
+                }
+            }
+            serde_json::Value::Array(a) => a.iter().for_each(|x| collect(x, out)),
+            _ => {}
+        }
+    }
+    collect(&pack, &mut speeds);
+    let fastest = speeds.into_iter().fold(0.0, f64::max);
+    let w = shipped_strike_world("earth", &[]).0;
+    let def = w.pack().phenomenon("stone_bastion").unwrap();
+    let half = match w.pack().phenomenon_def(def).unwrap().shape {
+        game_core::phenomena::Shape::Line { width, .. } => width as f64 / 2.0,
+        s => panic!("{s:?}"),
+    };
+    let smallest_body = 4.0; // bouncer
+    let limit = (half + smallest_body) * 60.0;
+    assert!(
+        fastest * 3.0 < limit,
+        "fastest single velocity {fastest} vs limit {limit}"
+    );
+}
+
+#[test]
+fn a_dodge_into_a_wall_stops_at_it() {
+    let (mut w, p, start, _) = shipped_strike_world("earth", &[]);
+    let c = start + Vec2::new(70.0, 0.0);
+    raise_wall(&mut w, c, 0.0, None);
+    for _ in 0..4 {
+        press(&mut w, p, "dodge", Vec2::new(1.0, 0.0));
+        steps(&mut w, 20);
+        assert!(w.entity(p).unwrap().pos.x <= c.x - 40.0 - 14.0 + 0.5);
+    }
+}
+
+#[test]
+fn projectiles_still_stop_on_the_walls_last_tick() {
+    let (mut w, _, start, _) = shipped_strike_world("earth", &[]);
+    let c = start + Vec2::new(200.0, 0.0);
+    raise_wall(&mut w, c, 0.0, None);
+    let wall = w.pack().phenomenon("stone_bastion").unwrap();
+    while w
+        .fields()
+        .iter()
+        .any(|(_, f)| f.def == wall && f.remaining > 1)
+    {
+        w.step();
+    }
+    // One tick left: a wave overlapping it is stopped on the tick the wall expires.
+    let wave = put(&mut w, "fire_wave", c.x - 60.0, c.y, Origin::ENVIRONMENT);
+    w.step();
+    assert!(
+        fields_named(&w, "stone_bastion").is_empty(),
+        "wall expired this tick"
+    );
+    assert!(
+        w.fields().get(wave).unwrap().remaining <= 2,
+        "stopped by the expiring wall"
+    );
+}
+
+#[test]
+fn point_blank_finishers_still_hit_between_caster_and_wall() {
+    for element in ["fire", "water", "air"] {
+        let (mut w, p, start, _) = shipped_strike_world(element, &[]);
+        // Wall surface 110 ahead; a dummy (r18) between, beyond the finisher's 50 melee.
+        raise_wall(&mut w, start + Vec2::new(150.0, 0.0), 0.0, None);
+        let dummy = w.spawn_actor(
+            w.pack().archetype("dummy").unwrap(),
+            start + Vec2::new(85.0, 0.0),
+        );
+        let mut at_launch = None;
+        for i in 0..120 {
+            if i % 2 == 0 && i < 60 {
+                press(&mut w, p, "strike", Vec2::new(1.0, 0.0));
+            }
+            w.step();
+            let launched = w
+                .fields()
+                .iter()
+                .any(|(_, f)| w.pack().phenomenon_def(f.def).unwrap().projectile.is_some());
+            if launched && at_launch.is_none() {
+                at_launch = Some(hp(&w, dummy));
+            }
+        }
+        let at_launch = at_launch.unwrap_or_else(|| panic!("{element}: no launch"));
+        assert!(
+            hp(&w, dummy) < at_launch,
+            "{element}: the wave missed the near side"
+        );
+    }
+}
+
+#[test]
+fn a_wall_with_no_room_on_any_side_leaves_the_body_to_push_out_in_bounds() {
+    let (mut w, p, start, _) = shipped_strike_world("earth", &[]);
+    // Arena edge on the left; another wall (axis x 140) leaves no room on the right.
+    raise_wall(&mut w, Vec2::new(140.0, start.y), 0.0, None);
+    let swarm = spawn(&mut w, "swarm", 45.0, start.y);
+    raise_wall(&mut w, Vec2::new(50.0, start.y), 0.0, Some(p));
+    assert_eq!(
+        w.entity(swarm).unwrap().pos,
+        Vec2::new(45.0, start.y),
+        "not moved"
+    );
+    let (cw, ch) = (w.config().width, w.config().height);
+    for i in 0..60 {
+        w.step();
+        let e = w.entity(swarm).unwrap().pos;
+        assert!(
+            e.x.is_finite()
+                && (10.0..=cw - 10.0).contains(&e.x)
+                && (10.0..=ch - 10.0).contains(&e.y),
+            "tick {i}: out of bounds at {e:?}"
+        );
+    }
+}
+
+// --- PR #17 final follow-up: projectile launch placement ---
+
+/// Steps `ticks`, pressing `slot` along +x every 2 ticks for the first 60 (once if `once`).
+/// Returns whether any projectile launched, and each one that appeared overlapping a wall
+/// or with its centre outside the arena (a launch must be placed clear, or not at all).
+fn launch_placements(w: &mut World, p: EntityId, slot: &str, once: bool) -> (bool, Vec<String>) {
+    let mut seen = std::collections::HashSet::new();
+    let (mut launched, mut bad) = (false, Vec::new());
+    let wall = w.pack().phenomenon("stone_bastion").unwrap();
+    for i in 0..120 {
+        if if once { i == 0 } else { i % 2 == 0 && i < 60 } {
+            press(w, p, slot, Vec2::new(1.0, 0.0));
+        }
+        w.step();
+        let walls: Vec<_> = w
+            .fields()
+            .iter()
+            .filter(|(_, f)| f.def == wall)
+            .map(|(_, f)| (f.pos, f.angle))
+            .collect();
+        let wall_shape = w.pack().phenomenon_def(wall).unwrap().shape;
+        let (cw, ch) = (w.config().width, w.config().height);
+        for (id, f) in w.fields().iter() {
+            let d = w.pack().phenomenon_def(f.def).unwrap();
+            if d.projectile.is_none() || !seen.insert(id) {
+                continue;
+            }
+            launched = true;
+            let across = walls
+                .iter()
+                .any(|&(c, a)| d.shape.overlaps(f.pos, f.angle, &wall_shape, c, a));
+            let outside = !(0.0..=cw).contains(&f.pos.x) || !(0.0..=ch).contains(&f.pos.y);
+            if across || outside {
+                bad.push(format!("tick {i}: {} placed at {:?}", d.name, f.pos));
+            }
+        }
+    }
+    (launched, bad)
+}
+
+#[test]
+fn a_long_shot_between_two_walls_is_never_placed_across_one() {
+    let (mut w, p, start, _) = shipped_strike_world("air", &[]);
+    // Hugging the wall ahead; the back-off would put the column across the one behind.
+    raise_wall(&mut w, start + Vec2::new(55.0, 0.0), 0.0, None);
+    raise_wall(&mut w, start + Vec2::new(-150.0, 0.0), 0.0, None);
+    let (_, bad) = launch_placements(&mut w, p, "strike", false);
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+#[test]
+fn a_backed_off_shot_is_never_clamped_into_a_wall_at_the_arena_edge() {
+    let pack = std::sync::Arc::new(game_core::Pack::from_json(SHIPPED).unwrap());
+    let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
+    let y = w.map().unwrap().player_start.y;
+    let p = w.spawn_actor(pack.archetype("player").unwrap(), Vec2::new(20.0, y));
+    w.set_loadout(p, &[pack.element("air").unwrap()]);
+    raise_wall(&mut w, Vec2::new(75.0, y), 0.0, None);
+    let (_, bad) = launch_placements(&mut w, p, "strike", false);
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+#[test]
+fn a_shot_with_no_clear_launch_position_is_not_placed() {
+    for element in ["fire", "water", "air"] {
+        let (mut w, p, start, _) = shipped_strike_world(element, &[]);
+        // Walls hugging the caster on both sides: no clear spot anywhere along the line.
+        raise_wall(&mut w, start + Vec2::new(55.0, 0.0), 0.0, None);
+        raise_wall(&mut w, start + Vec2::new(-55.0, 0.0), 0.0, None);
+        let (_, bad) = launch_placements(&mut w, p, "strike", false);
+        assert!(bad.is_empty(), "{element}: {bad:?}");
+    }
+}
+
+#[test]
+fn a_charged_fire_ultimate_against_a_wall_stays_on_the_near_side() {
+    let (mut w, p, start, _) = shipped_strike_world("fire", &[]);
+    raise_wall(&mut w, start + Vec2::new(55.0, 0.0), 0.0, None);
+    let behind = w.spawn_actor(
+        w.pack().archetype("dummy").unwrap(),
+        start + Vec2::new(55.0 + 40.0 + 18.0 + 1.0, 0.0),
+    );
+    // Charge the meter by dealing 100 damage to a temporary dummy.
+    let d = w.spawn_actor(
+        w.pack().archetype("dummy").unwrap(),
+        Vec2::new(100.0, 100.0),
+    );
+    let team = w.entity(p).unwrap().team;
+    w.deal_damage(game_core::Hit {
+        target: d,
+        amount: 100,
+        owner: p,
+        owner_team: Some(team),
+        credited: p,
+        meter: true,
+    });
+    w.despawn(d);
+    let before = hp(&w, behind);
+    let (launched, bad) = launch_placements(&mut w, p, "ultimate", true);
+    assert!(launched, "the Ultimate cast");
+    assert!(bad.is_empty(), "{bad:?}");
+    assert_eq!(hp(&w, behind), before, "hit behind the wall");
+}
+
+// --- PR #17 owner clarification: ranged enemies keep firing at a wall ---
+
+#[test]
+fn a_spitter_keeps_firing_into_a_stone_bastion_on_its_own() {
+    let (mut w, p, start) = stone_bastion_world(); // wall at +150, standing ~138 more ticks
+    let before = hp(&w, p);
+    // In range (260 edge to edge), the wall squarely between; no commands are sent to it.
+    let s = spawn(&mut w, "spitter", start.x + 280.0, start.y);
+    let (mut fired, mut bolts_stopped) = (false, true);
+    for _ in 0..90 {
+        w.step();
+        let bolts = fields_named(&w, "spit_bolt");
+        fired |= !bolts.is_empty();
+        bolts_stopped &= bolts.iter().all(|b| b.x > start.x + 150.0 - 40.0);
+    }
+    assert!(fired, "the spitter held its fire behind the wall");
+    assert!(bolts_stopped, "a bolt passed the wall");
+    assert_eq!(hp(&w, p), before, "the player behind the wall was hit");
+    assert!(
+        w.entity(s).unwrap().pos.x > start.x + 150.0,
+        "the spitter stayed on its side"
+    );
+}
+
+/// A static map wall still holds a spitter back: it walks around instead of firing
+/// through it (map walls do not stop projectiles, so firing would pass through).
+#[test]
+fn a_spitter_does_not_fire_across_a_map_wall() {
+    // Graybox map wall AABB (300, 500)–(900, 560); the player above it, the spitter below.
+    let pack = std::sync::Arc::new(game_core::Pack::from_json(SHIPPED).unwrap());
+    let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
+    let p = w.spawn_actor(pack.archetype("player").unwrap(), Vec2::new(600.0, 440.0));
+    let before = hp(&w, p);
+    spawn(&mut w, "spitter", 600.0, 640.0);
+    for i in 0..90 {
+        w.step();
+        let bolts = fields_named(&w, "spit_bolt");
+        assert!(
+            bolts.iter().all(|b| b.y > 560.0),
+            "tick {i}: a bolt crossed: {bolts:?}"
+        );
+    }
+    assert_eq!(hp(&w, p), before);
 }

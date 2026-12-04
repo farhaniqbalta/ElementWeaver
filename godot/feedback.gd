@@ -351,10 +351,22 @@ func _draw_action(hb: Dictionary, pos: Vector2, aim: Vector2, reach: float, phas
 
 ## Ends of a line output's preview: centred `preview_offset` along the aim, oriented at
 ## the output's turn from the aim.
-static func front_preview(p: Vector2, dir: Vector2, hb: Dictionary) -> PackedVector2Array:
-	var at: Vector2 = p + dir * float(hb.preview_offset)
+static func front_preview(p: Vector2, aim: Vector2, hb: Dictionary) -> PackedVector2Array:
+	var dir := aim.normalized()
+	var offset := float(hb.preview_offset)
+	if hb.get("preview_at_aim_point", false) and hb.get("aim_mode", "") == "point":
+		offset += minf(aim.length(), 1.0) * float(hb.point_range)
+	var at := p + dir * offset
 	var half := dir.rotated(float(hb.get("preview_turn", 0.0))) * float(hb.preview_length) / 2.0
 	return PackedVector2Array([at - half, at + half])
+
+
+## Aim guide for a line output: to the line's centre when it lands at the chosen spot,
+## else a long guide along the aim (a front thrown forward, e.g. the Fire Ultimate).
+static func aim_guide_end(p: Vector2, aim: Vector2, hb: Dictionary, line: PackedVector2Array) -> Vector2:
+	if hb.get("preview_at_aim_point", false) and hb.get("aim_mode", "") == "point":
+		return (line[0] + line[1]) * 0.5
+	return p + aim.normalized() * 400.0
 
 
 ## Furthest point the hitbox reaches during its active phase (mirrors Hitbox::reach).
@@ -401,16 +413,15 @@ func _draw_targeting() -> void:
 	for d in pad.drags():
 		var hb := _hitbox(sim.player_slot_action(d.slot))
 		var dir: Vector2 = d.aim.normalized()
-		if hb.get("aim_mode", "") == "point":
+		if hb.has("preview_length"):
+			var line := front_preview(p, d.aim, hb)
+			draw_line(p, aim_guide_end(p, d.aim, hb, line), Color(1, 1, 1, 0.5), 3.0)
+			draw_line(line[0], line[1], Color(1, 1, 1, 0.8), 4.0)
+		elif hb.get("aim_mode", "") == "point":
 			# Point actions: show the chosen spot (|aim| = fraction of range).
 			var spot: Vector2 = p + dir * d.aim.length() * float(hb.point_range)
 			draw_line(p, spot, Color(1, 1, 1, 0.4), 2.0)
 			draw_arc(spot, float(hb.get("preview_radius", hb.get("radius", 30.0))), 0, TAU, 48, Color(1, 1, 1, 0.7), 2.0)
-		elif hb.has("preview_length"):
-			# A line thrown along the aim, drawn at its starting point and orientation.
-			var line := front_preview(p, dir, hb)
-			draw_line(p, p + dir * 400.0, Color(1, 1, 1, 0.5), 3.0)
-			draw_line(line[0], line[1], Color(1, 1, 1, 0.8), 4.0)
 		else:
 			draw_line(p, p + dir * maxf(140.0, float(hb.get("preview_reach", reach_of(hb)))), Color(1, 1, 1, 0.5), 3.0)
 

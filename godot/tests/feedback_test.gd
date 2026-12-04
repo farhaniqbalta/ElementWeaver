@@ -130,4 +130,10 @@ func _check_front_preview() -> bool:
 	hb.preview_turn = 0.0
 	var along: PackedVector2Array = fb.front_preview(Vector2.ZERO, Vector2(1, 0), hb)
 	ok = _expect(along[0].is_equal_approx(Vector2(-180, 0)) and along[1].is_equal_approx(Vector2(340, 0)), "no turn: along the aim %s" % along) and ok
+	var curtain := {"preview_length": 280.0, "preview_offset": 0.0, "preview_turn": PI / 2.0,
+		"preview_at_aim_point": true, "aim_mode": "point", "point_range": 240.0}
+	var aimed: PackedVector2Array = fb.front_preview(Vector2.ZERO, Vector2(0.5, 0), curtain)
+	ok = _expect(aimed[0].is_equal_approx(Vector2(120, -140)) and aimed[1].is_equal_approx(Vector2(120, 140)), "curtain centered on the selected point %s" % aimed) and ok
+	ok = _expect(fb.aim_guide_end(Vector2.ZERO, Vector2(0.5, 0), curtain, aimed).is_equal_approx(Vector2(120, 0)), "curtain guide ends at the selected point") and ok
+	ok = _expect(fb.aim_guide_end(Vector2.ZERO, Vector2(1, 0), hb, along).is_equal_approx(Vector2(400, 0)), "a thrown front keeps the long guide") and ok
 	return ok

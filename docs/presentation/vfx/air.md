@@ -100,7 +100,7 @@ The current travelling circular projectile is a comparison baseline. Leading-reg
 - **Readability:** A04 owns the tornado silhouette; vertical height and local moving footprint must remain obvious at wide 3/4 view. A06 owns the broad hurricane silhouette. Keep ground interaction aligned with authoritative area.
 - **Technical candidates:** Deformable vertical centerline/funnel with reusable flow material and ground accents, anchored to actual independent field positions. Cap density and active effects only after measurement/gameplay review.
 
-Current stationary crosswind must be reconciled with proposed travelling cyclone. Path, speed, duration, force, active limits and interaction rules remain open. No autonomous targeting or new target types are approved. [Integrated A04 crop](../references/air/a04-integrated.png) shows formation and travel; dedicated dissipation artwork remains missing.
+Path decided: straight travel only ([M61-D07](../../design-decisions.md#m61-d07)). Moving fields ignore map colliders, so the cyclone passes through walls and stops at the arena edge until it expires; show that honestly. Speed, duration, force, active limits and interaction rules remain open. No autonomous targeting or new target types are approved. [Integrated A04 crop](../references/air/a04-integrated.png) shows formation and travel; dedicated dissipation artwork remains missing.
 
 <a id="a05"></a>
 ### A05 — Carry
@@ -174,7 +174,7 @@ The supplied revision 0.2 source is the baseline, not a fresh audit of current r
 | A01 | Existing swept sector | Align sweep contact/propagation and aim with visual |
 | A02 | Existing expanding 70-degree sector | Radial contact, expanding band and displacement; no shield/invulnerability/projectile blocking |
 | A03 | Travelling circular projectile | Leading-region vs full-column contact, timing and repeated-hit semantics |
-| A04 | Stationary directional crosswind | Independent travelling field, bounded path, speed, lifetime, force, target/field interactions and active limits |
+| A04 | Stationary directional crosswind | Straight travelling field (M61-D07; passes through walls, stops at the arena edge), speed, lifetime, force, target/field interactions and active limits |
 | A05 | Existing mobile eligibility and fallback | Confirm target eligibility, actual velocity/orientation result, fallback appearance, attribution and interaction semantics |
 | A06 | Stationary source, ~10 s baseline | Confirm coverage, pull/swirl, projectile redirection, field drift, lifetime and visual formation; no cosmetic extra sources |
 | All | Current authoritative actions, movement and reactions | Aim sampling, phase/commit/contact, cancellation, movement permissions, expiry, ownership, reaction timing and event mapping |

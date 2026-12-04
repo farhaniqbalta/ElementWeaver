@@ -312,6 +312,7 @@ impl Sim {
                     d.set("center", Vector2::new(center[0], center[1]));
                     d.set("radius", radius);
                 }
+                Collider::Capsule { .. } => continue, // runtime walls only; maps reject them
             }
             out.push(&d.to_variant());
         }
@@ -773,6 +774,10 @@ impl Sim {
                         d.set("preview_radius", radius);
                     }
                     game_core::phenomena::Shape::Line { length, width } => {
+                        d.set(
+                            "preview_at_aim_point",
+                            o.at == game_core::action::OutputWhere::AimPoint,
+                        );
                         d.set("preview_length", length);
                         d.set("preview_width", width);
                         d.set("preview_turn", o.turn); // radians from the aim

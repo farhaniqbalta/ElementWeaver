@@ -21,6 +21,13 @@ pub enum Collider {
         center: [f32; 2],
         radius: f32,
     },
+    /// Segment `a`–`b` grown by `radius`: a solid line field (E04 wall). Runtime only;
+    /// map validation rejects it.
+    Capsule {
+        a: [f32; 2],
+        b: [f32; 2],
+        radius: f32,
+    },
 }
 
 impl Collider {
@@ -67,6 +74,31 @@ impl Collider {
                     .fold(faces[0], |b, f| if f.0 < b.0 { f } else { b });
                 Some(n * depth)
             }
+            Collider::Capsule { a, b, radius } => {
+                let (a, b) = (Vec2::new(a[0], a[1]), Vec2::new(b[0], b[1]));
+                let ab = b - a;
+                let l2 = ab.length_squared();
+                let t = if l2 > 1e-12 {
+                    ((p - a).dot(ab) / l2).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let d = p - (a + ab * t);
+                let min = radius + r;
+                let d2 = d.length_squared();
+                if d2 >= min * min {
+                    return None;
+                }
+                let dist = d2.sqrt();
+                let n = if dist > 1e-6 {
+                    d * (1.0 / dist)
+                } else {
+                    // On the axis: the +normal side, fixed for determinism.
+                    let u = ab.normalize_or(Vec2::new(1.0, 0.0));
+                    Vec2::new(-u.y, u.x)
+                };
+                Some(n * (min - dist))
+            }
         }
     }
 
@@ -112,6 +144,18 @@ impl Collider {
                 }
                 true
             }
+            Collider::Capsule {
+                a: ca,
+                b: cb,
+                radius,
+            } => {
+                crate::phenomena::dist_segment_segment(
+                    Vec2::new(ca[0], ca[1]),
+                    Vec2::new(cb[0], cb[1]),
+                    a,
+                    b,
+                ) < radius + r
+            }
         }
     }
 
@@ -137,6 +181,7 @@ impl Collider {
                     && center[1] >= 0.0
                     && center[1] <= h
             }
+            Collider::Capsule { .. } => false,
         }
     }
 }
@@ -346,5 +391,27 @@ mod tests {
         };
         assert!(c.blocks_segment(Vec2::new(0.0, 55.0), Vec2::new(100.0, 55.0), 2.0));
         assert!(!c.blocks_segment(Vec2::new(0.0, 70.0), Vec2::new(100.0, 70.0), 2.0));
+    }
+
+    #[test]
+    fn capsule_pushes_out_and_blocks_segments() {
+        let c = Collider::Capsule {
+            a: [100.0, 100.0],
+            b: [300.0, 100.0],
+            radius: 40.0,
+        };
+        // Below the axis, overlapping by 30: pushed straight down.
+        let d = c.push_out(Vec2::new(200.0, 130.0), 20.0).unwrap();
+        assert!(d.x.abs() < 1e-4 && (d.y - 30.0).abs() < 1e-4, "{d:?}");
+        // Past the rounded tip: pushed along the axis.
+        let d = c.push_out(Vec2::new(330.0, 100.0), 20.0).unwrap();
+        assert!((d.x - 30.0).abs() < 1e-4, "{d:?}");
+        assert!(c.push_out(Vec2::new(200.0, 170.0), 20.0).is_none());
+        // Centre exactly on the axis: leaves on the +normal side (fixed, deterministic).
+        let d = c.push_out(Vec2::new(200.0, 100.0), 10.0).unwrap();
+        assert!(d.y > 0.0 && (d.length() - 50.0).abs() < 1e-4, "{d:?}");
+        assert!(c.blocks_segment(Vec2::new(200.0, 0.0), Vec2::new(200.0, 200.0), 5.0));
+        assert!(!c.blocks_segment(Vec2::new(0.0, 200.0), Vec2::new(400.0, 200.0), 5.0));
+        assert!(!c.valid(2400.0, 1600.0), "maps cannot author capsules");
     }
 }

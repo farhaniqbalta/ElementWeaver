@@ -9,7 +9,8 @@
 //!    along the shared flow field (holding when the target is unreachable). Actors in
 //!    attack range with a usable path hold position. An attack that needs a clear path
 //!    (`attack_needs_clear_path`, the default) is never requested through an obstacle:
-//!    the actor navigates around it instead.
+//!    the actor navigates around it instead. A projectile attack ignores solid phenomena
+//!    (Stone Bastion) here: its shot stops on the wall (M61-D14).
 //! 3. **Attack admission:** in-range, ready actors request an attack. Requests are granted
 //!    nearest-first (slot order on ties) while the target has fewer than
 //!    `max_attackers` committed (windup or active) attackers, the role is under its cap,
@@ -23,7 +24,6 @@ use crate::action::Phase;
 use crate::ai::Pressure;
 use crate::command::{Command, CommandKind};
 use crate::entity::EntityId;
-use crate::map::Collider;
 use crate::nav::FlowField;
 use crate::pack::TeamId;
 use crate::vec2::Vec2;
@@ -60,7 +60,7 @@ impl World {
         }
         let (w, h) = (self.cfg.width, self.cfg.height);
         let cell = self.map().map_or(32.0, |m| m.nav_cell);
-        let colliders: Vec<Collider> = self.active_colliders().copied().collect();
+        let colliders = self.active_colliders();
         let mut goals: Vec<(EntityId, usize)> = Vec::new();
         for (team, class) in needed {
             let slot = match self
@@ -119,7 +119,10 @@ impl World {
         let pack = Arc::clone(&self.pack);
         let pressure = self.active_pressure();
         let tick = self.tick;
-        let colliders: Vec<Collider> = self.active_colliders().copied().collect();
+        let colliders = self.active_colliders();
+        // A wall that stops projectiles (solid phenomenon) does not hold back an attack
+        // that launches one: its shots hit the wall instead (M61-D14).
+        let map_colliders = self.map_colliders();
         let mut cmds = std::mem::take(&mut self.ai_cmds);
         cmds.clear();
         let mut requests: Vec<Request> = Vec::new();
@@ -183,10 +186,29 @@ impl World {
                 let dist = d.length();
                 let gap = dist - t.radius() - e.radius();
                 let dir = d.normalize_or(Vec2::from_angle(e.facing));
-                let clear = !colliders
-                    .iter()
-                    .any(|c| c.blocks_segment(e.pos, t.pos, e.radius() * 0.9));
-                if gap <= ai.attack_range && (clear || !ai.attack_needs_clear_path) {
+                let blocked = |cs: &[crate::map::Collider]| {
+                    cs.iter()
+                        .any(|c| c.blocks_segment(e.pos, t.pos, e.radius() * 0.9))
+                };
+                let clear = !blocked(&colliders);
+                let shoots = pack
+                    .archetype_def(e.archetype)
+                    .and_then(|a| a.slots.get(ai.attack_slot.0 as usize).copied().flatten())
+                    .and_then(|a| pack.action_def(a))
+                    .is_some_and(|d| {
+                        d.outputs.iter().any(|o| {
+                            o.speed > 0.0
+                                && pack
+                                    .phenomenon_def(o.phenomenon)
+                                    .is_some_and(|p| p.projectile.is_some())
+                        })
+                    });
+                let attack_clear = if shoots {
+                    !blocked(&map_colliders)
+                } else {
+                    clear
+                };
+                if gap <= ai.attack_range && (attack_clear || !ai.attack_needs_clear_path) {
                     let ready = e.actions.as_ref().is_some_and(|st| {
                         st.current.is_none()
                             && pack

@@ -2395,3 +2395,28 @@ fn point_blank_finishers_still_hit_between_caster_and_wall() {
         );
     }
 }
+
+#[test]
+fn a_wall_with_no_room_on_any_side_leaves_the_body_to_push_out_in_bounds() {
+    let (mut w, p, start, _) = shipped_strike_world("earth", &[]);
+    // Arena edge on the left; another wall (axis x 140) leaves no room on the right.
+    raise_wall(&mut w, Vec2::new(140.0, start.y), 0.0, None);
+    let swarm = spawn(&mut w, "swarm", 45.0, start.y);
+    raise_wall(&mut w, Vec2::new(50.0, start.y), 0.0, Some(p));
+    assert_eq!(
+        w.entity(swarm).unwrap().pos,
+        Vec2::new(45.0, start.y),
+        "not moved"
+    );
+    let (cw, ch) = (w.config().width, w.config().height);
+    for i in 0..60 {
+        w.step();
+        let e = w.entity(swarm).unwrap().pos;
+        assert!(
+            e.x.is_finite()
+                && (10.0..=cw - 10.0).contains(&e.x)
+                && (10.0..=ch - 10.0).contains(&e.y),
+            "tick {i}: out of bounds at {e:?}"
+        );
+    }
+}

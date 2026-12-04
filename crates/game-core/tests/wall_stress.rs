@@ -21,6 +21,7 @@ struct Tally {
     walls: u32,
     peak_solids: usize,
     peak_enemies: usize,
+    min_reach: f32,
     nav_rebuilds: u64,
     nav_us_max: f32,
     nav_us_total: f64,
@@ -38,6 +39,7 @@ fn run(ticks: u64) -> Tally {
         walls: 0,
         peak_solids: 0,
         peak_enemies: 0,
+        min_reach: 1.0,
         nav_rebuilds: 0,
         nav_us_max: 0.0,
         nav_us_total: 0.0,
@@ -50,10 +52,12 @@ fn run(ticks: u64) -> Tally {
             w.submit(c);
         }
         if tick % EVERY == 0 {
-            // Around the player at a turning bearing, so walls cross and overlap.
-            let k = (tick / EVERY) as f32;
-            let at = w.entity(p).unwrap().pos + Vec2::from_angle(k * 2.4) * 160.0;
-            if w.spawn_field_oriented(wall, at, k * 0.9, Origin::ENVIRONMENT)
+            // Spokes around the player at a turning bearing: they rise on the crowd and
+            // cross each other, but never enclose the player (enclosed, the horde has no
+            // path and navigation rebuilds become trivially cheap).
+            let bearing = (tick / EVERY) as f32 * 2.4;
+            let at = w.entity(p).unwrap().pos + Vec2::from_angle(bearing) * 400.0;
+            if w.spawn_field_oriented(wall, at, bearing, Origin::ENVIRONMENT)
                 .is_some()
             {
                 t.walls += 1;
@@ -62,6 +66,16 @@ fn run(ticks: u64) -> Tally {
         let start = Instant::now();
         w.step();
         t.tick_us.push(start.elapsed().as_secs_f32() * 1e6);
+        if tick % 60 == 30 {
+            // Share of the enemy flow field that reaches the player.
+            let me = w.entity(p).unwrap().team;
+            let team = w.entities().iter().map(|(_, e)| e.team).find(|&t| t != me);
+            if let Some(f) = team.and_then(|t| (0..4).find_map(|c| w.flow_field(t, c))) {
+                let cells: Vec<_> = f.debug_cells().collect();
+                let reached = cells.iter().filter(|c| c.1 != u32::MAX).count();
+                t.min_reach = t.min_reach.min(reached as f32 / cells.len() as f32);
+            }
+        }
         let solids = w.fields().iter().filter(|(_, f)| f.def == wall).count();
         t.peak_solids = t.peak_solids.max(solids);
         t.peak_enemies = t.peak_enemies.max(w.entities().len().saturating_sub(1));
@@ -82,10 +96,11 @@ fn stone_bastion_churn_under_a_500_horde_replays() {
     t.tick_us.sort_by(f32::total_cmp);
     let q = |p: f32| t.tick_us[((t.tick_us.len() - 1) as f32 * p) as usize];
     println!(
-        "wall_stress ticks={ticks} walls={} peak_solids={} peak_enemies={} tick_us p50={:.0} p99={:.0} max={:.0} nav_rebuilds={} nav_us max={:.0} mean={:.0} hash={:016x} replay={}",
+        "wall_stress ticks={ticks} walls={} peak_solids={} peak_enemies={} min_reach={:.2} tick_us p50={:.0} p99={:.0} max={:.0} nav_rebuilds={} nav_us max={:.0} mean={:.0} hash={:016x} replay={}",
         t.walls,
         t.peak_solids,
         t.peak_enemies,
+        t.min_reach,
         q(0.5),
         q(0.99),
         q(1.0),
@@ -107,4 +122,9 @@ fn stone_bastion_churn_under_a_500_horde_replays() {
         t.peak_solids
     );
     assert!(t.peak_enemies >= 400, "horde pressure: {}", t.peak_enemies);
+    assert!(
+        t.min_reach > 0.5,
+        "walls enclosed the player: {}",
+        t.min_reach
+    );
 }

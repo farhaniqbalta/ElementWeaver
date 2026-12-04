@@ -63,6 +63,12 @@ var joy := Joy.new()
 
 var label := Label.new()
 var pad := preload("res://action_pad.gd").new()
+# Water 08 lab effect over the player's Water combo (presentation only); off with
+# the user arg --no-water-vfx.
+var water_vfx := not ("--no-water-vfx" in OS.get_cmdline_user_args())
+var water_view: CanvasLayer
+var water_chain = preload("res://vfx/water/water_chain.gd").new()
+var water_tick_frac := 0.0
 var feedback := preload("res://feedback.gd").new()
 var camera := Camera2D.new()
 var key_slots := {} # keycode -> slot index
@@ -207,6 +213,9 @@ func _ready() -> void:
 
 	fixtures = sim.encounter_names()
 	pressures = sim.pressure_names()
+	if water_vfx:
+		water_view = preload("res://vfx/water/water_view.gd").new()
+		add_child(water_view) # before the UI layer: drawn under the HUD
 	_build_ui()
 	var names := PackedStringArray()
 	for i in sim.slot_count():
@@ -304,6 +313,30 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 
 ## Placeholder field styles from phenomenon tags (presentation data, not gameplay):
 ## hot = orange jagged edge, hot + wet = pale puffs, wet = blue ripple.
+## Feeds the player's current action to the Water 08 driver and draws the effect.
+func _update_water(delta: float) -> void:
+	if water_view == null:
+		return
+	# The bridge clock's sub-tick position, mirrored here: smooth water on 120 Hz.
+	water_tick_frac = clampf(water_tick_frac + delta * 60.0 - last_ticks, 0.0, 0.999)
+	var action := ""
+	var t := 0
+	var aim := Vector2.RIGHT
+	for i in last_ints.size() / INT_STRIDE:
+		var o := i * INT_STRIDE
+		if Vector2i(last_ints[o], last_ints[o + 1]) != player_key:
+			continue
+		if last_ints[o + 6] >= 0:
+			action = sim.action_name(last_ints[o + 6])
+			t = last_ints[o + 8]
+		var f := i * FLOAT_STRIDE
+		aim = Vector2(last_floats[f + 8], last_floats[f + 9])
+		break
+	var state: Dictionary = water_chain.step(action, t, sim.tick() + water_tick_frac, aim)
+	water_view.sync_camera(camera.get_screen_center_position(), camera.zoom.x, get_viewport_rect().size, get_window().size)
+	water_view.show_chain(state, sim.player_position())
+
+
 func _set_field_styles() -> void:
 	var colors := PackedColorArray()
 	var kinds := PackedFloat32Array()
@@ -326,6 +359,9 @@ func _set_field_styles() -> void:
 			"water_bolt": [Color(0.3, 0.6, 1.0), 1.0], "heaven_breath": [Color(0.85, 1.0, 0.95), 3.0],
 			# EH01: the travelling monument (untagged); monument_wall takes the ground bands.
 			"monument": [Color(0.72, 0.6, 0.45), 3.0]}
+		if water_vfx:
+			# The Water 08 breaker draws the crest; the field itself still acts.
+			wave["tide_crest"] = [Color(0.25, 0.55, 1.0, 0.0), 3.0]
 		if wave.has(info.get("name", "")):
 			colors.append(wave[info.name][0])
 			kinds.append(wave[info.name][1])
@@ -565,6 +601,7 @@ func _process(delta: float) -> void:
 		_track_run(events, ints)
 	if sim.player_alive():
 		camera.position = sim.player_position()
+	_update_water(delta)
 	_bench_tick(delta, events.size() / EVENT_STRIDE)
 	queue_redraw()
 	joy.active = joy_touch != -1

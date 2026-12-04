@@ -1,0 +1,95 @@
+extends CanvasLayer
+## Draws the Water 08 lab effect over the 2D game: a transparent SubViewport whose
+## top-down orthographic Camera3D matches the game's Camera2D (64 px per 3D unit, game
+## (x, y) -> 3D (x, 0, y)). Presentation only; at most one effect at a time.
+
+const FX := preload("res://vfx/water/water_fx.gd")
+const PX := 64.0
+
+var viewport := SubViewport.new()
+var camera := Camera3D.new()
+var rect := TextureRect.new()
+var fx: Node3D
+
+
+func _ready() -> void:
+	viewport.transparent_bg = true
+	viewport.own_world_3d = true
+	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(viewport)
+	var environment := Environment.new() # the lab stage's ambient and sun
+	environment.background_mode = Environment.BG_CLEAR_COLOR
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = Color(0.55, 0.56, 0.78)
+	environment.ambient_light_energy = 0.55
+	var world := WorldEnvironment.new()
+	world.environment = environment
+	viewport.add_child(world)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-55, -30, 0)
+	sun.light_color = Color(0.82, 0.84, 1)
+	sun.light_energy = 0.75
+	viewport.add_child(sun)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.rotation.x = -PI / 2.0 # looking down: screen right = +X, screen down = +Z
+	camera.near = 0.05
+	camera.far = 100.0
+	camera.current = true
+	viewport.add_child(camera)
+	rect.texture = viewport.get_texture()
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rect.stretch_mode = TextureRect.STRETCH_SCALE
+	rect.visible = false
+	add_child(rect)
+
+
+## center: the 2D camera's screen centre; visible: logical visible size; pixels: the
+## window's pixel size (the SubViewport renders at full resolution).
+func sync_camera(center: Vector2, zoom: float, visible: Vector2, pixels: Vector2i) -> void:
+	if viewport.size != pixels:
+		viewport.size = pixels
+	rect.size = visible
+	camera.size = visible.y / zoom / PX
+	camera.position = Vector3(center.x / PX, 20.0, center.y / PX)
+
+
+## Screen point (logical) of a game point through the 3D camera.
+func project(p: Vector2) -> Vector2:
+	var px := camera.unproject_position(Vector3(p.x / PX, 0.0, p.y / PX))
+	return px * rect.size / Vector2(viewport.size)
+
+
+func effect_count() -> int:
+	return 1 if fx != null else 0
+
+
+## Whether the effect's breaker (the W03 wave) is showing.
+func breaker_visible() -> bool:
+	return fx != null and fx._breaker.visible
+
+
+func show_chain(state: Dictionary, caster: Vector2) -> void:
+	if not state.active:
+		if fx != null:
+			fx.free()
+			fx = null
+			viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			rect.visible = false
+		return
+	if state.started or fx == null:
+		if fx != null:
+			fx.free()
+		fx = FX.new()
+		fx.first = state.first
+		viewport.add_child(fx)
+		viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		rect.visible = true
+	fx.last = state.last
+	# Anchored to the caster until the release; from W03 it stays where it was cast, as
+	# the real crest and wake do.
+	if state.clock < 28.0 or not fx.has_meta("anchor"):
+		fx.set_meta("anchor", caster)
+	var at: Vector2 = fx.get_meta("anchor")
+	fx.position = Vector3(at.x / PX, 0.0, at.y / PX)
+	fx.rotation.y = -state.aim.angle()
+	fx.sample(state.clock)

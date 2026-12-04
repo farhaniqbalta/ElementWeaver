@@ -317,6 +317,7 @@ impl World {
 
     /// A rising solid field moves bodies it lands on to its far side from the owner, so
     /// the wall ends up between them (M61-D11). Without a live owner: the nearest side.
+    /// Projectiles it lands on break: they could otherwise reach the moved bodies.
     fn clear_rising_wall(
         &mut self,
         shape: crate::phenomena::Shape,
@@ -324,6 +325,20 @@ impl World {
         angle: f32,
         owner: EntityId,
     ) {
+        let pack = Arc::clone(&self.pack);
+        let broken: Vec<FieldId> = self
+            .fields
+            .iter()
+            .filter(|(_, f)| {
+                pack.phenomenon_def(f.def).is_some_and(|d| {
+                    d.projectile.is_some() && d.shape.overlaps(f.pos, f.angle, &shape, pos, angle)
+                })
+            })
+            .map(|(id, _)| id)
+            .collect();
+        for id in broken {
+            self.end_field(id, true);
+        }
         let owner_pos = self.entities.get(owner).map(|e| e.pos);
         let (a, b, half) = shape.core(pos, angle);
         let ab = b - a;
@@ -367,15 +382,80 @@ impl World {
                         .iter()
                         .any(|c| c.overlaps(to, r) || c.blocks_segment(e.pos, to, r))
             };
-            // Far side first; else the nearest side; else leave it to normal push-out.
-            if let Some(to) = [far, near]
+            // Far side first; else the nearest side; else the caster's side (against an
+            // arena edge both may be blocked); else leave it to normal push-out.
+            if let Some(to) = [far, near, far * -1.0]
                 .into_iter()
                 .map(|side| on_axis + side * (half + r + 0.01))
                 .find(|&to| clear(to))
             {
                 e.pos = to;
+                self.grid_dirty = true; // same-tick queries must see the new position
             }
         }
+    }
+
+    /// Where a projectile launched from `from` toward `to` starts: `to`, or, when a wall
+    /// ahead is in the way, the last point along the path (2 px steps) where its shape is
+    /// still clear of that wall. Without this a point-blank cast spawns past the wall.
+    pub(crate) fn short_of_walls(
+        &self,
+        def: PhenomenonId,
+        from: Vec2,
+        to: Vec2,
+        angle: f32,
+    ) -> Vec2 {
+        let Some(d) = self
+            .pack
+            .phenomenon_def(def)
+            .filter(|d| d.projectile.is_some())
+        else {
+            return to;
+        };
+        let walls: Vec<_> = self
+            .fields
+            .iter()
+            .filter_map(|(_, f)| {
+                let w = self.pack.phenomenon_def(f.def).filter(|w| w.solid)?;
+                let (a, b, _) = w.shape.core(f.pos, f.angle);
+                // Only walls ahead: one behind the caster must not stop a shot away from it.
+                let ab = b - a;
+                let t = if ab.length_squared() > 1e-12 {
+                    ((from - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                ((a + ab * t - from).dot(to - from) > 0.0).then_some((f.pos, f.angle, w.shape))
+            })
+            .collect();
+        if walls.is_empty() {
+            return to;
+        }
+        let hits = |p: Vec2| {
+            walls
+                .iter()
+                .any(|(c, a, s)| d.shape.overlaps(p, angle, s, *c, *a))
+        };
+        // A long shot already meeting the wall at the caster would reach through it:
+        // it starts behind the caster instead, so it still sweeps the near side.
+        let back = (from - to).normalize_or(Vec2::ZERO) * 2.0;
+        let mut from = from;
+        for _ in 0..(d.shape.reach() as u32) {
+            if !hits(from) {
+                break;
+            }
+            from += back;
+        }
+        let n = ((to - from).length() / 2.0).ceil().max(1.0) as u32;
+        let mut last = from;
+        for i in 1..=n {
+            let p = from + (to - from) * (i as f32 / n as f32);
+            if hits(p) {
+                return last;
+            }
+            last = p;
+        }
+        to
     }
 
     /// Spawns refused because the store was full (hashed).

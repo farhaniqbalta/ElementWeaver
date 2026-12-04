@@ -231,6 +231,7 @@ All optional; absent means previous behaviour. See [ADR 0011 items 27–31](../d
 | `phenomena[].meter` | Default true. False: its damage (tick, projectile, burst) gives no meter; it may not apply a damaging status. |
 | `phenomena[].swirl` | 0–5000: non-team bodies circle the centre at least at `swirl / mass`. |
 | `phenomena[].turns_projectiles` | A non-team, non-source projectile inside takes this team and credit and leaves along the tangent, speed capped, hit history kept. |
+| `phenomena[].solid` | Optional, default false. While live, the field is an obstacle (a capsule along a line, a disc for a circle): bodies are pushed out, navigation routes around it, projectile fields that touch it stop. A rising solid field moves bodies it lands on to the far side from its owner. May not have `on_draw`, `on_carry` or `projectile`, and no output may launch it (`speed` 0). Map colliders cannot be capsules. |
 | `projectile.max_hits` | 1–1024, default 16. |
 | action `outputs[].turn_deg` | Field orientation relative to the aim (velocity follows the aim). |
 | action `variants` | A variant's `meter_cost` must equal the base action's. |

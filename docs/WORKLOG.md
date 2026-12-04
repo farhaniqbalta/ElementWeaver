@@ -70,3 +70,4 @@ Milestones: [M0](milestones/M0-repo-foundation.md) · [M1](milestones/M1-ipad-po
 - 2026-12-04 · M6.1a · Owner retained F03's separate close-range hit alongside the travelling wave → [M61-D09](design-decisions.md#m61-d09)
 - 2026-12-04 · M6.1a · Owner chose whole-pool Draw and no Air Carry for W04 → [M61-D10](design-decisions.md#m61-d10)
 - 2026-12-04 · M6.1a · Owner chose a blocking E04 wall (enemies, player, projectiles; core change allowed for this move; no push); design drafted, awaiting approval → [M61-D11](design-decisions.md#m61-d11) · [design](superpowers/specs/2026-12-04-e04-blocking-wall-design.md)
+- 2026-12-04 · M6.1a · E04 blocking wall built (capsule collider, `solid` phenomena, navigation refresh, far-side rise, projectiles stop); `scripts/check.sh` passes; benchmarks deferred to M6.5 after VFX; play review pending → [work/0022](work/0022-m6.1a-first-pass.md)

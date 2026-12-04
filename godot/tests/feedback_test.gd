@@ -134,4 +134,6 @@ func _check_front_preview() -> bool:
 		"preview_at_aim_point": true, "aim_mode": "point", "point_range": 240.0}
 	var aimed: PackedVector2Array = fb.front_preview(Vector2.ZERO, Vector2(0.5, 0), curtain)
 	ok = _expect(aimed[0].is_equal_approx(Vector2(120, -140)) and aimed[1].is_equal_approx(Vector2(120, 140)), "curtain centered on the selected point %s" % aimed) and ok
+	ok = _expect(fb.aim_guide_end(Vector2.ZERO, Vector2(0.5, 0), curtain, aimed).is_equal_approx(Vector2(120, 0)), "curtain guide ends at the selected point") and ok
+	ok = _expect(fb.aim_guide_end(Vector2.ZERO, Vector2(1, 0), hb, along).is_equal_approx(Vector2(400, 0)), "a thrown front keeps the long guide") and ok
 	return ok

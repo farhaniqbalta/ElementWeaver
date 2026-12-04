@@ -361,6 +361,14 @@ static func front_preview(p: Vector2, aim: Vector2, hb: Dictionary) -> PackedVec
 	return PackedVector2Array([at - half, at + half])
 
 
+## Aim guide for a line output: to the line's centre when it lands at the chosen spot,
+## else a long guide along the aim (a front thrown forward, e.g. the Fire Ultimate).
+static func aim_guide_end(p: Vector2, aim: Vector2, hb: Dictionary, line: PackedVector2Array) -> Vector2:
+	if hb.get("preview_at_aim_point", false) and hb.get("aim_mode", "") == "point":
+		return (line[0] + line[1]) * 0.5
+	return p + aim.normalized() * 400.0
+
+
 ## Furthest point the hitbox reaches during its active phase (mirrors Hitbox::reach).
 static func reach_of(hb: Dictionary) -> float:
 	if hb.get("shape", "") == "circle":
@@ -407,7 +415,7 @@ func _draw_targeting() -> void:
 		var dir: Vector2 = d.aim.normalized()
 		if hb.has("preview_length"):
 			var line := front_preview(p, d.aim, hb)
-			draw_line(p, (line[0] + line[1]) * 0.5, Color(1, 1, 1, 0.5), 3.0)
+			draw_line(p, aim_guide_end(p, d.aim, hb, line), Color(1, 1, 1, 0.5), 3.0)
 			draw_line(line[0], line[1], Color(1, 1, 1, 0.8), 4.0)
 		elif hb.get("aim_mode", "") == "point":
 			# Point actions: show the chosen spot (|aim| = fraction of range).

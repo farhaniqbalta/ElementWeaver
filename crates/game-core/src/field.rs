@@ -337,18 +337,44 @@ impl World {
             })
             .map(|(id, _)| id)
             .collect();
+        // Never across another wall or out of the arena: every obstacle but this one.
+        let own = crate::map::Collider::Capsule {
+            a: [a.x, a.y],
+            b: [b.x, b.y],
+            radius: half,
+        };
+        let others: Vec<_> = self
+            .active_colliders()
+            .into_iter()
+            .filter(|c| *c != own)
+            .collect();
+        let (w, h) = (self.cfg.width, self.cfg.height);
         for id in touched {
             let e = self.entities.get_mut(id).expect("live");
-            let side = match owner_pos {
-                Some(o) => shape.away(pos, angle, o) * -1.0,
-                None => shape.away(pos, angle, e.pos),
-            };
+            let r = e.radius();
             let t = if ab.length_squared() > 1e-12 {
                 ((e.pos - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
             } else {
                 0.0
             };
-            e.pos = a + ab * t + side * (half + e.radius() + 0.01);
+            let on_axis = a + ab * t;
+            let near = shape.away(pos, angle, e.pos);
+            let far = owner_pos.map_or(near, |o| shape.away(pos, angle, o) * -1.0);
+            let clear = |to: Vec2| {
+                (r..=w - r).contains(&to.x)
+                    && (r..=h - r).contains(&to.y)
+                    && !others
+                        .iter()
+                        .any(|c| c.overlaps(to, r) || c.blocks_segment(e.pos, to, r))
+            };
+            // Far side first; else the nearest side; else leave it to normal push-out.
+            if let Some(to) = [far, near]
+                .into_iter()
+                .map(|side| on_axis + side * (half + r + 0.01))
+                .find(|&to| clear(to))
+            {
+                e.pos = to;
+            }
         }
     }
 

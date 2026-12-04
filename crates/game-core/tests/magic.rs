@@ -1898,3 +1898,47 @@ fn own_fire_wave_stops_at_stone_bastion() {
         "the wave went through the wall"
     );
 }
+
+#[test]
+fn enemies_route_around_a_standing_stone_bastion() {
+    let (mut w, _, start) = stone_bastion_world();
+    let swarm = spawn(&mut w, "swarm", start.x + 250.0, start.y);
+    // Pressing against the wall would keep it near the axis; routing takes it past a tip.
+    let rounded = (0..120).any(|_| {
+        w.step();
+        w.entity(swarm)
+            .is_some_and(|e| (e.pos.y - start.y).abs() > 130.0)
+    });
+    assert!(
+        rounded,
+        "enemy stalled at the wall: {:?}",
+        w.entity(swarm).map(|e| e.pos)
+    );
+    assert_eq!(
+        fields_named(&w, "stone_bastion").len(),
+        1,
+        "wall still standing"
+    );
+}
+
+#[test]
+fn a_rising_wall_never_moves_enemies_through_a_map_wall() {
+    // Graybox map wall AABB (300, 500)–(900, 560); the stone wall rises across it.
+    let pack = std::sync::Arc::new(game_core::Pack::from_json(SHIPPED).unwrap());
+    let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
+    let p = w.spawn_actor(pack.archetype("player").unwrap(), Vec2::new(600.0, 380.0));
+    w.set_loadout(p, &[pack.element("earth").unwrap()]);
+    press(&mut w, p, "control", Vec2::new(0.0, 1.0));
+    steps(&mut w, 8);
+    let swarm = spawn(&mut w, "swarm", 640.0, 492.0);
+    for _ in 0..6 {
+        w.step();
+        if !fields_named(&w, "stone_bastion").is_empty() {
+            break;
+        }
+    }
+    assert_eq!(fields_named(&w, "stone_bastion"), [Vec2::new(600.0, 530.0)]);
+    steps(&mut w, 3);
+    let y = w.entity(swarm).unwrap().pos.y;
+    assert!(y < 500.0, "enemy pushed through the map wall to y {y}");
+}

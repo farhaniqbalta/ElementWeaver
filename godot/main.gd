@@ -67,6 +67,9 @@ var pad := preload("res://action_pad.gd").new()
 # the user arg --no-water-vfx.
 var water_vfx := not ("--no-water-vfx" in OS.get_cmdline_user_args())
 var water_view: CanvasLayer
+var field_names := {} # phenomenon def -> name
+# Drawn by the W04-W06 effects while they are on (their fields still act).
+const WATER_VFX_FIELDS := ["spring_pool", "rain_pool", "flood_water", "torrent"]
 var water_chain = preload("res://vfx/water/water_chain.gd").new()
 var water_tick_frac := 0.0
 var feedback := preload("res://feedback.gd").new()
@@ -322,6 +325,8 @@ func _update_water(delta: float) -> void:
 	var action := ""
 	var t := 0
 	var aim := Vector2.RIGHT
+	var at := Vector2.ZERO
+	var aim_point := Vector2.ZERO
 	for i in last_ints.size() / INT_STRIDE:
 		var o := i * INT_STRIDE
 		if Vector2i(last_ints[o], last_ints[o + 1]) != player_key:
@@ -331,13 +336,17 @@ func _update_water(delta: float) -> void:
 			t = last_ints[o + 8]
 		var f := i * FLOAT_STRIDE
 		aim = Vector2(last_floats[f + 8], last_floats[f + 9])
+		at = Vector2(last_floats[f], last_floats[f + 1])
+		aim_point = at + aim.normalized() * last_floats[f + 10] # reach: the point-aim distance
 		break
 	var state: Dictionary = water_chain.step(action, t, sim.tick() + water_tick_frac, aim)
 	water_view.sync_camera(get_viewport().get_canvas_transform(), get_viewport_rect().size, get_window().size)
 	water_view.show_chain(state, sim.player_position())
+	water_view.show_fields(feedback.fields, field_names, {"action": action, "t": t, "pos": at, "aim_point": aim_point}, sim.tick() + water_tick_frac)
 
 
 func _set_field_styles() -> void:
+	field_names.clear()
 	var colors := PackedColorArray()
 	var kinds := PackedFloat32Array()
 	var def := 0
@@ -345,6 +354,7 @@ func _set_field_styles() -> void:
 		var info: Dictionary = sim.phenomenon_info(def)
 		if info.is_empty():
 			break
+		field_names[def] = info.name
 		var tags: PackedStringArray = info.tags
 		var hot := tags.has("hot")
 		var wet := tags.has("wet")
@@ -379,6 +389,8 @@ func _set_field_styles() -> void:
 			# wet = blue ripple; mobile-only / untagged (crosswind, bolts) = pale cyan.
 			colors.append(Color(0.3, 0.6, 1.0) if wet else Color(0.75, 0.95, 1.0))
 			kinds.append(1.0)
+		if water_vfx and info.name in WATER_VFX_FIELDS:
+			colors[-1].a = 0.0
 		def += 1
 	sim.set_field_styles(colors, kinds)
 

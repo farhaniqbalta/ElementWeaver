@@ -19,6 +19,7 @@ func _run() -> void:
 	ok = _check_abilities() and ok
 	ok = _check_chain() and ok
 	ok = _check_view() and ok
+	ok = _check_fields() and ok
 	print("WATER VFX OK" if ok else "WATER VFX FAIL")
 	quit(0 if ok else 1)
 
@@ -182,4 +183,120 @@ func _check_view() -> bool:
 	ok = _expect(most == 1, "at most one effect node (%d)" % most) and ok
 	view.free()
 	cam.free()
+	return ok
+
+
+const NAMES := {0: "spring_pool", 1: "rain_pool", 2: "flood_water", 3: "torrent", 4: "steam"}
+const IDLE := {"action": "", "t": 0, "pos": Vector2(1000, 800), "aim_point": Vector2(1000, 800)}
+
+
+## One phenomena record (stride 14).
+func _rec(index: int, def: int, pos: Vector2, age: int, remaining: int, drawing := false, prev := Vector2.INF, radius := 90.0) -> PackedFloat32Array:
+	var p := pos if prev == Vector2.INF else prev
+	return PackedFloat32Array([index, 0, def, 0, pos.x, pos.y, p.x, p.y, radius, remaining, age, 1.0 if drawing else 0.0, 0, 0])
+
+
+## W04-W06: the live field records drive the effects (water_view.show_fields).
+func _check_fields() -> bool:
+	var ok := true
+	var view = load(VIEW_PATH).new()
+	root.add_child(view)
+	var size := Vector2(1000, 750)
+	view.sync_camera(Transform2D(0.0, Vector2.ONE, 0.0, size / 2.0 - Vector2(1000, 800)), size, Vector2i(2388, 1668))
+	# Spring: its pool sits on the field; freed when the field ends.
+	view.show_fields(_rec(0, 0, Vector2(1100, 760), 10, 410), NAMES, IDLE, 100.0)
+	var fx: Node3D = view.field_effect(Vector2i(0, 0))
+	ok = _expect(fx != null and fx.get_script().resource_path.ends_with("spring.gd"), "spring effect for spring_pool") and ok
+	if fx != null:
+		var at: Vector3 = fx.position + Vector3(fx.AT.x, 0, fx.AT.y)
+		ok = _expect(Vector2(at.x, at.z).distance_to(Vector2(1100, 760) / 64.0) < 0.02, "spring pool on the field (%s)" % at) and ok
+	view.show_fields(PackedFloat32Array(), NAMES, IDLE, 101.0)
+	ok = _expect(view.field_count() == 0, "spring freed with its field") and ok
+	# Many at once, then none.
+	var many := PackedFloat32Array()
+	for i in 12:
+		many.append_array(_rec(i, 0, Vector2(600 + 80 * i, 800), 5, 400))
+	view.show_fields(many, NAMES, IDLE, 102.0)
+	ok = _expect(view.field_count() == 12, "12 springs, 12 effects (%d)" % view.field_count()) and ok
+	view.show_fields(PackedFloat32Array(), NAMES, IDLE, 103.0)
+	ok = _expect(view.field_count() == 0, "all freed (%d)" % view.field_count()) and ok
+	# A transform keeps the id with a new def: the effect goes.
+	view.show_fields(_rec(0, 0, Vector2(1100, 760), 10, 410), NAMES, IDLE, 104.0)
+	view.show_fields(_rec(0, 4, Vector2(1100, 760), 0, 100), NAMES, IDLE, 105.0)
+	ok = _expect(view.field_count() == 0, "def change frees the effect") and ok
+	# Draw: the spring becomes one blob that rides the live field, and stays a blob after landing.
+	var from := Vector2(1000, 800)
+	var dest := Vector2(1260, 800)
+	var drawer := {"action": "water_draw", "t": 6, "pos": Vector2(900, 800), "aim_point": dest}
+	view.show_fields(_rec(1, 0, from, 50, 370), NAMES, IDLE, 200.0)
+	var step := 260.0 / 60.0
+	var worst := 0.0
+	var tick := 201
+	var pos := from
+	var kinds := {}
+	# The core flags the field on the cast tick and moves it from the next one.
+	view.show_fields(_rec(1, 0, from, 51, 369, true), NAMES, drawer, 201.0)
+	tick = 202
+	while pos != dest:
+		var nxt := pos.move_toward(dest, step)
+		view.show_fields(_rec(1, 0, nxt, 50 + tick - 200, 370 - tick + 200, nxt != dest, pos), NAMES, drawer, float(tick))
+		fx = view.field_effect(Vector2i(1, 0))
+		kinds[fx.get_script().resource_path.get_file() if fx else "none"] = true
+		if fx != null and fx.has_method("travelled") and nxt != dest:
+			var head: Vector2 = fx.along(fx.travelled(tick + view.fields.effects[Vector2i(1, 0)].offset)) + Vector2(fx.position.x, fx.position.z) * 64.0
+			worst = maxf(worst, head.distance_to(nxt))
+		pos = nxt
+		tick += 1
+	for k in 5:
+		view.show_fields(_rec(1, 0, dest, 50 + tick - 200, 370 - tick + 200), NAMES, IDLE, float(tick))
+		tick += 1
+	fx = view.field_effect(Vector2i(1, 0))
+	ok = _expect(kinds.keys() == ["blob.gd"], "drawn spring shows only the blob (%s)" % [kinds.keys()]) and ok
+	ok = _expect(worst < 6.0, "blob rides the live field (worst %.1f px)" % worst) and ok
+	ok = _expect(fx != null and fx.get_script().resource_path.ends_with("blob.gd") and view.field_count() == 1, "landed pool stays the blob") and ok
+	if fx != null:
+		# The landed pool is drawn on the effect's own floor plane (16 x 12 units round the node).
+		var land: Vector2 = fx.TO / 64.0
+		ok = _expect((land * 64.0 + Vector2(fx.position.x, fx.position.z) * 64.0).distance_to(dest) < 1.0, "landed pool at the destination") and ok
+		ok = _expect(absf(land.x) + fx.RADIUS < 8.0 and absf(land.y) + fx.RADIUS < 6.0, "landed pool on the floor plane (%s)" % land) and ok
+	view.show_fields(PackedFloat32Array(), NAMES, IDLE, float(tick))
+	# Draw with nothing to draw: the pulse at the aim point, then gone.
+	for t in range(0, 70):
+		view.show_fields(PackedFloat32Array(), NAMES, {"action": "water_draw" if t < 20 else "", "t": t, "pos": Vector2(900, 800), "aim_point": dest}, 300.0 + t)
+		if t == 10:
+			ok = _expect(view.field_count() == 1, "empty Draw shows a pulse") and ok
+			var pulse: Node3D = view.field_effect("pulse")
+			ok = _expect(pulse != null and Vector2(pulse.position.x, pulse.position.z).distance_to(dest / 64.0) < 0.02, "pulse at the aim point") and ok
+	ok = _expect(view.field_count() == 0, "pulse ends (%d)" % view.field_count()) and ok
+	# Ult: gathers over the aim point in the windup, then binds the torrent.
+	var aim := Vector2(1400, 900)
+	view.show_fields(PackedFloat32Array(), NAMES, {"action": "ult_water", "t": 10, "pos": Vector2(1000, 800), "aim_point": aim}, 400.0)
+	ok = _expect(view.field_count() == 1, "ult windup gathers") and ok
+	var storms: Array = view.storms()
+	if storms.size() == 1:
+		var c: Vector3 = storms[0].position + storms[0].centre()
+		ok = _expect(Vector2(c.x, c.z).distance_to(aim / 64.0) < 0.02, "windup storm over the aim point") and ok
+	var torrent := Vector2(1410, 905)
+	var live := _rec(9, 3, torrent, 200, 521, false, Vector2.INF, 300.0)
+	live.append_array(_rec(10, 1, Vector2(1580, 905), 20, 250, false, Vector2.INF, 70.0))
+	live.append_array(_rec(11, 1, Vector2(1300, 905), 20, 250, true, Vector2(1296, 905), 70.0))
+	view.show_fields(live, NAMES, {"action": "ult_water", "t": 26, "pos": Vector2(1000, 800), "aim_point": aim}, 401.0)
+	storms = view.storms()
+	ok = _expect(storms.size() == 1, "one storm after the torrent spawns (%d)" % storms.size()) and ok
+	if storms.size() == 1:
+		var st: Node3D = storms[0]
+		var c: Vector3 = st.position + st.centre()
+		ok = _expect(Vector2(c.x, c.z).distance_to(torrent / 64.0) < 0.02, "storm centred on the torrent") and ok
+		ok = _expect(st.children.size() == 1, "storm pools = live pools minus drawn (%d)" % st.children.size()) and ok
+		if st.children.size() == 1:
+			# The storm's floor works in its centre's frame (the floor plane sits at centre()).
+			ok = _expect((st.children[0].at + torrent).distance_to(Vector2(1580, 905)) < 1.0, "storm pool on its field (%s)" % st.children[0].at) and ok
+		st.sample(220.0) # in the tree: sizes its cloud layer
+		ok = _expect(st._view.size == view.viewport.size, "cloud layer at the overlay's render size (%s vs %s)" % [st._view.size, view.viewport.size]) and ok
+	# The storm outlives the torrent until the lab's end (1180), then goes.
+	view.show_fields(PackedFloat32Array(), NAMES, IDLE, 402.0)
+	ok = _expect(view.storms().size() == 1, "storm holds after the torrent") and ok
+	view.show_fields(PackedFloat32Array(), NAMES, IDLE, 402.0 + 1180.0)
+	ok = _expect(view.field_count() == 0, "storm ends") and ok
+	view.free()
 	return ok

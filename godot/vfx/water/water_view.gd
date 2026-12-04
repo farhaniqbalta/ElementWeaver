@@ -1,15 +1,18 @@
 extends CanvasLayer
 ## Draws the Water 08 lab effect over the 2D game: a transparent SubViewport whose
 ## top-down orthographic Camera3D matches the game's Camera2D (64 px per 3D unit, game
-## (x, y) -> 3D (x, 0, y)). Presentation only; at most one effect at a time.
+## (x, y) -> 3D (x, 0, y)). Presentation only. Holds the basic combo (at most one effect)
+## and the W04-W06 field effects (water_fields.gd).
 
 const FX := preload("res://vfx/water/water_fx.gd")
 const PX := 64.0
+const FIELDS := preload("res://vfx/water/water_fields.gd")
 
 var viewport := SubViewport.new()
 var camera := Camera3D.new()
 var rect := TextureRect.new()
 var fx: Node3D
+var fields: Node3D = FIELDS.new()
 
 
 func _ready() -> void:
@@ -36,6 +39,7 @@ func _ready() -> void:
 	camera.far = 100.0
 	camera.current = true
 	viewport.add_child(camera)
+	viewport.add_child(fields)
 	rect.texture = viewport.get_texture()
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# Logical size, not the texture's pixel size (on the iPad the render is ~1.6x larger).
@@ -74,13 +78,37 @@ func breaker_visible() -> bool:
 	return fx != null and fx._breaker.visible
 
 
+## Renders only while something is live.
+func _set_live() -> void:
+	var live: bool = fx != null or fields.count() > 0
+	rect.visible = live
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if live else SubViewport.UPDATE_DISABLED
+
+
+## W04-W06 from the phenomena buffer; player: {action, t, pos, aim_point}.
+func show_fields(records: PackedFloat32Array, names: Dictionary, player: Dictionary, tick: float) -> void:
+	fields.update(records, names, player, tick)
+	_set_live()
+
+
+func field_count() -> int:
+	return fields.count()
+
+
+func field_effect(key) -> Node3D:
+	return fields.effect_for(key)
+
+
+func storms() -> Array:
+	return fields.storms()
+
+
 func show_chain(state: Dictionary, caster: Vector2) -> void:
 	if not state.active:
 		if fx != null:
 			fx.free()
 			fx = null
-			viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
-			rect.visible = false
+			_set_live()
 		return
 	if state.started or fx == null:
 		if fx != null:
@@ -88,8 +116,7 @@ func show_chain(state: Dictionary, caster: Vector2) -> void:
 		fx = FX.new()
 		fx.first = state.first
 		viewport.add_child(fx)
-		viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-		rect.visible = true
+		_set_live()
 	fx.last = state.last
 	# Anchored to the caster until the release; from W03 it stays where it was cast, as
 	# the real crest and wake do.

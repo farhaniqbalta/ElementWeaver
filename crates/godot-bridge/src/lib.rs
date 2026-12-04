@@ -312,6 +312,7 @@ impl Sim {
                     d.set("center", Vector2::new(center[0], center[1]));
                     d.set("radius", radius);
                 }
+                Collider::Capsule { .. } => continue, // runtime walls only; maps reject them
             }
             out.push(&d.to_variant());
         }

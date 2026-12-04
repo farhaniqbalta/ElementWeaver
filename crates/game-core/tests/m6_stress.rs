@@ -69,6 +69,7 @@ fn run(pack: &Arc<Pack>, encounter: &'static str, mode: u8) -> Tally {
         player: "bench_mage",
         seed_fields: false,
         top_up_meter: false,
+        moves: workload::Moves::None,
     };
     let (w, p) = workload::setup(pack.clone(), wl, SEED).expect("shipped fixture");
     let mut w = w.with_strike_hold(mode);

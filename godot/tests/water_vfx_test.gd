@@ -16,6 +16,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var ok := _check_effect()
+	ok = _check_abilities() and ok
 	ok = _check_chain() and ok
 	ok = _check_view() and ok
 	print("WATER VFX OK" if ok else "WATER VFX FAIL")
@@ -45,6 +46,27 @@ func _check_effect() -> bool:
 		finishes.append(fx.finish())
 		fx.free()
 	ok = _expect(finishes == [30.0, 46.0, 118.0], "finish() per ending %s" % [finishes]) and ok
+	return ok
+
+
+## W04 spring, W05 Draw blob (and its empty pulse), W06 storm: each loads and samples its
+## whole range without error.
+func _check_abilities() -> bool:
+	var ok := true
+	for item in [["res://vfx/water/spring/spring.gd", false, 426.0, 1.0], ["res://vfx/water/draw/blob.gd", false, 420.0, 1.0],
+			["res://vfx/water/draw/blob.gd", true, 60.0, 1.0], ["res://vfx/water/storm/storm.gd", false, 1180.0, 7.0]]:
+		if not ResourceLoader.exists(item[0]):
+			ok = _expect(false, "missing %s" % item[0]) and ok
+			continue
+		var fx: Node3D = load(item[0]).new()
+		if item[1]:
+			fx.empty = true
+		root.add_child(fx)
+		var t := 0.0
+		while t <= item[2]:
+			fx.sample(t)
+			t += item[3]
+		fx.free()
 	return ok
 
 

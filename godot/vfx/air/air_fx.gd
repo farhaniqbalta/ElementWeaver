@@ -36,7 +36,7 @@ func _ready() -> void:
 	add_child(air_root)
 
 
-## fields: the phenomena buffer; player: {action, t, pos, prev, aim}; tick: sim tick + fraction.
+## fields: the phenomena buffer; player: {action, t, pos, prev, aim, aim_point}; tick: sim tick + fraction.
 func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, tick: float) -> void:
 	var frac := tick - floorf(tick)
 	var fresh: bool = player.action != _act.action or player.t < _act.t
@@ -108,6 +108,8 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 				if e.target == null and not e.picked and e.game_t >= CARRY_WINDUP:
 					e.picked = true
 					e.target = _carry_target(carryable, e.from, e.aim)
+					if e.target == null:
+						e.history = [e.point] # the core's standalone gust at the aim point
 				if e.target != null and carryable.has(e.target) and floorf(tick) > e.seen_tick:
 					e.seen_tick = floorf(tick)
 					e.history.append(carryable[e.target])
@@ -185,7 +187,7 @@ func _carry(player: Dictionary, fresh: bool) -> void:
 	node.rotation.y = -player.aim.angle()
 	air_root.add_child(node)
 	effects["carry:%d" % _act.start] = {"node": node, "kind": "carry", "last": _act.start + player.t, "serial": _act.serial,
-		"game_t": float(player.t), "from": player.pos, "aim": player.aim.normalized(), "target": null, "picked": false,
+		"game_t": float(player.t), "from": player.pos, "aim": player.aim.normalized(), "point": player.aim_point, "target": null, "picked": false,
 		"history": [], "seen_tick": -1.0, "trail": PackedVector3Array()}
 
 

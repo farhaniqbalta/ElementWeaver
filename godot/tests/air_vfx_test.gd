@@ -90,7 +90,7 @@ func _check_port() -> void:
 
 
 func _player(action: String, t: int, pos: Vector2, aim: Vector2, prev := Vector2.INF) -> Dictionary:
-	return {"action": action, "t": t, "pos": pos, "prev": pos if prev == Vector2.INF else prev, "aim": aim}
+	return {"action": action, "t": t, "pos": pos, "prev": pos if prev == Vector2.INF else prev, "aim": aim, "aim_point": pos + aim * 200.0}
 
 
 ## A node-local point in game pixels.
@@ -245,9 +245,13 @@ func _check_fields() -> void:
 		fx.update(PackedFloat32Array(), NAMES, idle, 506.0) # the gale is gone mid-carry
 		fx.update(PackedFloat32Array(), NAMES, idle, 580.0)
 		_expect(fx.count() == 0, "carry freed at its end (%d)" % fx.count())
-	# Carry without a target: plays, unlinked.
+	# Carry without a target: the core's standalone gust at the aim point; the ribbon reaches it.
 	for t in 6:
-		fx.update(PackedFloat32Array(), NAMES, _player("air_carry", t, Vector2(400, 400), Vector2.RIGHT), 600.0 + t)
+		var caster := _player("air_carry", t, Vector2(400, 400), Vector2.RIGHT)
+		caster.aim_point = Vector2(650, 380)
+		fx.update(PackedFloat32Array(), NAMES, caster, 600.0 + t)
 	var lone: Node3D = fx.effect_for("carry:600")
-	_expect(lone != null and lone.visible and lone.materials[0].get_shader_parameter("link") == 0.0, "carry without a target")
+	var gust: PackedVector3Array = fx.effects["carry:600"].trail if lone != null else PackedVector3Array()
+	_expect(gust.size() == 16 and _game(lone, gust[15]).distance_to(Vector2(650, 380)) < 3 and _game(lone, gust[0]).distance_to(Vector2(650, 380)) < 3,
+		"carry without a target reaches the aim point")
 	fx.free()

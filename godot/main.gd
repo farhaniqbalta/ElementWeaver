@@ -363,7 +363,7 @@ func _update_water(delta: float) -> void:
 			crest_hidden = not crest_hidden
 			_set_field_styles()
 		water_view.show_fields(feedback.fields, field_names, {"action": action, "t": t, "pos": at, "aim_point": aim_point}, tick)
-	var player := {"action": action, "t": t, "pos": at, "prev": prev, "aim": aim}
+	var player := {"action": action, "t": t, "pos": at, "prev": prev, "aim": aim, "aim_point": aim_point}
 	if earth_vfx:
 		water_view.show_earth(feedback.fields, field_names, player, tick)
 	if air_vfx:

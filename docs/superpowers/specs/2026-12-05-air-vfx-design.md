@@ -1,6 +1,6 @@
 # Air VFX integration — design
 
-**Status:** approved by the owner (2026-12-05). Branch `vfx-air`, stacked on `vfx-earth`.
+**Status:** approved by the owner and implemented (2026-12-05); see [work/0027](../../work/0027-air-vfx-integration.md). Branch `vfx-air`, stacked on `vfx-earth`.
 
 ## Intent
 

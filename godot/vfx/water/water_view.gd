@@ -9,6 +9,7 @@ const PX := 64.0
 const FIELDS := preload("res://vfx/water/water_fields.gd")
 const EARTH := preload("res://vfx/earth/earth_fx.gd")
 const AIR := preload("res://vfx/air/air_fx.gd")
+const FIRE := preload("res://vfx/fire/fire_fx.gd")
 
 var viewport := SubViewport.new()
 var camera := Camera3D.new()
@@ -17,6 +18,7 @@ var fx: Node3D
 var fields: Node3D = FIELDS.new()
 var earth: Node3D # the Earth effects (earth_fx.gd), when enabled
 var air: Node3D # the Air effects (air_fx.gd), when enabled
+var fire: Node3D # the Fire effects (fire_fx.gd), when enabled
 
 
 func _ready() -> void:
@@ -84,7 +86,7 @@ func breaker_visible() -> bool:
 
 ## Renders only while something is live.
 func _set_live() -> void:
-	var live: bool = fx != null or fields.count() > 0 or (earth != null and earth.count() > 0) or (air != null and air.count() > 0)
+	var live: bool = fx != null or fields.count() > 0 or (earth != null and earth.count() > 0) or (air != null and air.count() > 0) or (fire != null and fire.count() > 0)
 	rect.visible = live
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if live else SubViewport.UPDATE_DISABLED
 
@@ -105,6 +107,8 @@ func reset() -> void:
 		earth.reset()
 	if air != null:
 		air.reset()
+	if fire != null:
+		fire.reset()
 	_set_live()
 
 
@@ -124,6 +128,19 @@ func show_earth(records: PackedFloat32Array, names: Dictionary, player: Dictiona
 func enable_air() -> void:
 	air = AIR.new()
 	viewport.add_child(air)
+
+
+## The Fire effects share this overlay too; the flame's density buffer mirrors its camera.
+func enable_fire() -> void:
+	fire = FIRE.new()
+	viewport.add_child(fire)
+	fire.bind(camera)
+
+
+## Fire from the phenomena buffer and the player's record; player: {action, t, pos, prev, aim, aim_point}.
+func show_fire(records: PackedFloat32Array, names: Dictionary, player: Dictionary, tick: float) -> void:
+	fire.update(records, names, player, tick)
+	_set_live()
 
 
 ## Air from the phenomena buffer and the player's record; player: {action, t, pos, prev, aim}.

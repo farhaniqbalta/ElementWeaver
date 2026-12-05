@@ -10,6 +10,7 @@ var ok := true
 func _initialize() -> void:
 	await _check_core()
 	await _check_actions()
+	await _check_fields()
 	print("FIRE VFX %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -119,7 +120,7 @@ func _check_core() -> void:
 # ---- 2. The player's moves: combo, heavy, dodge on the action's own ticks.
 
 const FX := preload("res://vfx/fire/fire_fx.gd")
-const NAMES := {7: "fire_wave"}
+const NAMES := {7: "fire_wave", 1: "heat_patch", 2: "ember_patch", 3: "flame_rampart", 4: "inferno_front"}
 var _tick := 100.0
 
 
@@ -251,4 +252,100 @@ func _check_actions() -> void:
 	_expect(not fx.effects.has("jet"), "the jets cut out with the lunge")
 	fx.reset()
 	_expect(fx.effects.is_empty() and not fx.flame.live(), "reset clears the fire")
+	fx.get_parent().free()
+
+
+# ---- 3. Fields: burning marks, Rampart, Vent, Solar Inferno.
+
+## One field record: index i (generation 1), def, position, travel this tick, extent, age, angle.
+func _rec(i: int, def: int, pos: Vector2, age: int, angle := 0.0, travel := Vector2.ZERO, extent := 0.0, life := 420) -> PackedFloat32Array:
+	var r := PackedFloat32Array()
+	r.resize(14)
+	r[0] = i
+	r[1] = 1
+	r[2] = def
+	r[4] = pos.x
+	r[5] = pos.y
+	r[6] = pos.x - travel.x
+	r[7] = pos.y - travel.y
+	r[8] = extent
+	r[9] = life - age
+	r[10] = age
+	r[12] = angle
+	return r
+
+
+func _frame_of(fx: Node3D, fields: PackedFloat32Array, player := {}) -> void:
+	_tick += 1.0
+	fx.update(fields, NAMES, _player("idle", 0) if player.is_empty() else player, _tick)
+
+
+func _near(fx: Node3D, at: Vector2, r: float) -> int:
+	var n := 0
+	for f in fx.flame.flames:
+		n += 1 if _px(f.p).distance_to(at) < r else 0
+	return n
+
+
+func _check_fields() -> void:
+	var fx := _fx_stage()
+	await process_frame
+	# A heat patch's mark follows its field, lasts while it lives, burns down when it goes.
+	for t in 60:
+		_frame_of(fx, _rec(5, 1, Vector2(200 + t, 100), t))
+	var m: Dictionary = fx.effects[Vector2i(5, 1)].mark
+	_expect(fx.flame.marks.size() == 1 and _px(m.p).distance_to(Vector2(259, 100)) < 2.0 and _near(fx, Vector2(259, 100), 60.0) > 5, "the mark burns on its moving patch")
+	for t in 42:
+		_frame_of(fx, PackedFloat32Array())
+	_expect(fx.flame.marks.is_empty(), "an ended patch burns down")
+	# Ember patches (the Inferno's wake) burn too.
+	fx.reset()
+	_frame_of(fx, _rec(1, 2, Vector2(0, 0), 0) + _rec(2, 2, Vector2(170, 0), 0))
+	_expect(fx.flame.marks.size() == 2, "ember patches get marks")
+	# Rampart: an open curve fitted to the 280 px line, bulging away from the caster.
+	fx.reset()
+	var line := func(t: int) -> PackedFloat32Array:
+		return _rec(3, 3, Vector2(400, 300), t, PI / 2, Vector2.ZERO, 140.0) + _rec(4, 3, Vector2(-400, 300), t, PI / 2, Vector2.ZERO, 140.0)
+	for t in 30:
+		_frame_of(fx, line.call(t))
+	var w: Dictionary = fx.effects[Vector2i(3, 1)].fx
+	var ends := [_px(fx.abilities.wall_point(w, -1.0)), _px(fx.abilities.wall_point(w, 1.0))]
+	var mid := _px(fx.abilities.wall_point(w, 0.0))
+	_expect(ends[0].distance_to(Vector2(400, 160)) < 22.0 and ends[1].distance_to(Vector2(400, 440)) < 22.0, "the curtain spans the field's line (%s)" % [ends])
+	_expect(mid.x > 410.0 and absf(mid.y - 300.0) < 1.0, "the curtain bulges away from the caster (%s)" % mid)
+	_expect(_keys(fx, "(").size() == 2 and _near(fx, Vector2(400, 300), 160.0) > 100, "two ramparts, two burning walls")
+	for t in 90:
+		_frame_of(fx, PackedFloat32Array())
+	_expect(fx.effects.is_empty() and _near(fx, Vector2(400, 300), 200.0) == 0 and fx.flame.marks.is_empty(), "the curtain dies down with its field")
+	# Vent: the patch the core ends on the vent's active tick flashes over where it was.
+	fx.reset()
+	for t in 5:
+		_frame_of(fx, _rec(6, 1, Vector2(500, 200), 30 + t), _player("fire_vent", t, Vector2(400, 200)))
+	_frame_of(fx, PackedFloat32Array(), _player("fire_vent", 5, Vector2(400, 200)))
+	var vents := _keys(fx, "vent:")
+	_expect(vents.size() == 1 and _px(fx.effects[vents[0]].fx.frame.origin).distance_to(Vector2(500, 200)) < 1.0 and fx.effects[vents[0]].fx.size == 1.0,
+		"the vent plays at the source the core ended")
+	for t in 20:
+		_frame_of(fx, PackedFloat32Array(), _player("fire_vent", 6 + t, Vector2(400, 200)))
+	_expect(_near(fx, Vector2(500, 200), 40.0) > 30, "the vented patch flashes over")
+	fx.reset()
+	for t in 20:
+		_frame_of(fx, PackedFloat32Array(), _player("fire_vent", t, Vector2(400, 200)))
+	vents = _keys(fx, "vent:")
+	_expect(vents.size() <= 1, "one flashover per vent")
+	_expect(_near(fx, Vector2(600, 200), 40.0) > 5 and _near(fx, Vector2(400, 200), 40.0) == 0, "no source: a small flashover at the aim point")
+	# Solar Inferno: the front advances with its field and spans its 520 px line.
+	fx.reset()
+	for t in 30:
+		_frame_of(fx, _rec(8, 4, Vector2(100 + 6 * t, 0), t, PI / 2, Vector2(6, 0), 260.0, 150))
+	var cx := 0.0
+	var wide := 0.0
+	for f in fx.flame.flames:
+		cx += _px(f.p).x
+		wide = maxf(wide, absf(_px(f.p).y))
+	cx /= maxf(fx.flame.flames.size(), 1)
+	_expect(absf(cx - (100 + 6 * 29)) < 80.0 and wide > 200.0, "the front rides its field across the line (%.0f, %.0f)" % [cx, wide])
+	for t in 120:
+		_frame_of(fx, PackedFloat32Array())
+	_expect(not fx.flame.live() and fx.effects.is_empty(), "the front burns out after its field")
 	fx.get_parent().free()

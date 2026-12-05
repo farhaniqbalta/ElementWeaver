@@ -364,7 +364,7 @@ func _simulate(dt: float) -> void:
 
 func _upload() -> void:
 	# back-to-front for alpha blending
-	var cp := cam.global_position
+	var cp := to_local(cam.global_position) # puffs are in this node's space
 	flames.sort_custom(func(a, b): return a.p.distance_squared_to(cp) > b.p.distance_squared_to(cp))
 	var n := flames.size()
 	_mm_flame.visible_instance_count = n

@@ -2,16 +2,19 @@ extends SceneTree
 ## Air VFX (lab Air 05, 06, 07, 08) headless checks:
 ## 1. Port: every copied effect builds and runs through its whole life without errors.
 ## 2. Actions: the combo, Heaven's Breath and Whirling Sphere follow the player's action record.
+## 3. Fields: Cyclone and Tempest follow their records; Carry links to the field it carries.
 
 const DIR := "res://vfx/air/"
 const FX := preload("res://vfx/air/air_fx.gd")
 const NONE := {}
+const NAMES := {0: "cyclone", 1: "tempest", 2: "gale_column", 3: "crater"}
 var ok := true
 
 
 func _initialize() -> void:
 	await _check_port()
 	await _check_actions()
+	await _check_fields()
 	print("AIR VFX %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -184,4 +187,67 @@ func _check_actions() -> void:
 	fx.update(none, NONE, _player("", 0, p, Vector2.RIGHT), 3022.0)
 	fx.update(none, NONE, _player("", 0, p, Vector2.RIGHT), 3023.0)
 	_expect(fx.count() == 0, "the sphere is freed after the dodge (%d)" % fx.count())
+	fx.free()
+
+
+## One phenomena record (stride 14): index, gen 0, def, team 0, pos, prev = pos, extent 0, remaining, age, angle.
+func _rec(index: int, def: int, pos: Vector2, age: float, remaining: float, angle := 0.0) -> PackedFloat32Array:
+	return PackedFloat32Array([index, 0, def, 0, pos.x, pos.y, pos.x, pos.y, 0, remaining, age, 1, angle, 0])
+
+
+func _breakup(node: Node3D) -> float:
+	return node.materials[0].get_shader_parameter("breakup")
+
+
+func _check_fields() -> void:
+	var fx: Node3D = FX.new()
+	root.add_child(fx)
+	await process_frame
+	var idle := _player("", 0, Vector2(400, 400), Vector2.RIGHT)
+	# Cyclone: on its record, following it; the body holds while the field lives.
+	fx.update(_rec(0, 0, Vector2(600, 400), 0, 150), NAMES, idle, 100.0)
+	var cyclone: Node3D = fx.effect_for(Vector2i(0, 0))
+	if _expect(cyclone != null, "a cyclone effect"):
+		_expect(_game(cyclone, Vector3.ZERO).distance_to(Vector2(600, 400)) < 3, "on its record")
+		fx.update(_rec(0, 0, Vector2(700, 450), 145, 5), NAMES, idle, 245.0)
+		_expect(_game(cyclone, Vector3.ZERO).distance_to(Vector2(700, 450)) < 3, "follows its record")
+		_expect(_breakup(cyclone) < 0.05, "held while the field lives (%s)" % _breakup(cyclone))
+		fx.update(PackedFloat32Array(), NAMES, idle, 246.0)
+		_expect(_breakup(cyclone) > 0.0, "breaks up after the field")
+		fx.update(PackedFloat32Array(), NAMES, idle, 310.0)
+		_expect(fx.count() == 0, "freed at its end (%d)" % fx.count())
+	# Tempest: fits the 260 px field; an early end breaks up; two at once, two effects.
+	var storms := _rec(1, 1, Vector2(800, 800), 100, 501)
+	storms.append_array(_rec(2, 1, Vector2(1400, 800), 0, 601))
+	fx.update(storms, NAMES, idle, 400.0)
+	var storm: Node3D = fx.effect_for(Vector2i(1, 0))
+	_expect(fx.count() == 2, "two tempests, two effects (%d)" % fx.count())
+	if storm != null:
+		_expect(absf(_game(storm, Vector3(4.2, 0, 0)).distance_to(Vector2(800, 800)) - 260.0) < 15, "the storm fits the field (%s)" % _game(storm, Vector3(4.2, 0, 0)))
+		fx.update(_rec(2, 1, Vector2(1400, 800), 1, 600), NAMES, idle, 401.0)
+		_expect(_breakup(storm) > 0.0 and fx.effect_for(Vector2i(2, 0)) != null, "early end breaks up")
+		fx.update(_rec(2, 1, Vector2(1400, 800), 72, 529), NAMES, idle, 472.0)
+		_expect(fx.effect_for(Vector2i(1, 0)) == null, "the ended storm is freed by its end")
+	fx.reset()
+	# Carry: from the player along the aim, linked to the carryable field in its sector.
+	var gales := _rec(3, 2, Vector2(600, 420), 5, 25) # 200 px ahead
+	gales.append_array(_rec(4, 2, Vector2(300, 400), 5, 25)) # nearer, but behind
+	gales.append_array(_rec(5, 3, Vector2(450, 400), 5, 25)) # nearest, not carryable
+	for t in 5:
+		fx.update(gales, NAMES, _player("air_carry", t, Vector2(400, 400), Vector2.RIGHT), 500.0 + t)
+	var key := "carry:500"
+	var carry: Node3D = fx.effect_for(key)
+	if _expect(carry != null, "the carry ribbon"):
+		_expect(fx.effects[key].target == Vector2i(3, 0), "carries the field in its sector (%s)" % fx.effects[key].target)
+		var trail: PackedVector3Array = fx.effects[key].trail
+		_expect(trail.size() == 16 and _game(carry, trail[15]).distance_to(Vector2(600, 420)) < 3, "the trail ends at the field")
+		_expect(carry.materials[0].get_shader_parameter("link") > 0.0, "linked")
+		fx.update(PackedFloat32Array(), NAMES, idle, 506.0) # the gale is gone mid-carry
+		fx.update(PackedFloat32Array(), NAMES, idle, 580.0)
+		_expect(fx.count() == 0, "carry freed at its end (%d)" % fx.count())
+	# Carry without a target: plays, unlinked.
+	for t in 6:
+		fx.update(PackedFloat32Array(), NAMES, _player("air_carry", t, Vector2(400, 400), Vector2.RIGHT), 600.0 + t)
+	var lone: Node3D = fx.effect_for("carry:600")
+	_expect(lone != null and lone.visible and lone.materials[0].get_shader_parameter("link") == 0.0, "carry without a target")
 	fx.free()

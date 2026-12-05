@@ -7,11 +7,21 @@ extends Node3D
 const VEIL := preload("res://vfx/air/silk_veil/silk_veil.gd")
 const BREATH := preload("res://vfx/air/heavens_breath/heavens_breath.gd")
 const SPHERE := preload("res://vfx/air/whirling_sphere/whirling_sphere.gd")
+const CURRENT := preload("res://vfx/air/current/living_current.gd")
+const STRIDE := 14 # phenomena record, snapshot-v8.md
 const PX := 64.0
 const LAB := 100.0 # px per unit of the lab's Air effects
 const STRIKES := {"air_strike_1": 0, "air_strike_2": 1, "air_strike_3": 2}
 const WINDUP := [3, 3, 5] # the strikes' first active tick: the veil's release
 const COMMIT := 8 # air_strike_heavy windup: the torrent commits
+const FIELDS := {"cyclone": 0, "tempest": 2} # living_current move per field
+const TEMPEST_FIT := 260.0 / 420.0 # the tempest's radius over the lab storm's (4.2 units)
+# Carry (air_carry, manipulate.rs carry_targets): the pack's mobile on_carry fields within
+# select_range of the caster inside the aim's 90-degree sector, nearest first.
+const CARRYABLE := ["heat_patch", "wake", "fire_wave", "tide_crest", "gale_column", "steam", "ember_patch", "rain_pool", "spit_bolt"]
+const CARRY_RANGE := 300.0
+const CARRY_WINDUP := 4 # its active tick: the capture
+const TRAIL_STEP := 3 # ticks between the link trail's 16 points (the lab's 0.05 s)
 
 ## key -> {node, kind, last (tick), ...}
 var effects := {}
@@ -36,6 +46,35 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 	_strike(player, fresh)
 	_channel("breath", "air_strike_heavy", player, fresh)
 	_channel("sphere", "air_dodge", player, fresh)
+	_carry(player, fresh)
+	var seen := {}
+	var carryable := {} # key -> position of every field Carry could take
+	for r in fields.size() / STRIDE:
+		var o := r * STRIDE
+		var key := Vector2i(int(fields[o]), int(fields[o + 1]))
+		var def := int(fields[o + 2])
+		var name: String = names.get(def, "")
+		var pos := Vector2(fields[o + 4], fields[o + 5])
+		if name in CARRYABLE:
+			carryable[key] = pos
+		if not FIELDS.has(name):
+			continue
+		var e: Dictionary = effects.get(key, {})
+		if not e.is_empty() and e.def != def:
+			_drop(key) # a transform keeps the id
+			e = {}
+		if e.is_empty():
+			var node: Node3D = CURRENT.new()
+			node.move = FIELDS[name]
+			if name == "tempest":
+				node.scale = Vector3.ONE * TEMPEST_FIT
+			air_root.add_child(node)
+			e = {"node": node, "kind": "field", "def": def, "last": tick, "ended": -1.0, "t": 0.0, "age": 0.0}
+			effects[key] = e
+		seen[key] = true
+		e.node.position = _lab(pos)
+		e.age = fields[o + 10] + frac
+		e.t = minf(e.age, e.node.BREAK[e.node.move][0]) # the body holds while the field lives
 	for key in effects.keys():
 		var e: Dictionary = effects[key]
 		var dt := maxf(tick - e.last, 0.0)
@@ -50,6 +89,37 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 					_drop(key)
 				else:
 					e.node.sample(life, tick / 60.0)
+			"field":
+				var t: float = e.t
+				if not seen.has(key):
+					if e.ended < 0.0:
+						e.ended = tick - dt # the field's last frame
+						e.t = maxf(e.t, e.node.BREAK[e.node.move][0]) # an early end jumps to the break-up
+					e.age += dt
+					t = e.t + tick - e.ended
+				if e.node.done(t):
+					_drop(key)
+				else:
+					e.node.palm = _local(e.node, player.pos, 0.8)
+					e.node.sample(t, e.age)
+			"carry":
+				e.game_t = maxf(e.game_t, player.t + frac) if e.serial == _act.serial else e.game_t + dt
+				var t: float = lerpf(-e.node.GATHER[1], 0.0, e.game_t / CARRY_WINDUP) if e.game_t < CARRY_WINDUP else e.game_t - CARRY_WINDUP
+				if e.target == null and not e.picked and e.game_t >= CARRY_WINDUP:
+					e.picked = true
+					e.target = _carry_target(carryable, e.from, e.aim)
+				if e.target != null and carryable.has(e.target) and floorf(tick) > e.seen_tick:
+					e.seen_tick = floorf(tick)
+					e.history.append(carryable[e.target])
+					if e.history.size() > 15 * TRAIL_STEP + 1:
+						e.history.remove_at(0)
+				e.trail = PackedVector3Array()
+				for i in 16 if not e.history.is_empty() else 0:
+					e.trail.append(_local(e.node, e.history[maxi(e.history.size() - 1 - (15 - i) * TRAIL_STEP, 0)], 0.9))
+				if e.node.done(t):
+					_drop(key)
+				else:
+					e.node.sample(t, e.game_t, Vector3.ZERO, e.trail)
 			"breath", "sphere":
 				e.node.advance(dt)
 				if e.node.idle():
@@ -102,6 +172,38 @@ func _channel(key: String, action: String, player: Dictionary, fresh: bool) -> v
 			e.node.commit()
 	else:
 		e.node.ride(at, (player.pos - player.prev) / LAB)
+
+
+## Carry's ribbon from its action's first tick, at the player along the aim; its link follows
+## the field it captures on its active tick.
+func _carry(player: Dictionary, fresh: bool) -> void:
+	if not fresh or player.action != "air_carry":
+		return
+	var node: Node3D = CURRENT.new()
+	node.move = 1
+	node.position = _lab(player.pos)
+	node.rotation.y = -player.aim.angle()
+	air_root.add_child(node)
+	effects["carry:%d" % _act.start] = {"node": node, "kind": "carry", "last": _act.start + player.t, "serial": _act.serial,
+		"game_t": float(player.t), "from": player.pos, "aim": player.aim.normalized(), "target": null, "picked": false,
+		"history": [], "seen_tick": -1.0, "trail": PackedVector3Array()}
+
+
+func _carry_target(carryable: Dictionary, from: Vector2, aim: Vector2):
+	var best = null
+	var best_d := INF
+	for key in carryable:
+		var rel: Vector2 = carryable[key] - from
+		var d := rel.length()
+		if d <= CARRY_RANGE and d < best_d and (d < 1e-6 or rel.dot(aim) / d >= cos(PI / 4.0)):
+			best = key
+			best_d = d
+	return best
+
+
+## A game point (px) at a lab height, in an Air node's own space.
+func _local(node: Node3D, p: Vector2, height: float) -> Vector3:
+	return node.transform.affine_inverse() * Vector3(p.x / LAB, height, p.y / LAB)
 
 
 func _lab(p: Vector2) -> Vector3:

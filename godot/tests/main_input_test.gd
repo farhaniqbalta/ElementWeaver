@@ -20,7 +20,8 @@ func _initialize() -> void:
 		await _check_stale_gesture()
 		await _check_pause_while_repeating()
 		await _check_swap_counters()
-		_expect(finished == 4, "every check ran to the end")
+		await _check_isometric_drag()
+		_expect(finished == 5, "every check ran to the end")
 	print("MAIN INPUT %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -110,7 +111,8 @@ func _check_move_hold_and_replace() -> void:
 	var from: Vector2 = main.sim.player_position()
 	_drag(0, stick + Vector2(-120, 0))
 	await _frames(30)
-	_expect(main.sim.player_position().x < from.x - 20.0, "joystick moves the player mid-hold")
+	var travel: Vector2 = main.transform.basis_xform(main.sim.player_position() - from)
+	_expect(travel.x < -20.0 and absf(travel.y) < 0.05, "joystick moves left on screen mid-hold: %s" % travel)
 	_touch(1, strike, false)
 	await _frames(40) # let the running action finish
 	_expect(await _starts_over(60) == 0, "lifting the last Strike finger stops repeats")
@@ -167,6 +169,24 @@ func _check_swap_counters() -> void:
 	await _frames(5)
 	_expect(main.tele.swap_presses == 1 and main.sim.diagnostics().swaps == 0, "a press with one element is not a swap (%d, %d)" % [main.tele.swap_presses, main.sim.diagnostics().swaps])
 	main.sim.set_player_elements(PackedStringArray())
+	finished += 1
+
+
+func _check_isometric_drag() -> void:
+	await _sandbox(0)
+	var control: Vector2 = main.pad.centers[1]
+	var aim_sent := [Vector2.ZERO]
+	var on_press := func(_slot: int, aim: Vector2) -> void: aim_sent[0] = aim
+	main.pad.slot_pressed.connect(on_press)
+	_touch(1, control, true)
+	_drag(1, control + Vector2(0, -60))
+	var preview_aim: Vector2 = main.pad.drags()[0].aim
+	_touch(1, control + Vector2(0, -60), false)
+	main.pad.slot_pressed.disconnect(on_press)
+	var view_aim: Vector2 = main.transform.basis_xform(preview_aim).normalized()
+	_expect(view_aim.is_equal_approx(Vector2.UP), "aim preview follows the screen drag: %s" % view_aim)
+	_expect(preview_aim.is_equal_approx(aim_sent[0]), "release and preview agree")
+	_expect(is_equal_approx(preview_aim.length(), 0.5), "projection preserves half-range drag")
 	finished += 1
 
 

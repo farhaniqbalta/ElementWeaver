@@ -4,6 +4,9 @@ extends Node2D
 ## transform buffer (one MultiMesh upload per frame), and offers fixture selection, quick
 ## repeat and an unpressured end panel. Placeholder visuals only.
 
+# Rotate the arena by 45 degrees and compress depth to a 2:1 ground grid.
+const GROUND_TO_VIEW := Transform2D(Vector2(0.707107, 0.353553), Vector2(-0.707107, 0.353553), Vector2.ZERO)
+
 const SAMPLE_FRAMES := 600
 const JOY_RADIUS := 120.0
 # Snapshot strides (docs/contracts/snapshot-v8.md); MultiMesh 2D transform + colour.
@@ -65,6 +68,7 @@ var label := Label.new()
 var pad := preload("res://action_pad.gd").new()
 var feedback := preload("res://feedback.gd").new()
 var camera := Camera2D.new()
+var arena := Node2D.new()
 var key_slots := {} # keycode -> slot index
 var colliders: Array = []
 var spawn_points := {}
@@ -157,7 +161,12 @@ func _ready() -> void:
 		set_process(false)
 		return
 	sim = ClassDB.instantiate("Sim")
-	RenderingServer.set_default_clear_color(Color(0.09, 0.1, 0.12))
+	RenderingServer.set_default_clear_color(Color(0.042, 0.055, 0.078))
+	transform = GROUND_TO_VIEW
+	pad.view_to_ground = GROUND_TO_VIEW.affine_inverse()
+	arena.z_index = -1
+	arena.draw.connect(_draw_arena)
+	add_child(arena)
 	var colors := PackedColorArray()
 	for i in sim.archetype_count():
 		colors.append(ARCHETYPE_COLORS.get(sim.archetype_name(i), Color.WHITE))
@@ -200,7 +209,8 @@ func _ready() -> void:
 	var mmi := MultiMeshInstance2D.new()
 	mmi.multimesh = mm
 	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://disc.gdshader") # disc + facing notch, still one draw call
+	# shortcut: pawns overlap in slot order, sort the draw buffer by projected depth if dense fights need it.
+	mat.shader = preload("res://disc.gdshader")
 	mmi.material = mat
 	mmi.show_behind_parent = true # world overlays drawn in _draw stay on top
 	add_child(mmi)
@@ -221,6 +231,8 @@ func _ready() -> void:
 	pad.offer_chosen.connect(func(serial: int, index: int) -> void: sim.submit_accept_offer(serial, index))
 	$UI.add_child(pad)
 	$UI.add_child(joy)
+	camera.top_level = true
+	camera.zoom = Vector2(1.2, 1.2)
 	add_child(camera)
 	add_child(feedback)
 	feedback.setup(sim, camera, pad)
@@ -443,10 +455,16 @@ func _after_world_change() -> void:
 	var bounds := AABB(Vector3(-256, -256, -1), Vector3(size.x + 512, size.y + 512, 2))
 	mm.custom_aabb = bounds
 	field_mm.custom_aabb = bounds
-	camera.limit_left = 0
-	camera.limit_top = 0
-	camera.limit_right = int(size.x)
-	camera.limit_bottom = int(size.y)
+	var view_bounds := Rect2().expand(GROUND_TO_VIEW * Vector2(size.x, 0))
+	view_bounds = view_bounds.expand(GROUND_TO_VIEW * Vector2(0, size.y))
+	view_bounds = view_bounds.expand(GROUND_TO_VIEW * size)
+	camera.limit_left = floori(view_bounds.position.x)
+	camera.limit_top = floori(view_bounds.position.y)
+	camera.limit_right = ceili(view_bounds.end.x)
+	camera.limit_bottom = ceili(view_bounds.end.y)
+	var focus: Vector2 = sim.player_position() if sim.player_alive() else size * 0.5
+	camera.position = GROUND_TO_VIEW * focus
+	arena.queue_redraw()
 	player_key = sim.player_id()
 	run_start_tick = sim.tick()
 	run_over = false
@@ -529,7 +547,7 @@ func _process(delta: float) -> void:
 	if input == Vector2.ZERO:
 		input = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 	if mode != "bench":
-		sim.submit_move(input)
+		sim.submit_move(pad.ground_vector(input))
 	last_ticks = sim.advance(delta)
 	sim_usec = sim.last_step_usec()
 	var events: PackedInt32Array = sim.drain_events()
@@ -564,7 +582,7 @@ func _process(delta: float) -> void:
 	if mode == "encounter":
 		_track_run(events, ints)
 	if sim.player_alive():
-		camera.position = sim.player_position()
+		camera.position = GROUND_TO_VIEW * sim.player_position()
 	_bench_tick(delta, events.size() / EVENT_STRIDE)
 	queue_redraw()
 	joy.active = joy_touch != -1
@@ -865,23 +883,71 @@ func _input(event: InputEvent) -> void:
 
 # --- world-space drawing: arena, obstacles, player ring, debug views ---
 
+func _draw_arena() -> void:
+	var size: Vector2 = sim.world_size()
+	var corner_x := Vector2(size.x, 0)
+	var corner_y := Vector2(0, size.y)
+	var thickness: Vector2 = pad.view_to_ground * Vector2(0, 36)
+	_draw_face(corner_x, size, thickness, Color("#25364a"))
+	_draw_face(size, corner_y, thickness, Color("#192738"))
+	arena.draw_rect(Rect2(Vector2.ZERO, size), Color("#344555"))
+	for x in range(0, ceili(size.x), 96):
+		arena.draw_line(Vector2(x, 0), Vector2(x, size.y), Color("#3c4e5f"), 1.0, true)
+	for y in range(0, ceili(size.y), 96):
+		arena.draw_line(Vector2(0, y), Vector2(size.x, y), Color("#3c4e5f"), 1.0, true)
+	arena.draw_rect(Rect2(Vector2.ZERO, size), Color("#627988"), false, 3.0)
+	for c in colliders:
+		_draw_obstacle(c)
+
+
+func _draw_face(a: Vector2, b: Vector2, rise: Vector2, color: Color) -> void:
+	arena.draw_colored_polygon(PackedVector2Array([a, b, b + rise, a + rise]), color)
+
+
+func _draw_obstacle(c: Dictionary) -> void:
+	var rise: Vector2 = pad.view_to_ground * Vector2(0, -24)
+	var top := Color("#8192a1")
+	var side := Color("#495b6d")
+	# shortcut: low cover stays below actors in draw order, sort the cover and pawns together if taller scenery is added.
+	if c.shape == "aabb":
+		var rect := Rect2(c.min, c.max - c.min)
+		if not c.enabled:
+			arena.draw_rect(rect, Color(top, 0.2))
+			return
+		_draw_face(Vector2(c.max.x, c.min.y), c.max, rise, side)
+		_draw_face(c.max, Vector2(c.min.x, c.max.y), rise, side.darkened(0.27))
+		rect.position += rise
+		arena.draw_rect(rect, top)
+		arena.draw_rect(rect, top.lightened(0.22), false, 2.0)
+	else:
+		if not c.enabled:
+			arena.draw_circle(c.center, c.radius, Color(top, 0.2))
+			return
+		var a: Vector2 = c.center + Vector2.from_angle(-PI / 4) * c.radius
+		for i in range(1, 17):
+			var b: Vector2 = c.center + Vector2.from_angle(-PI / 4 + PI * i / 16) * c.radius
+			_draw_face(a, b, rise, side.darkened(0.27 * i / 16))
+			a = b
+		arena.draw_circle(c.center + rise, c.radius, top, true, -1.0, true)
+		arena.draw_arc(c.center + rise, c.radius, 0, TAU, 32, top.lightened(0.22), 2.0, true)
+
+
+func _draw_upright_at(at: Vector2) -> void:
+	draw_set_transform_matrix(Transform2D(pad.view_to_ground.x, pad.view_to_ground.y, at))
+
+
 func _draw() -> void:
-	# Background is the clear colour (set in _ready): a filled rect here would cover the
-	# MultiMesh, which draws behind this node.
-	draw_rect(Rect2(Vector2.ZERO, sim.world_size()), Color(0.4, 0.45, 0.5), false, 4.0)
+	if not sim:
+		return
 	if show_nav:
 		_draw_nav()
-	for c in colliders:
-		var col := Color(0.32, 0.35, 0.4) if c.enabled else Color(0.32, 0.35, 0.4, 0.25)
-		if c.shape == "aabb":
-			draw_rect(Rect2(c.min, c.max - c.min), col)
-		else:
-			draw_circle(c.center, c.radius, col)
 	if show_spawns:
 		var font := ThemeDB.fallback_font
 		for n in spawn_points:
 			draw_arc(spawn_points[n], 26.0, 0, TAU, 24, Color(0.5, 1.0, 0.5, 0.8), 3.0)
-			draw_string(font, spawn_points[n] + Vector2(-24, -32), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.5, 1.0, 0.5))
+			_draw_upright_at(spawn_points[n])
+			draw_string(font, Vector2(-24, -32), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.5, 1.0, 0.5))
+			draw_set_transform_matrix(Transform2D.IDENTITY)
 	_draw_orbs()
 	_draw_carrier_rings()
 	if sim.player_alive():
@@ -899,9 +965,13 @@ func _draw_orbs() -> void:
 			continue
 		var element: String = sim.element_name(int(orbs[i + 1]))
 		var at := Vector2(orbs[i + 2], orbs[i + 3])
-		draw_circle(at, 12.0, pad.ELEMENT_COLORS.get(element, Color.WHITE))
-		draw_arc(at, 12.0, 0, TAU, 24, Color.WHITE, 2.0)
-		draw_string(font, at + Vector2(-5, 6), element.substr(0, 1).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.BLACK)
+		draw_circle(at, 12.0, Color(0.03, 0.05, 0.07, 0.65))
+		_draw_upright_at(at)
+		var hover := Vector2(0, -13)
+		draw_circle(hover, 10.0, pad.ELEMENT_COLORS.get(element, Color.WHITE), true, -1.0, true)
+		draw_arc(hover, 10.0, 0, TAU, 24, Color.WHITE, 2.0, true)
+		draw_string(font, hover + Vector2(-5, 5), element.substr(0, 1).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.BLACK)
+		draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
 ## Special enemies wear a ring in the colour of the orb they drop.

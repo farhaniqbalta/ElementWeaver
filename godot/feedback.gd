@@ -273,12 +273,15 @@ func _draw() -> void:
 		var pos := Vector2(floats[f], floats[f + 1])
 		var rad := floats[f + 7]
 		if flashing:
-			draw_circle(pos, rad + 3.0, Color(1, 1, 1, clampf(flashes[key] / flash_seconds, 0.0, 1.0)))
+			draw_arc(pos, rad + 3.0, 0, TAU, 24, Color(1, 1, 1, clampf(flashes[key] / flash_seconds, 0.0, 1.0)), 3.0)
 		if bar:
 			var w := maxf(24.0, rad * 2.0)
-			var top := pos + Vector2(-w / 2.0, -rad - 10.0)
+			var view := global_transform
+			draw_set_transform_matrix(view.affine_inverse() * Transform2D(0.0, view * pos))
+			var top := Vector2(-w / 2.0, -rad * 2.1 - 8.0)
 			draw_rect(Rect2(top, Vector2(w, 4)), Color(0, 0, 0, 0.6))
 			draw_rect(Rect2(top, Vector2(w * float(hp) / max_hp, 4)), Color(0.3, 1.0, 0.4))
+			draw_set_transform_matrix(Transform2D.IDENTITY)
 		if action >= 0:
 			var enemy := Vector2i(ints[o], ints[o + 1]) != player_key and ints[o + 3] != 0
 			_draw_action(_hitbox(action), pos, Vector2(floats[f + 8], floats[f + 9]), floats[f + 10], ints[o + 7], ints[o + 8], enemy)

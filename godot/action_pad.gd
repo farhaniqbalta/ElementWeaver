@@ -47,6 +47,7 @@ var active_element := -1
 var swap_center: Vector2
 const OFFER_SIZE := Vector2(220, 80)
 var view_size := Vector2.ZERO
+var view_to_ground := Transform2D.IDENTITY
 var offer := {} # {serial, element} the player may claim now, else empty
 var offer_rects: Array[Rect2] = [] # one per carried element, loadout order
 ## touch index -> {button, serial, outgoing}; separate from `fingers` (slot touches)
@@ -106,12 +107,17 @@ func _offer_button_at(p: Vector2) -> int:
 	return -1
 
 
-## Active drags for the aim-line indicator: [{slot, aim}].
+## Keep the stick/drag strength while converting its screen direction to the arena plane.
+func ground_vector(screen_vector: Vector2) -> Vector2:
+	return view_to_ground.basis_xform(screen_vector).normalized() * screen_vector.length()
+
+
+## Active drags for the arena aim-line indicator: [{slot, aim}].
 func drags() -> Array:
 	var out := []
 	for f in fingers.values():
 		if f.dragging:
-			out.append({"slot": f.slot, "aim": f.aim})
+			out.append({"slot": f.slot, "aim": ground_vector(f.aim)})
 	return out
 
 
@@ -177,7 +183,7 @@ func handle_input(event: InputEvent) -> bool:
 			var f: Dictionary = fingers[event.index]
 			fingers.erase(event.index)
 			if _mode(f.slot) == "release" and not event.canceled:
-				slot_pressed.emit(f.slot, f.aim if f.dragging else Vector2.ZERO)
+				slot_pressed.emit(f.slot, ground_vector(f.aim) if f.dragging else Vector2.ZERO)
 			# The core holds one bit per slot: a held ("press") slot is let go only by its
 			# last finger.
 			if _mode(f.slot) == "release" or not is_down(f.slot):
@@ -193,7 +199,7 @@ func handle_input(event: InputEvent) -> bool:
 		# Direction plus fraction of range (length <= 1) for point-aim actions.
 		f.aim = (v / max_drag_px).limit_length(1.0) if f.dragging else Vector2.ZERO
 		if f.dragging and _mode(f.slot) == "press":
-			slot_aimed.emit(f.slot, f.aim)
+			slot_aimed.emit(f.slot, ground_vector(f.aim))
 		queue_redraw()
 		return true
 	return false

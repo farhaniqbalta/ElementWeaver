@@ -1,6 +1,6 @@
 # Earth VFX integration — design
 
-**Status:** draft for owner approval (2026-12-05). Branch `vfx-earth`, stacked on `vfx-water-08` (PR #22).
+**Status:** approved by the owner and implemented (2026-12-05); see [work/0026](../../work/0026-earth-vfx-integration.md). Branch `vfx-earth`, stacked on `vfx-water-08` (PR #22).
 
 ## Intent
 

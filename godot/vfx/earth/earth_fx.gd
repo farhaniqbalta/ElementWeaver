@@ -15,7 +15,8 @@ const LAB := 40.0 # px per unit of the lab's Earth 07-16 effects
 const STRIDE := 14 # phenomena record, snapshot-v8.md
 const BASTION_LEAD := 10.0 # the lab fractures 10 ticks before the rise, when the field appears
 const FAULT_LEAD := 6.0 # the lab's fracture front starts at 6
-const FAULT_CONE := 0.866 # an E05 rupture runs along the caster's aim (within 30 degrees)
+const FAULT_AT := 160.0 # the E05 rupture's centre along the aim: offset 20 + half of 280 (manipulate.rs)
+const FAULT_NEAR := 20.0
 const CATACLYSM_TAIL := 60.0 # its last spikes finish this long after the field
 const MONUMENT_TAIL := 120.0 # the collapse and trail fade after the wall ends
 const LEAP_TAIL := 60.0 # the landing ring settles
@@ -31,7 +32,11 @@ const STRIKES := {
 ## key -> {node, kind, def, lab (lab tick), ended (tick or -1), last (tick)}
 var effects := {}
 var _rejected := {} # fault_line ids that are not the player's E05 (Cataclysm's seams)
-var _heavy_start := -1.0 # start tick of the heavy whose monument was raised
+# The player's current action instance. Hitstop freezes the action's own tick while the
+# game's runs on, so a new instance is a new action or a tick that went back.
+var _act := {"action": "", "t": -1, "start": 0.0, "serial": 0}
+var _heavy_serial := -1 # the heavy instance whose monument was raised
+var _fault_serial := -1 # the earth_fault instance whose rupture is drawn
 var _leap_key := "" # the current dodge's leap, until it lands
 var lab_root := Node3D.new() # lab-unit space for Monument and Leap: 1 unit = 40 px
 
@@ -57,6 +62,9 @@ static func lab_tick(game_t: float, beats: Array) -> float:
 func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, tick: float) -> void:
 	var frac := tick - floorf(tick)
 	var seen := {}
+	if player.action != _act.action or player.t < _act.t:
+		_act = {"action": player.action, "t": player.t, "start": floorf(tick) - player.t, "serial": _act.serial + 1}
+	_act.t = player.t
 	_cast_heavy(player, tick)
 	_strike(player, tick)
 	_leap(player, tick)
@@ -69,7 +77,7 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 		var age := fields[o + 10]
 		var angle := fields[o + 12]
 		var e: Dictionary = effects.get(key, {})
-		if not e.is_empty() and e.def != def and not (e.kind == "monument" and name == "monument_wall"):
+		if not e.is_empty() and e.def != def:
 			_drop(key) # a transform keeps the id
 			e = {}
 		match name:
@@ -82,13 +90,12 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 				e.lab = age + frac + BASTION_LEAD
 			"fault_line":
 				if e.is_empty() and not _rejected.has(key):
-					var d := Vector2.from_angle(angle)
-					if d.dot(pos - player.pos) < 0.0:
-						d = -d
-					if player.action == "earth_fault" and absf(d.dot(player.aim.normalized())) > FAULT_CONE:
-						e = _add(key, _fault(pos, d, fields[o + 8] * 2.0), "fault", def)
+					var aim: Vector2 = player.aim.normalized()
+					if player.action == "earth_fault" and _act.serial != _fault_serial and pos.distance_to(player.pos + aim * FAULT_AT) < FAULT_NEAR:
+						_fault_serial = _act.serial
+						e = _add(key, _fault(pos, aim, fields[o + 8] * 2.0), "fault", def)
 					else:
-						_rejected[key] = true
+						_rejected[key] = true # Cataclysm's seams
 				if not e.is_empty():
 					seen[key] = true
 					e.lab = age + frac + FAULT_LEAD
@@ -98,15 +105,22 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 				seen[key] = true
 				e.node.sample(age + frac)
 			"monument", "monument_wall":
+				# The core settles by ending the monument and spawning the wall in its slot (the
+				# next generation): the wall takes over the stone from that key.
+				var settled_from := Vector2i(key.x, key.y - 1)
+				if e.is_empty() and name == "monument_wall" and effects.get(settled_from, {}).get("kind") == "monument":
+					e = effects[settled_from]
+					effects.erase(settled_from)
+					effects[key] = e
 				if e.is_empty():
-					if effects.has("heavy"): # the heavy's raised monument becomes this one
+					if name == "monument" and effects.has("heavy"): # the heavy's raised monument becomes this one
 						e = effects["heavy"]
 						effects.erase("heavy")
 						effects[key] = e
 					else:
 						var drive: Node3D = MONUMENT.new()
 						lab_root.add_child(drive)
-						drive.cast(pos / LAB, Vector2.from_angle(angle))
+						drive.cast(pos / LAB, Vector2.from_angle(angle - PI / 2.0)) # the field turns 90 from the aim
 						e = {"node": drive, "kind": "monument", "def": def, "lab": 0.0, "ended": -1.0, "last": tick}
 						effects[key] = e
 					e.def = def
@@ -121,7 +135,13 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 	for key in effects.keys():
 		var e: Dictionary = effects[key]
 		if e.kind == "strike":
-			var lab := lab_tick(tick - e.start, e.beats)
+			# Its own action's tick while that action runs (held by hitstop), then game time.
+			if e.serial == _act.serial:
+				e.game_t = maxf(e.game_t, player.t + frac)
+			else:
+				e.game_t += tick - e.last
+			e.last = tick
+			var lab := lab_tick(e.game_t, e.beats)
 			if lab > e.node.END:
 				_drop(key)
 			else:
@@ -139,6 +159,8 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 			if e.kind == "bastion" or e.kind == "fault":
 				e.lab = maxf(e.lab, e.node.EXPIRE_AT) # an early end jumps to the collapse
 			elif e.kind == "monument":
+				if e.node._state != e.node.WALL: # ended in flight: it locks where it is, then fails
+					e.node.settled(Vector2(e.node._pos.x, e.node._pos.z))
 				e.node.expired()
 		if e.kind == "bastion" or e.kind == "fault":
 			var lab: float = e.lab if live else e.lab + tick - e.ended
@@ -159,9 +181,8 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 ## an interrupted windup drops it.
 func _cast_heavy(player: Dictionary, tick: float) -> void:
 	if player.action == "earth_strike_heavy":
-		var start: float = floorf(tick) - player.t
-		if start != _heavy_start and player.t <= 12:
-			_heavy_start = start
+		if _act.serial != _heavy_serial and player.t <= 12:
+			_heavy_serial = _act.serial
 			_drop("heavy")
 			var drive: Node3D = MONUMENT.new()
 			lab_root.add_child(drive)
@@ -178,8 +199,7 @@ func _strike(player: Dictionary, tick: float) -> void:
 	if not STRIKES.has(player.action):
 		return
 	var spec: Array = STRIKES[player.action]
-	var start: float = floorf(tick) - player.t
-	var key := "strike:%d:%d" % [spec[0], start]
+	var key := "strike:%d:%d" % [spec[0], _act.start]
 	if effects.has(key):
 		return
 	var fx: Node3D = spec[1].new()
@@ -195,7 +215,9 @@ func _strike(player: Dictionary, tick: float) -> void:
 		3:
 			fx.first_z = -50.0 / LAB # the arc's inner edge
 	var e := _add(key, _place(fx, player.pos, _turn(aim), true), "strike", -1)
-	e.start = start
+	e.serial = _act.serial
+	e.game_t = player.t
+	e.last = tick
 	e.beats = spec[2]
 
 
@@ -207,7 +229,7 @@ func _leap(player: Dictionary, tick: float) -> void:
 			effects[_leap_key].ended = tick # cancelled before landing
 		_leap_key = ""
 		return
-	var key := "leap:%d" % (floorf(tick) - player.t)
+	var key := "leap:%d" % _act.start
 	if not effects.has(key):
 		if player.t >= LEAP_LAND:
 			return
@@ -230,7 +252,9 @@ func reset() -> void:
 	for key in effects.keys():
 		_drop(key)
 	_rejected.clear()
-	_heavy_start = -1.0
+	_act = {"action": "", "t": -1, "start": 0.0, "serial": 0}
+	_heavy_serial = -1
+	_fault_serial = -1
 	_leap_key = ""
 
 
@@ -268,7 +292,7 @@ func _fault(pos: Vector2, d: Vector2, length: float) -> Node3D:
 func _add(key, node: Node3D, kind: String, def: int) -> Dictionary:
 	add_child(node)
 	node.set_process(false) # advanced by the game clock (_to)
-	var e := {"node": node, "kind": kind, "def": def, "lab": 0.0, "ended": -1.0, "last": 0.0, "start": 0.0, "beats": []}
+	var e := {"node": node, "kind": kind, "def": def, "lab": 0.0, "ended": -1.0, "last": 0.0, "serial": -1, "game_t": 0.0, "beats": []}
 	effects[key] = e
 	return e
 

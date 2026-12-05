@@ -103,29 +103,33 @@ func _check_fields() -> void:
 		_expect(fx.effect_for(Vector2i(0, 0)) == wall and wall._age * 60.0 >= 150.0, "early end: the wall collapses (%s)" % (wall._age * 60.0))
 		fx.update(PackedFloat32Array(), NAMES, IDLE, 180.0)
 		_expect(fx.count() == 0, "collapsed wall freed")
-	# Fault: only from the player's earth_fault, along the aim; two at once, two effects.
-	var caster := {"action": "earth_fault", "t": 13, "pos": Vector2(500, 500), "prev": Vector2(500, 500), "aim": Vector2.RIGHT}
-	var two := _rec(1, 1, Vector2(700, 500), 0, 45, 0.0)
-	two.append_array(_rec(2, 1, Vector2(700, 800), 0, 45, PI))
-	fx.update(two, NAMES, caster, 200.0)
-	_expect(fx.count() == 2, "two faults, two effects (%d)" % fx.count())
+	# Fault: only the rupture of the player's earth_fault, centred 20 + 140 px along the aim
+	# (manipulate.rs), one per cast; a second cast while the first lives adds its own.
+	var caster := {"action": "earth_fault", "t": 12, "pos": Vector2(500, 500), "prev": Vector2(500, 500), "aim": Vector2.RIGHT}
+	var faults := _rec(1, 1, Vector2(660, 500), 0, 45, PI)
+	faults.append_array(_rec(2, 1, Vector2(660, 540), 0, 45, 0.0)) # a Cataclysm seam along the aim, nearby
+	fx.update(faults, NAMES, caster, 200.0)
+	_expect(fx.count() == 1 and fx.effect_for(Vector2i(1, 0)) != null, "only the rupture is E05 (%d)" % fx.count())
 	var fault: Node3D = fx.effect_for(Vector2i(1, 0))
 	if fault != null:
 		var near := _game(fault, Vector3(0, 0, fault.start_z))
 		var far := _game(fault, Vector3(0, 0, fault.start_z - fault.N * fault.SEG))
-		_expect(near.distance_to(Vector2(560, 500)) < 15 and far.distance_to(Vector2(840, 500)) < 15, "fault spans the rupture outward (%s, %s)" % [near, far])
-	fx.update(PackedFloat32Array(), NAMES, IDLE, 201.0)
+		_expect(near.distance_to(Vector2(520, 500)) < 15 and far.distance_to(Vector2(800, 500)) < 15, "fault spans the rupture outward (%s, %s)" % [near, far])
+	var again := caster.duplicate()
+	again.t = 0
+	fx.update(faults, NAMES, again, 201.0)
+	again.t = 12
+	again.pos = Vector2(500, 800)
+	faults.append_array(_rec(3, 1, Vector2(660, 800), 0, 45, 0.0))
+	fx.update(faults, NAMES, again, 213.0)
+	_expect(fx.count() == 2, "a second cast, a second fault (%d)" % fx.count())
+	fx.update(PackedFloat32Array(), NAMES, IDLE, 214.0)
 	_expect(fault != null and fault._age * 60.0 >= 135.0, "ended fault sinks")
 	fx.reset()
 	var ult := caster.duplicate()
 	ult.action = "ult_earth"
-	var seams := _rec(3, 1, Vector2(700, 500), 0, 45, 0.0)
-	fx.update(seams, NAMES, ult, 300.0)
-	seams.append_array(_rec(4, 1, Vector2(700, 500), 0, 45, PI / 2))
-	fx.update(seams, NAMES, caster, 300.0)
-	_expect(fx.count() == 0, "cataclysm fault lines are not E05 (%d)" % fx.count())
-	fx.update(seams, NAMES, caster, 301.0)
-	_expect(fx.count() == 0, "a rejected fault line stays rejected")
+	fx.update(_rec(4, 1, Vector2(660, 500), 0, 45, 0.0), NAMES, ult, 300.0)
+	_expect(fx.count() == 0, "a seam born outside earth_fault is not E05 (%d)" % fx.count())
 	fx.reset()
 	# Cataclysm: eruption 0 on the aim line 120 px ahead, once the field is 1 tick old.
 	var aim := Vector2(1, 1).normalized()
@@ -147,12 +151,29 @@ func _check_fields() -> void:
 	fx.update(_rec(6, 3, Vector2(580, 500), 1, 119), NAMES, IDLE, 513.0)
 	_expect(fx.effect_for(Vector2i(6, 0)) == drive and drive._state == drive.TRAVEL and fx.effect_for("heavy") == null, "the field adopts it and it travels")
 	_expect(drive != null and drive._pos.distance_to(Vector3(580, 0, 500) / 40.0) < 0.01, "travels with the record")
-	fx.update(_rec(6, 4, Vector2(900, 500), 0, 180), NAMES, IDLE, 560.0)
-	_expect(drive != null and drive._state == drive.WALL, "settles into the wall")
+	# The core ends the monument and spawns the wall in the same slot: the next generation.
+	fx.update(_rec(6, 4, Vector2(900, 500), 0, 180).slice(0, 1) + PackedFloat32Array([1]) + _rec(6, 4, Vector2(900, 500), 0, 180).slice(2), NAMES, IDLE, 560.0)
+	_expect(drive != null and drive._state == drive.WALL and fx.count() == 1, "settles into the wall, one stone (%d)" % fx.count())
 	fx.update(PackedFloat32Array(), NAMES, IDLE, 561.0)
 	_expect(drive != null and drive._state == drive.COLLAPSE, "collapses when the wall ends")
 	fx.update(PackedFloat32Array(), NAMES, IDLE, 721.0)
 	_expect(fx.count() == 0, "monument freed")
+	# A monument seen without its heavy (the field's angle is the aim + 90) faces the aim;
+	# one that ends while travelling collapses where it is.
+	fx.update(_rec(7, 3, Vector2(500, 500), 0, 120, PI / 2), NAMES, IDLE, 730.0)
+	var lone: Node3D = fx.effect_for(Vector2i(7, 0))
+	_expect(lone != null and lone._aim_basis.is_equal_approx(Basis(Vector3.UP, -PI / 2)), "a lone monument faces the aim (%s)" % (lone._aim_basis if lone else null))
+	fx.update(PackedFloat32Array(), NAMES, IDLE, 731.0)
+	_expect(lone != null and lone._state == lone.COLLAPSE, "ended in flight: collapses")
+	fx.reset()
+	# A hit during the heavy's windup freezes its action tick, not the game's: same monument.
+	heavy.t = 4
+	fx.update(PackedFloat32Array(), NAMES, heavy, 740.0)
+	drive = fx.effect_for("heavy")
+	for i in 3:
+		fx.update(PackedFloat32Array(), NAMES, heavy, 741.0 + i)
+	_expect(drive != null and fx.effect_for("heavy") == drive, "hitstop keeps the raised monument")
+	fx.reset()
 	# Reset empties everything.
 	fx.update(_rec(0, 0, at, 20, 130, a), NAMES, IDLE, 800.0)
 	fx.reset()
@@ -179,19 +200,31 @@ func _check_actions() -> void:
 		return
 	fist.hit.connect(func() -> void: hits[0] += 1)
 	_expect(_game(fist, fist.endpoint * Vector3(1, 0, 1)).distance_to(at + aim * 220) < 10, "E01 endpoint 220 px along the aim (%s)" % _game(fist, fist.endpoint * Vector3(1, 0, 1)))
-	for t in range(1, 13):
+	# A landed hit freezes the player's action tick for 3 ticks (hitstop) while the game's runs.
+	for t in range(1, 8):
 		fx.update(none, NAMES, _player("earth_strike_1", t, at, aim), 1000.0 + t)
-	_expect(hits[0] == 0, "no contact before the hit ends")
-	fx.update(none, NAMES, _player("earth_strike_1", 13, at, aim), 1013.0)
-	_expect(hits[0] == 1, "contact at game tick 13")
-	# Hitstop or pause: the tick holds, the effect holds.
 	var age: float = fist._age
+	for i in 3:
+		fx.update(none, NAMES, _player("earth_strike_1", 7, at, aim), 1008.0 + i)
+	_expect(absf(fist._age - age) * 60.0 <= 1.0, "hitstop holds the effect (%s ticks)" % ((fist._age - age) * 60.0))
+	var strikes := 0
+	for key in fx.effects:
+		if key is String and key.begins_with("strike:1:"):
+			strikes += 1
+	_expect(strikes == 1, "hitstop does not start a new strike (%d)" % strikes)
+	for t in range(8, 13):
+		fx.update(none, NAMES, _player("earth_strike_1", t, at, aim), 1003.0 + t)
+	_expect(hits[0] == 0, "no contact before the hit ends")
+	fx.update(none, NAMES, _player("earth_strike_1", 13, at, aim), 1016.0)
+	_expect(hits[0] == 1, "contact at the action's tick 13")
+	# Pause: the tick holds, the effect holds.
+	age = fist._age
 	for i in 30:
-		fx.update(none, NAMES, _player("earth_strike_1", 13, at, aim), 1013.0)
+		fx.update(none, NAMES, _player("earth_strike_1", 13, at, aim), 1016.0)
 	_expect(fist._age == age, "held tick, held effect")
 	# E02 replaces the action; E01 plays out, then is freed.
-	fx.update(none, NAMES, _player("earth_strike_2", 0, at, aim), 1014.0)
-	_expect(fx.effect_for("strike:1:1000") == fist and fx.effect_for("strike:2:1014") != null, "E01 keeps playing beside E02")
+	fx.update(none, NAMES, _player("earth_strike_2", 0, at, aim), 1017.0)
+	_expect(fx.effect_for("strike:1:1000") == fist and fx.effect_for("strike:2:1017") != null, "E01 keeps playing beside E02")
 	fx.update(none, NAMES, _player("", 0, at, aim), 1100.0)
 	_expect(fx.effect_for("strike:1:1000") == null, "E01 freed past its end")
 	fx.update(none, NAMES, _player("", 0, at, aim), 1300.0)

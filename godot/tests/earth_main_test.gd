@@ -23,6 +23,7 @@ func _initialize() -> void:
 	main._stop()
 	await _frames(2)
 	await _check_bastion()
+	await _check_hit_and_heavy()
 	await _check_strike_and_cataclysm()
 	_check_world_change()
 	print("EARTH MAIN %s" % ("OK" if ok else "FAIL"))
@@ -75,6 +76,45 @@ func _check_bastion() -> void:
 	_expect(Vector2(end.x, end.z).distance_to((w + d * 130) / 64.0) < 0.3 or Vector2(end.x, end.z).distance_to((w - d * 130) / 64.0) < 0.3,
 		"the wall's end sits on the field's end (%s, field %s)" % [Vector2(end.x, end.z) * 64.0, w])
 	await _frames(160)
+
+
+## Earth effects of one kind live in the overlay.
+func _count(kind: String, prefix := "") -> int:
+	var n := 0
+	for key in main.water_view.earth.effects:
+		var e: Dictionary = main.water_view.earth.effects[key]
+		if e.kind == kind and (prefix == "" or (key is String and key.begins_with(prefix))):
+			n += 1
+	return n
+
+
+## A strike that lands (hitstop) shows one Stone Fist; a held heavy's monument settles into
+## one wall (the core respawns it as a new field id).
+func _check_hit_and_heavy() -> void:
+	main.sim.call("debug_spawn", "dummy", main.sim.player_position() + Vector2(70, 0))
+	await _frames(2)
+	main.sim.submit_slot_press(_slot("strike"), Vector2(1, 0))
+	await _frames(2)
+	main.sim.submit_slot_release(_slot("strike"))
+	await _frames(20)
+	_expect(_count("strike", "strike:1:") == 1, "a landed strike shows one Stone Fist (%d)" % _count("strike", "strike:1:"))
+	await _frames(60)
+	main.sim.submit_slot_press(_slot("strike"), Vector2(0, -1))
+	await _frames(20)
+	main.sim.submit_slot_release(_slot("strike"))
+	var walls := 0
+	for f in 160:
+		await process_frame
+		if not _fields("monument_wall").is_empty():
+			walls += 1
+			if walls == 5:
+				var drives := []
+				for key in main.water_view.earth.effects:
+					if main.water_view.earth.effects[key].kind == "monument":
+						drives.append(main.water_view.earth.effects[key].node)
+				_expect(drives.size() == 1 and drives[0]._state == drives[0].WALL, "the settled monument is one wall (%d)" % drives.size())
+	_expect(walls >= 5, "the monument settled (%d)" % walls)
+	await _frames(200)
 
 
 func _check_strike_and_cataclysm() -> void:

@@ -3,7 +3,8 @@
 # Each run gets a unique id; results are accepted only if the pulled file carries that id
 # and its completion line (rejects stale files from earlier runs and incomplete runs).
 # The iPad must be unlocked.
-# Usage: scripts/bench-ios.sh <device-id> [seconds=60] [mode=legacy|horde|quick]
+# Usage: scripts/bench-ios.sh <device-id> [seconds=60] [mode=legacy|horde|quick] [app args…]
+#   app args: passed to the game after the bench flags, e.g. --no-water-vfx.
 #   legacy: historical bouncer sweep (M1-M3b baseline); horde: M4+M5 workloads (spec v7, ~13 min: 11 workloads x 3 health-bar modes);
 #   quick: QUICK_WORKLOADS in godot/main.gd (what changed since the last device run), damaged bars only, ~23 s each.
 set -euo pipefail
@@ -15,7 +16,7 @@ echo "bench run_id=$RUN_ID" >&2
 # "++" is Godot's user-args separator; devicectl swallows "--".
 # The launch is killed after $SECS (it waits for app exit); completion is checked below.
 ( perl -e "alarm $SECS; exec @ARGV" xcrun devicectl device process launch \
-  --device "$D" --console --terminate-existing "$BUNDLE" ++ --bench "--bench-id=$RUN_ID" "--bench-mode=$MODE" \
+  --device "$D" --console --terminate-existing "$BUNDLE" ++ --bench "--bench-id=$RUN_ID" "--bench-mode=$MODE" "${@:4}" \
   >"$OUT/launch.log" 2>&1 ) 2>/dev/null || true
 grep -q "Launched application" "$OUT/launch.log" || { echo "launch failed:" >&2; cat "$OUT/launch.log" >&2; exit 1; }
 xcrun devicectl device copy from --device "$D" --domain-type appDataContainer \

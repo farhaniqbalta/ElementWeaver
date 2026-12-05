@@ -63,6 +63,17 @@ var joy := Joy.new()
 
 var label := Label.new()
 var pad := preload("res://action_pad.gd").new()
+# Water 08 lab effect over the player's Water combo (presentation only); off with
+# the user arg --no-water-vfx.
+var water_vfx := not ("--no-water-vfx" in OS.get_cmdline_user_args())
+var water_view: CanvasLayer
+var field_names := {} # phenomenon def -> name
+var water_caster := Vector2.ZERO # last known player position, kept when the player is gone
+var crest_hidden := false # tide_crest placeholder hidden while the Water 08 breaker shows
+# Drawn by the W04-W06 effects while they are on (their fields still act).
+const WATER_VFX_FIELDS := ["spring_pool", "rain_pool", "flood_water", "torrent", "wake", "ski_pool"]
+var water_chain = preload("res://vfx/water/water_chain.gd").new()
+var water_tick_frac := 0.0
 var feedback := preload("res://feedback.gd").new()
 var camera := Camera2D.new()
 var key_slots := {} # keycode -> slot index
@@ -207,6 +218,9 @@ func _ready() -> void:
 
 	fixtures = sim.encounter_names()
 	pressures = sim.pressure_names()
+	if water_vfx:
+		water_view = preload("res://vfx/water/water_view.gd").new()
+		add_child(water_view) # before the UI layer: drawn under the HUD
 	_build_ui()
 	var names := PackedStringArray()
 	for i in sim.slot_count():
@@ -304,7 +318,42 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 
 ## Placeholder field styles from phenomenon tags (presentation data, not gameplay):
 ## hot = orange jagged edge, hot + wet = pale puffs, wet = blue ripple.
+## Feeds the player's current action to the Water 08 driver and draws the effect.
+func _update_water(delta: float) -> void:
+	if water_view == null:
+		return
+	# The bridge clock's sub-tick position, mirrored here: smooth water on 120 Hz.
+	water_tick_frac = clampf(water_tick_frac + delta * 60.0 - last_ticks, 0.0, 0.999)
+	var action := ""
+	var t := 0
+	var aim := Vector2.RIGHT
+	var at := Vector2.ZERO
+	var aim_point := Vector2.ZERO
+	for i in last_ints.size() / INT_STRIDE:
+		var o := i * INT_STRIDE
+		if Vector2i(last_ints[o], last_ints[o + 1]) != player_key:
+			continue
+		if last_ints[o + 6] >= 0:
+			action = sim.action_name(last_ints[o + 6])
+			t = last_ints[o + 8]
+		var f := i * FLOAT_STRIDE
+		aim = Vector2(last_floats[f + 8], last_floats[f + 9])
+		at = Vector2(last_floats[f], last_floats[f + 1])
+		water_caster = Vector2(last_floats[f + 2], last_floats[f + 3]).lerp(at, water_tick_frac)
+		aim_point = at + aim.normalized() * last_floats[f + 10] # reach: the point-aim distance
+		break
+	var state: Dictionary = water_chain.step(action, t, sim.tick() + water_tick_frac, aim)
+	camera.force_update_scroll() # the camera applies this frame's position only after main's _process
+	water_view.sync_camera(get_viewport().get_canvas_transform(), get_viewport_rect().size, get_window().size)
+	water_view.show_chain(state, water_caster)
+	if water_view.breaker_visible() != crest_hidden: # the crest still hits after its breaker is gone
+		crest_hidden = not crest_hidden
+		_set_field_styles()
+	water_view.show_fields(feedback.fields, field_names, {"action": action, "t": t, "pos": at, "aim_point": aim_point}, sim.tick() + water_tick_frac)
+
+
 func _set_field_styles() -> void:
+	field_names.clear()
 	var colors := PackedColorArray()
 	var kinds := PackedFloat32Array()
 	var def := 0
@@ -312,6 +361,7 @@ func _set_field_styles() -> void:
 		var info: Dictionary = sim.phenomenon_info(def)
 		if info.is_empty():
 			break
+		field_names[def] = info.name
 		var tags: PackedStringArray = info.tags
 		var hot := tags.has("hot")
 		var wet := tags.has("wet")
@@ -326,6 +376,9 @@ func _set_field_styles() -> void:
 			"water_bolt": [Color(0.3, 0.6, 1.0), 1.0], "heaven_breath": [Color(0.85, 1.0, 0.95), 3.0],
 			# EH01: the travelling monument (untagged); monument_wall takes the ground bands.
 			"monument": [Color(0.72, 0.6, 0.45), 3.0]}
+		if water_vfx and crest_hidden:
+			# The Water 08 breaker draws the crest; the field itself still acts.
+			wave["tide_crest"] = [Color(0.25, 0.55, 1.0, 0.0), 3.0]
 		if wave.has(info.get("name", "")):
 			colors.append(wave[info.name][0])
 			kinds.append(wave[info.name][1])
@@ -343,6 +396,8 @@ func _set_field_styles() -> void:
 			# wet = blue ripple; mobile-only / untagged (crosswind, bolts) = pale cyan.
 			colors.append(Color(0.3, 0.6, 1.0) if wet else Color(0.75, 0.95, 1.0))
 			kinds.append(1.0)
+		if water_vfx and info.name in WATER_VFX_FIELDS:
+			colors[-1].a = 0.0
 		def += 1
 	sim.set_field_styles(colors, kinds)
 
@@ -435,6 +490,12 @@ func _cycle_pressure() -> void:
 
 
 func _after_world_change() -> void:
+	if water_view != null: # the new world's tick restarts at 0: no effect may carry over
+		water_chain = preload("res://vfx/water/water_chain.gd").new()
+		water_view.reset()
+		if crest_hidden:
+			crest_hidden = false
+			_set_field_styles()
 	colliders = sim.map_colliders()
 	spawn_points = sim.map_spawn_points()
 	var size: Vector2 = sim.world_size()
@@ -565,6 +626,7 @@ func _process(delta: float) -> void:
 		_track_run(events, ints)
 	if sim.player_alive():
 		camera.position = sim.player_position()
+	_update_water(delta)
 	_bench_tick(delta, events.size() / EVENT_STRIDE)
 	queue_redraw()
 	joy.active = joy_touch != -1

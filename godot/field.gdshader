@@ -67,5 +67,5 @@ void fragment() {
 		}
 	}
 	alpha += custom.z * 0.06; // a moving (drawn) field reads slightly brighter
-	COLOR = vec4(COLOR.rgb, (alpha + 0.65 * edge) * fade);
+	COLOR = vec4(COLOR.rgb, (alpha + 0.65 * edge) * fade * COLOR.a); // style alpha 0 hides a kind
 }

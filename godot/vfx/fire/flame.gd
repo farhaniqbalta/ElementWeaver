@@ -12,6 +12,7 @@ extends Node3D
 const MAX_FLAME := 3000
 const MAX_SMOKE := 320
 const MAX_EMBER := 900
+const FLAME_LAYER := 4 # render layer bit of the flame tongues (the Water storm's cloud uses 2)
 
 @export var intensity := 1.0          ## puff emission density
 @export var heat_tint := 1.0          ## 1 gold core, lower is a redder, cooler fire
@@ -64,6 +65,20 @@ func bind(camera: Camera3D) -> void:
 func step(dt: float) -> void:
 	if dt > 0.0:
 		_simulate(dt)
+	draw()
+
+
+## One game tick of simulation, without drawing (the driver draws once per frame).
+func simulate(dt: float) -> void:
+	_simulate(dt)
+
+
+var draws := 0 # frames drawn
+
+
+## Uploads the particles and keeps the density buffer in step with the scene camera; once per frame.
+func draw() -> void:
+	draws += 1
 	_upload()
 	var on := not (flames.is_empty() and smokes.is_empty())
 	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
@@ -109,7 +124,7 @@ func _mm(shader_path: String, count: int, priority: int) -> MultiMesh:
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	mi.custom_aabb = AABB(Vector3(-2000, -5, -2000), Vector3(4000, 20, 4000)) # the whole arena, in metres
-	mi.layers = 2 if shader_path.ends_with("/flame.gdshader") else 1
+	mi.layers = FLAME_LAYER if shader_path.ends_with("/flame.gdshader") else 1
 	add_child(mi)
 	return mm
 
@@ -122,10 +137,10 @@ func _build_flame_buffer() -> void:
 	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(sv)
 	flame_cam = Camera3D.new()
-	flame_cam.cull_mask = 2
+	flame_cam.cull_mask = FLAME_LAYER
 	flame_cam.environment = Environment.new()
 	sv.add_child(flame_cam)
-	cam.cull_mask &= ~2
+	cam.cull_mask &= ~FLAME_LAYER
 	layer = CanvasLayer.new()
 	add_child(layer)
 	var rect := TextureRect.new()
@@ -367,9 +382,7 @@ func _simulate(dt: float) -> void:
 
 
 func _upload() -> void:
-	# back-to-front for alpha blending
-	var cp := to_local(cam.global_position) # puffs are in this node's space
-	flames.sort_custom(func(a, b): return a.p.distance_squared_to(cp) > b.p.distance_squared_to(cp))
+	# no depth sort: the tongues are additive with depth test off, so order cannot change the image
 	var n := flames.size()
 	_mm_flame.visible_instance_count = n
 	for i in n:

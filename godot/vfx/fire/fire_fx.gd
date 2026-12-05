@@ -115,9 +115,8 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 					e.node.jets(_m(player.pos + side, 1.0), _m(player.pos - side, 1.0), Vector3(dir.x, 0, dir.y))
 					e.node.advance(1.0 / 60.0)
 		_windup(player)
-		flame.step(1.0 / 60.0)
-	if ticks == 0:
-		flame.step(0.0)
+		flame.simulate(1.0 / 60.0)
+	flame.draw()
 	for key in effects.keys():
 		var e: Dictionary = effects[key]
 		if e.kind != "combo":
@@ -229,7 +228,8 @@ func _vent(player: Dictionary, hot: Dictionary) -> void:
 		return
 	for key in _hot:
 		var was: Dictionary = _hot[key]
-		if hot.has(key) or was.pos.distance_to(player.pos) > VENT_RANGE:
+		# The core measures select_range from the caster, or from the aim point under Select S2.
+		if hot.has(key) or minf(was.pos.distance_to(player.pos), was.pos.distance_to(player.aim_point)) > VENT_RANGE:
 			continue
 		var on_wall: bool = was.e.kind == "wall"
 		var frame: Transform3D = was.e.fx.frame if on_wall else _frame(was.pos, was.pos - player.pos)

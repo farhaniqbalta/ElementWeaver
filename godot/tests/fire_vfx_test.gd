@@ -90,6 +90,8 @@ func _check_core() -> void:
 	_expect(flame.marks.is_empty(), "a burnt-out mark is freed")
 	flame.clear()
 	_expect(not flame.live(), "clear empties the fire")
+	_expect(flame.flame_cam.cull_mask & load("res://vfx/water/storm/storm.gd").CLOUD_LAYER == 0 and cam.cull_mask & flame.FLAME_LAYER == 0,
+		"fire's render layer is its own (not the Water storm's clouds)")
 	flame.step(0.0)
 	_expect(flame.sv.render_target_update_mode == SubViewport.UPDATE_DISABLED and not flame.layer.visible, "no fire, no flame buffer render")
 	flame.puff(Vector3.ZERO, Vector3.ZERO, 1.0, 0.3, 0.5, 1.0, 0.5, 1.0, 1.0, 0.0)
@@ -193,6 +195,11 @@ func _check_actions() -> void:
 	_expect(_keys(fx, "combo:").size() == 1 and fx.flame.balls.is_empty(), "hitstop holds the combo clock")
 	_run(fx, "fire_strike_1", 3, 4)
 	_expect(_keys(fx, "combo:").size() == 1 and fx.flame.balls.size() == 1, "after hitstop the same instance fires")
+	# A catch-up frame (several ticks) simulates each tick but draws once.
+	var draws: int = fx.flame.draws
+	_tick += 5.0
+	fx.update(PackedFloat32Array(), NAMES, _player("fire_strike_1", 9), _tick)
+	_expect(fx.flame.draws == draws + 1, "a catch-up frame draws once (%d)" % (fx.flame.draws - draws))
 	# Pause: the same tick again and again spawns, moves and ages nothing.
 	var before: Array = fx.flame.flames.map(func(f: Dictionary) -> Array: return [f.p, f.age])
 	for i in 30:
@@ -324,6 +331,20 @@ func _check_fields() -> void:
 		_frame_of(fx, PackedFloat32Array())
 	_expect(fx.effects.is_empty() and _near(fx, Vector2(400, 300), 200.0) == 0 and fx.flame.marks.is_empty(), "the curtain dies down with its field")
 	# Vent: the patch the core ends on the vent's active tick flashes over where it was.
+	fx.reset()
+	for t in 5:
+		_frame_of(fx, _rec(6, 1, Vector2(500, 200), 30 + t), _player("fire_vent", t, Vector2(400, 200)))
+	_frame_of(fx, PackedFloat32Array(), _player("fire_vent", 5, Vector2(400, 200)))
+	# Select S2: the core picks the source near the aim point, far from the player.
+	fx.reset()
+	var far := {"action": "fire_vent", "t": 0, "pos": Vector2(0, 200), "prev": Vector2(0, 200), "aim": Vector2.RIGHT, "aim_point": Vector2(450, 200)}
+	for t in 5:
+		far.t = t
+		_frame_of(fx, _rec(6, 1, Vector2(500, 200), 30 + t), far)
+	far.t = 5
+	_frame_of(fx, PackedFloat32Array(), far)
+	var vs := _keys(fx, "vent:")
+	_expect(vs.size() == 1 and _px(fx.effects[vs[0]].fx.frame.origin).distance_to(Vector2(500, 200)) < 1.0, "S2: the vent plays at the source near the aim point")
 	fx.reset()
 	for t in 5:
 		_frame_of(fx, _rec(6, 1, Vector2(500, 200), 30 + t), _player("fire_vent", t, Vector2(400, 200)))

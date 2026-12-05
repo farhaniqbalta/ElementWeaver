@@ -1,6 +1,7 @@
 extends Node3D
 ## Earth lab effects driven by the live game (design 2026-12-05-earth-vfx): E04 Stone Bastion,
-## E05 Fault, E06 Cataclysm and EH01 Monument Drive from the phenomena records. The effects
+## E05 Fault, E06 Cataclysm and EH01 Monument Drive from the phenomena records; the basic
+## combo (E01-E03) and ED01 Seismic Leap from the player's action record. The effects
 ## never run their own clock: each is advanced to an age taken from the game tick, so pause
 ## holds them. Presentation only; game (x, y) px -> 3D (x / 64, 0, y / 64).
 
@@ -8,6 +9,7 @@ const BASTION := preload("res://vfx/earth/stone_bastion.gd")
 const FAULT := preload("res://vfx/earth/fault.gd")
 const CATACLYSM := preload("res://vfx/earth/cataclysm.gd")
 const MONUMENT := preload("res://vfx/earth/monument_drive.gd")
+const LEAP := preload("res://vfx/earth/seismic_leap.gd")
 const PX := 64.0
 const LAB := 40.0 # px per unit of the lab's Earth 07-16 effects
 const STRIDE := 14 # phenomena record, snapshot-v8.md
@@ -16,11 +18,21 @@ const FAULT_LEAD := 6.0 # the lab's fracture front starts at 6
 const FAULT_CONE := 0.866 # an E05 rupture runs along the caster's aim (within 30 degrees)
 const CATACLYSM_TAIL := 60.0 # its last spikes finish this long after the field
 const MONUMENT_TAIL := 120.0 # the collapse and trail fade after the wall ends
+const LEAP_TAIL := 60.0 # the landing ring settles
+const LEAP_LAND := 9 # earth_dodge: lunge ticks 0-8, the landing hit's first tick
+const LEAP_RADIUS := 70.0
+# Basic combo: lab effect and key beats [lab tick, game tick] (pack: hits end at 13, 14, 14).
+const STRIKES := {
+	"earth_strike_1": [1, preload("res://vfx/earth/stone_fist.gd"), [[0, 0], [32, 13]]],
+	"earth_strike_2": [2, preload("res://vfx/earth/mountain_sweep.gd"), [[0, 0], [10, 9], [56, 14]]],
+	"earth_strike_3": [3, preload("res://vfx/earth/tectonic_overturn.gd"), [[0, 0], [12, 9], [42, 14]]],
+}
 
 ## key -> {node, kind, def, lab (lab tick), ended (tick or -1), last (tick)}
 var effects := {}
 var _rejected := {} # fault_line ids that are not the player's E05 (Cataclysm's seams)
 var _heavy_start := -1.0 # start tick of the heavy whose monument was raised
+var _leap_key := "" # the current dodge's leap, until it lands
 var lab_root := Node3D.new() # lab-unit space for Monument and Leap: 1 unit = 40 px
 
 
@@ -46,6 +58,8 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 	var frac := tick - floorf(tick)
 	var seen := {}
 	_cast_heavy(player, tick)
+	_strike(player, tick)
+	_leap(player, tick)
 	for r in fields.size() / STRIDE:
 		var o := r * STRIDE
 		var key := Vector2i(int(fields[o]), int(fields[o + 1]))
@@ -106,7 +120,20 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 			_rejected.erase(key)
 	for key in effects.keys():
 		var e: Dictionary = effects[key]
-		var live: bool = seen.has(key) or key is String
+		if e.kind == "strike":
+			var lab := lab_tick(tick - e.start, e.beats)
+			if lab > e.node.END:
+				_drop(key)
+			else:
+				_to(e.node, lab)
+			continue
+		if e.kind == "leap":
+			e.node.advance(maxf(tick - e.last, 0.0))
+			e.last = tick
+			if e.ended >= 0.0 and tick - e.ended > LEAP_TAIL:
+				_drop(key)
+			continue
+		var live: bool = seen.has(key) or (key is String and key == "heavy")
 		if not live and e.ended < 0.0:
 			e.ended = tick
 			if e.kind == "bastion" or e.kind == "fault":
@@ -145,11 +172,66 @@ func _cast_heavy(player: Dictionary, tick: float) -> void:
 		_drop("heavy")
 
 
+## A combo strike's effect from its action's first tick, at the player along the aim; it
+## plays out even when the next strike replaces the action.
+func _strike(player: Dictionary, tick: float) -> void:
+	if not STRIKES.has(player.action):
+		return
+	var spec: Array = STRIKES[player.action]
+	var start: float = floorf(tick) - player.t
+	var key := "strike:%d:%d" % [spec[0], start]
+	if effects.has(key):
+		return
+	var fx: Node3D = spec[1].new()
+	var aim: Vector2 = player.aim.normalized()
+	match spec[0]:
+		1:
+			fx.endpoint = Vector3(0, fx.endpoint.y, -220.0 / LAB) # the hit's 40 -> 220 px travel
+		2:
+			var half := 130.0 * sin(PI / 4.0) / LAB # across the 90 degree sweep at the arc's middle
+			fx.start_x = -half
+			fx.end_x = half
+			fx.lane_z = -130.0 / LAB
+		3:
+			fx.first_z = -50.0 / LAB # the arc's inner edge
+	var e := _add(key, _place(fx, player.pos, _turn(aim), true), "strike", -1)
+	e.start = start
+	e.beats = spec[2]
+
+
+## Seismic Leap: the planted foot and pillar on the dodge's first tick, the shadow while it
+## lunges, the landing ring on the hit's first tick.
+func _leap(player: Dictionary, tick: float) -> void:
+	if player.action != "earth_dodge":
+		if _leap_key != "" and effects.has(_leap_key) and effects[_leap_key].ended < 0.0:
+			effects[_leap_key].ended = tick # cancelled before landing
+		_leap_key = ""
+		return
+	var key := "leap:%d" % (floorf(tick) - player.t)
+	if not effects.has(key):
+		if player.t >= LEAP_LAND:
+			return
+		var leap: Node3D = LEAP.new()
+		lab_root.add_child(leap)
+		leap.leap_start(player.pos / LAB, player.aim)
+		effects[key] = {"node": leap, "kind": "leap", "def": -1, "lab": 0.0, "ended": -1.0, "last": tick}
+		_leap_key = key
+	var e: Dictionary = effects[key]
+	if e.ended >= 0.0:
+		return
+	if player.t < LEAP_LAND:
+		e.node.rider(player.pos / LAB, (player.t + 1.0) / LEAP_LAND)
+	else:
+		e.node.land(player.pos / LAB, LEAP_RADIUS / LAB)
+		e.ended = tick
+
+
 func reset() -> void:
 	for key in effects.keys():
 		_drop(key)
 	_rejected.clear()
 	_heavy_start = -1.0
+	_leap_key = ""
 
 
 func count() -> int:
@@ -186,7 +268,7 @@ func _fault(pos: Vector2, d: Vector2, length: float) -> Node3D:
 func _add(key, node: Node3D, kind: String, def: int) -> Dictionary:
 	add_child(node)
 	node.set_process(false) # advanced by the game clock (_to)
-	var e := {"node": node, "kind": kind, "def": def, "lab": 0.0, "ended": -1.0, "last": 0.0}
+	var e := {"node": node, "kind": kind, "def": def, "lab": 0.0, "ended": -1.0, "last": 0.0, "start": 0.0, "beats": []}
 	effects[key] = e
 	return e
 

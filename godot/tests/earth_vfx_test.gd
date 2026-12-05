@@ -2,6 +2,7 @@ extends SceneTree
 ## Earth VFX (lab Earth 06, 07-12, 15, 16) headless checks:
 ## 1. Port: every copied effect builds and runs through its whole life without errors.
 ## 2. Fields: Bastion, Fault, Cataclysm and Monument follow their live field records.
+## 3. Actions: the combo strikes and Seismic Leap follow the player's action record.
 
 const DIR := "res://vfx/earth/"
 const FX := preload("res://vfx/earth/earth_fx.gd")
@@ -13,6 +14,7 @@ var ok := true
 func _initialize() -> void:
 	await _check_port()
 	await _check_fields()
+	await _check_actions()
 	print("EARTH VFX %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -155,4 +157,62 @@ func _check_fields() -> void:
 	fx.update(_rec(0, 0, at, 20, 130, a), NAMES, IDLE, 800.0)
 	fx.reset()
 	_expect(fx.count() == 0, "reset empties")
+	fx.free()
+
+
+func _player(action: String, t: int, pos: Vector2, aim: Vector2) -> Dictionary:
+	return {"action": action, "t": t, "pos": pos, "prev": pos, "aim": aim}
+
+
+func _check_actions() -> void:
+	var fx: Node3D = FX.new()
+	root.add_child(fx)
+	await process_frame
+	var none := PackedFloat32Array()
+	var at := Vector2(800, 600)
+	var aim := Vector2(1, 1).normalized()
+	# E01: thrown from the player along the aim; contact lands on the game's last hit tick.
+	var hits := [0]
+	fx.update(none, NAMES, _player("earth_strike_1", 0, at, aim), 1000.0)
+	var fist: Node3D = fx.effect_for("strike:1:1000")
+	if not _expect(fist != null, "E01 starts with its action"):
+		return
+	fist.hit.connect(func() -> void: hits[0] += 1)
+	_expect(_game(fist, fist.endpoint * Vector3(1, 0, 1)).distance_to(at + aim * 220) < 10, "E01 endpoint 220 px along the aim (%s)" % _game(fist, fist.endpoint * Vector3(1, 0, 1)))
+	for t in range(1, 13):
+		fx.update(none, NAMES, _player("earth_strike_1", t, at, aim), 1000.0 + t)
+	_expect(hits[0] == 0, "no contact before the hit ends")
+	fx.update(none, NAMES, _player("earth_strike_1", 13, at, aim), 1013.0)
+	_expect(hits[0] == 1, "contact at game tick 13")
+	# Hitstop or pause: the tick holds, the effect holds.
+	var age: float = fist._age
+	for i in 30:
+		fx.update(none, NAMES, _player("earth_strike_1", 13, at, aim), 1013.0)
+	_expect(fist._age == age, "held tick, held effect")
+	# E02 replaces the action; E01 plays out, then is freed.
+	fx.update(none, NAMES, _player("earth_strike_2", 0, at, aim), 1014.0)
+	_expect(fx.effect_for("strike:1:1000") == fist and fx.effect_for("strike:2:1014") != null, "E01 keeps playing beside E02")
+	fx.update(none, NAMES, _player("", 0, at, aim), 1100.0)
+	_expect(fx.effect_for("strike:1:1000") == null, "E01 freed past its end")
+	fx.update(none, NAMES, _player("", 0, at, aim), 1300.0)
+	_expect(fx.count() == 0, "all strikes freed (%d)" % fx.count())
+	# E03 on its beats: the punch (lab 12) on the game's tick 9.
+	fx.update(none, NAMES, _player("earth_strike_3", 0, at, aim), 1400.0)
+	var overturn: Node3D = fx.effect_for("strike:3:1400")
+	fx.update(none, NAMES, _player("earth_strike_3", 9, at, aim), 1409.0)
+	_expect(overturn != null and is_equal_approx(overturn._age * 60.0, 12.0), "E03 punch at tick 9")
+	fx.reset()
+	# Seismic Leap: lands once, on tick 9, where the record is; freed after.
+	var lands := 0
+	for t in 12:
+		var p := at + Vector2(10 * t, 0)
+		fx.update(none, NAMES, _player("earth_dodge", t, p, Vector2.RIGHT), 2000.0 + t)
+		var leap: Node3D = fx.effect_for("leap:2000")
+		if leap != null:
+			lands = leap._rings.size()
+			if t == 9:
+				_expect(lands == 1 and Vector2(leap._rings[0].pos.x, leap._rings[0].pos.z).distance_to(p / 40.0) < 0.01, "lands at tick 9 on the record")
+	_expect(lands == 1, "one landing (%d)" % lands)
+	fx.update(none, NAMES, _player("", 0, at, Vector2.RIGHT), 2080.0)
+	_expect(fx.count() == 0, "leap freed")
 	fx.free()

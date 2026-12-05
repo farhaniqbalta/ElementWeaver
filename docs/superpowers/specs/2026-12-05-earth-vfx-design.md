@@ -43,11 +43,11 @@ A strike that is cancelled or replaced keeps playing out (its rock is already th
 
 **E04 Stone Bastion.** One wall per `stone_bastion` field, centred on it, along its angle. Lab age = field age + 10 (the lab fractures 10 ticks before the rise, which is when the field appears). The lab's 150-tick expiry is the field's 150-tick lifetime; if the field ends early the wall jumps to its collapse.
 
-**E05 Fault.** One Fault per `fault_line` field born during the player's `earth_fault` cast. The game field lives 45 ticks; the lab terrain stands to 135. The terrain stands while the field lives, then the lab age jumps to its 135-tick expiry and the sink plays out. Fault lines emitted by Cataclysm are not E05 (Cataclysm draws its own).
+**E05 Fault.** One Fault per `earth_fault` cast: the `fault_line` at the rupture's centre (20 + 140 px along the aim). The game field lives 45 ticks; the lab terrain stands to 135. The terrain stands while the field lives, then the lab age jumps to its 135-tick expiry and the sink plays out. Fault lines emitted by Cataclysm are not E05 (Cataclysm draws its own).
 
 **E06 Cataclysm.** One Earth 06 per `cataclysm` field, at the field, turned to its angle. The lab's real-time tween is replaced by the field's age: eruption k appears when the field age passes 1 + 18k, at the pack point k (the lab already uses the pack's ten points).
 
-**EH01 Monument Drive.** The lab effect has a driver API. `cast(spawn, aim)` when the heavy starts (60 px ahead of the player); `travel(pos)` each tick while the `monument` field moves; `settled(pos)` when it becomes `monument_wall` (same id); `expired()` when the field ends; `advance(ticks)` every frame. `crush` is not driven (no per-body event is read). Positions convert from 64-px game space to the lab's 40-px units inside the 0.625-scaled root.
+**EH01 Monument Drive.** The lab effect has a driver API. `cast(spawn, aim)` when the heavy starts (60 px ahead of the player); `travel(pos)` each tick while the `monument` field moves; `settled(pos)` when it becomes `monument_wall` (the core respawns it in the same slot, next generation, so the wall takes over the stone); `expired()` when the field ends; `advance(ticks)` every frame. `crush` is not driven (no per-body event is read). Positions convert from 64-px game space to the lab's 40-px units inside the 0.625-scaled root.
 
 **ED01 Seismic Leap.** Same kind of API: `leap_start(pos, dir)` at dodge tick 0, `rider(pos, k)` each leap tick, `land(pos, 70)` at tick 9, `advance(ticks)` every frame.
 

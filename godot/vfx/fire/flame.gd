@@ -38,6 +38,7 @@ var fire_light: OmniLight3D
 var cam: Camera3D
 var flame_cam: Camera3D
 var sv: SubViewport
+var layer: CanvasLayer # the composite, drawn only while there is fire
 var last_bloom := Vector3.ZERO # where the last fireball ended (world)
 var _mm_flame: MultiMesh
 var _mm_smoke: MultiMesh
@@ -64,6 +65,9 @@ func step(dt: float) -> void:
 	if dt > 0.0:
 		_simulate(dt)
 	_upload()
+	var on := not (flames.is_empty() and smokes.is_empty())
+	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+	layer.visible = on
 	sv.size = get_viewport().get_visible_rect().size
 	flame_cam.global_transform = cam.global_transform
 	flame_cam.projection = cam.projection
@@ -122,7 +126,7 @@ func _build_flame_buffer() -> void:
 	flame_cam.environment = Environment.new()
 	sv.add_child(flame_cam)
 	cam.cull_mask &= ~2
-	var layer := CanvasLayer.new()
+	layer = CanvasLayer.new()
 	add_child(layer)
 	var rect := TextureRect.new()
 	rect.texture = sv.get_texture()

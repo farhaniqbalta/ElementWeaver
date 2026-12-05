@@ -29,6 +29,7 @@ if [[ -x "$GODOT" ]]; then
   "$GODOT" --headless --path godot -s res://tests/smoke.gd -- --mode=dev
   "$GODOT" --headless --path godot --fixed-fps 60 -s res://tests/earth_main_test.gd # needs the dev pulse and spawn
   "$GODOT" --headless --path godot --fixed-fps 60 -s res://tests/air_main_test.gd # needs the dev spawn
+  "$GODOT" --headless --path godot --fixed-fps 60 -s res://tests/fire_main_test.gd # needs the dev spawn
   "$GODOT" --headless --path godot -s res://tests/feedback_test.gd # dev: adds the unseen-defeat case
   # Multi-touch through the real main scene; needs debug spawns.
   "$GODOT" --headless --path godot --fixed-fps 60 -s res://tests/main_input_test.gd

@@ -1,6 +1,6 @@
 # Fire VFX integration — design
 
-**Status:** approved by the owner (2026-12-05). Branch `vfx-fire`, stacked on `vfx-air`; its PRs go to `vfx-integration`.
+**Status:** approved by the owner and implemented (2026-12-05); see [work/0028](../../work/0028-fire-vfx-integration.md). Branch `vfx-fire`, stacked on `vfx-air`; its PRs go to `vfx-integration`.
 
 ## Intent
 

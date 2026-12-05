@@ -90,6 +90,12 @@ func _check_core() -> void:
 	_expect(flame.marks.is_empty(), "a burnt-out mark is freed")
 	flame.clear()
 	_expect(not flame.live(), "clear empties the fire")
+	flame.step(0.0)
+	_expect(flame.sv.render_target_update_mode == SubViewport.UPDATE_DISABLED and not flame.layer.visible, "no fire, no flame buffer render")
+	flame.puff(Vector3.ZERO, Vector3.ZERO, 1.0, 0.3, 0.5, 1.0, 0.5, 1.0, 1.0, 0.0)
+	flame.step(1.0 / 60.0)
+	_expect(flame.sv.render_target_update_mode == SubViewport.UPDATE_ALWAYS and flame.layer.visible, "fire renders its buffer")
+	flame.clear()
 	# Dragon's Breath and Flame Jet feed the shared flame only while on.
 	var breath: Node = load(DIR + "dragons_breath.gd").new()
 	breath.flame = flame

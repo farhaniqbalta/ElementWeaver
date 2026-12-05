@@ -1,13 +1,18 @@
 extends SceneTree
 ## Earth VFX (lab Earth 06, 07-12, 15, 16) headless checks:
 ## 1. Port: every copied effect builds and runs through its whole life without errors.
+## 2. Fields: Bastion, Fault, Cataclysm and Monument follow their live field records.
 
 const DIR := "res://vfx/earth/"
+const FX := preload("res://vfx/earth/earth_fx.gd")
+const NAMES := {0: "stone_bastion", 1: "fault_line", 2: "cataclysm", 3: "monument", 4: "monument_wall"}
+const IDLE := {"action": "", "t": 0, "pos": Vector2(600, 600), "prev": Vector2(600, 600), "aim": Vector2.RIGHT}
 var ok := true
 
 
 func _initialize() -> void:
 	await _check_port()
+	await _check_fields()
 	print("EARTH VFX %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -62,3 +67,92 @@ func _check_port() -> void:
 		"cataclysm erupts at field ages 1 + 18k (%s, %s, %s, %s)" % [seen[1], seen[19], seen[163], seen[180]])
 	await process_frame
 	stage.free()
+
+
+## One phenomena record (snapshot v8, stride 14).
+func _rec(index: int, def: int, pos: Vector2, age: float, remaining: float, angle := 0.0, prev := Vector2.INF) -> PackedFloat32Array:
+	if prev == Vector2.INF:
+		prev = pos
+	return PackedFloat32Array([index, 0, def, 0, pos.x, pos.y, prev.x, prev.y, 130, remaining, age, 0, angle, 80])
+
+
+func _game(node: Node3D, local: Vector3) -> Vector2:
+	var g := node.to_global(local)
+	return Vector2(g.x, g.z) * 64.0
+
+
+func _check_fields() -> void:
+	var fx: Node3D = FX.new()
+	root.add_child(fx)
+	await process_frame
+	_expect(is_equal_approx(FX.lab_tick(13, [[0, 0], [32, 13]]), 32.0) and is_equal_approx(FX.lab_tick(20, [[0, 0], [32, 13]]), 39.0)
+		and is_equal_approx(FX.lab_tick(11.5, [[0, 0], [10, 9], [56, 14]]), 33.0), "lab_tick maps beats, then 1:1")
+	# Bastion: the wall runs along the field line, centred on it; its age leads the field by 10.
+	var at := Vector2(900, 700)
+	var a := deg_to_rad(30.0)
+	var dir := Vector2.from_angle(a)
+	fx.update(_rec(0, 0, at, 20, 130, a), NAMES, IDLE, 100.0)
+	var wall: Node3D = fx.effect_for(Vector2i(0, 0))
+	if _expect(wall != null, "a bastion effect"):
+		_expect(_game(wall, Vector3(3.3, 0, 0)).distance_to(at + dir * 130) < 15 and _game(wall, Vector3(-3.3, 0, 0)).distance_to(at - dir * 130) < 15,
+			"wall spans the field (%s, %s)" % [_game(wall, Vector3(3.3, 0, 0)), _game(wall, Vector3(-3.3, 0, 0))])
+		_expect(is_equal_approx(wall._age * 60.0, 30.0), "wall age = field age + 10 (%s)" % (wall._age * 60.0))
+		fx.update(PackedFloat32Array(), NAMES, IDLE, 101.0)
+		_expect(fx.effect_for(Vector2i(0, 0)) == wall and wall._age * 60.0 >= 150.0, "early end: the wall collapses (%s)" % (wall._age * 60.0))
+		fx.update(PackedFloat32Array(), NAMES, IDLE, 180.0)
+		_expect(fx.count() == 0, "collapsed wall freed")
+	# Fault: only from the player's earth_fault, along the aim; two at once, two effects.
+	var caster := {"action": "earth_fault", "t": 13, "pos": Vector2(500, 500), "prev": Vector2(500, 500), "aim": Vector2.RIGHT}
+	var two := _rec(1, 1, Vector2(700, 500), 0, 45, 0.0)
+	two.append_array(_rec(2, 1, Vector2(700, 800), 0, 45, PI))
+	fx.update(two, NAMES, caster, 200.0)
+	_expect(fx.count() == 2, "two faults, two effects (%d)" % fx.count())
+	var fault: Node3D = fx.effect_for(Vector2i(1, 0))
+	if fault != null:
+		var near := _game(fault, Vector3(0, 0, fault.start_z))
+		var far := _game(fault, Vector3(0, 0, fault.start_z - fault.N * fault.SEG))
+		_expect(near.distance_to(Vector2(560, 500)) < 15 and far.distance_to(Vector2(840, 500)) < 15, "fault spans the rupture outward (%s, %s)" % [near, far])
+	fx.update(PackedFloat32Array(), NAMES, IDLE, 201.0)
+	_expect(fault != null and fault._age * 60.0 >= 135.0, "ended fault sinks")
+	fx.reset()
+	var ult := caster.duplicate()
+	ult.action = "ult_earth"
+	var seams := _rec(3, 1, Vector2(700, 500), 0, 45, 0.0)
+	fx.update(seams, NAMES, ult, 300.0)
+	seams.append_array(_rec(4, 1, Vector2(700, 500), 0, 45, PI / 2))
+	fx.update(seams, NAMES, caster, 300.0)
+	_expect(fx.count() == 0, "cataclysm fault lines are not E05 (%d)" % fx.count())
+	fx.update(seams, NAMES, caster, 301.0)
+	_expect(fx.count() == 0, "a rejected fault line stays rejected")
+	fx.reset()
+	# Cataclysm: eruption 0 on the aim line 120 px ahead, once the field is 1 tick old.
+	var aim := Vector2(1, 1).normalized()
+	fx.update(_rec(5, 2, at, 1, 179, aim.angle()), NAMES, IDLE, 400.0)
+	var cata: Node3D = fx.effect_for(Vector2i(5, 0))
+	if _expect(cata != null and cata.erupted() == 1, "cataclysm erupted once"):
+		var first: Node3D = cata.get_child(0)
+		_expect(Vector2(first.global_position.x, first.global_position.z).distance_to((at + aim * 120) / 64.0) < 0.3, "eruption 0 on the aim line")
+	fx.update(PackedFloat32Array(), NAMES, IDLE, 401.0)
+	fx.update(PackedFloat32Array(), NAMES, IDLE, 470.0)
+	_expect(fx.count() == 0, "cataclysm freed after its field")
+	# Monument: cast on the heavy, adopted by the field, settles, expires, freed.
+	var heavy := {"action": "earth_strike_heavy", "t": 0, "pos": Vector2(500, 500), "prev": Vector2(500, 500), "aim": Vector2.RIGHT}
+	fx.update(PackedFloat32Array(), NAMES, heavy, 500.0)
+	var drive: Node3D = fx.effect_for("heavy")
+	_expect(drive != null and drive._state == drive.RISING, "heavy raises the monument")
+	heavy.t = 12
+	fx.update(_rec(6, 3, Vector2(560, 500), 0, 120), NAMES, heavy, 512.0)
+	fx.update(_rec(6, 3, Vector2(580, 500), 1, 119), NAMES, IDLE, 513.0)
+	_expect(fx.effect_for(Vector2i(6, 0)) == drive and drive._state == drive.TRAVEL and fx.effect_for("heavy") == null, "the field adopts it and it travels")
+	_expect(drive != null and drive._pos.distance_to(Vector3(580, 0, 500) / 40.0) < 0.01, "travels with the record")
+	fx.update(_rec(6, 4, Vector2(900, 500), 0, 180), NAMES, IDLE, 560.0)
+	_expect(drive != null and drive._state == drive.WALL, "settles into the wall")
+	fx.update(PackedFloat32Array(), NAMES, IDLE, 561.0)
+	_expect(drive != null and drive._state == drive.COLLAPSE, "collapses when the wall ends")
+	fx.update(PackedFloat32Array(), NAMES, IDLE, 721.0)
+	_expect(fx.count() == 0, "monument freed")
+	# Reset empties everything.
+	fx.update(_rec(0, 0, at, 20, 130, a), NAMES, IDLE, 800.0)
+	fx.reset()
+	_expect(fx.count() == 0, "reset empties")
+	fx.free()

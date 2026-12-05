@@ -157,22 +157,20 @@ func _check_actions() -> void:
 		fx.update(none, NONE, _player("air_strike_heavy", t, at + Vector2(t * 4, 0), aim), 2000.0 + t)
 	_expect(breath._state == breath.LIVE, "committed at tick 8")
 	_expect(_game(breath._root, Vector3.ZERO).distance_to(at + Vector2(32, 0)) < 5, "it follows the player")
-	for t in range(9, 40):
+	# Held, the core pins the channel on tick 13; let go, the field ends as Active does (t 14)
+	# while the action runs on through recovery.
+	for t in range(9, 14):
 		fx.update(none, NONE, _player("air_strike_heavy", t, at, aim), 2000.0 + t)
-	fx.update(none, NONE, _player("", 0, at, aim), 2040.0)
-	_expect(breath._state == breath.DISPERSE, "release disperses")
-	fx.update(none, NONE, _player("", 0, at, aim), 2075.0)
-	fx.update(none, NONE, _player("", 0, at, aim), 2076.0)
-	_expect(fx.effect_for("breath") == null, "the dispersed torrent is freed")
-	# Released in its windup: still disperses.
-	for t in 5:
-		fx.update(none, NONE, _player("air_strike_heavy", t, at, aim), 2100.0 + t)
-	var early: Node3D = fx.effect_for("breath")
-	fx.update(none, NONE, _player("", 0, at, aim), 2105.0)
-	_expect(early != null and early._state == early.DISPERSE, "released in windup disperses")
-	fx.update(none, NONE, _player("", 0, at, aim), 2140.0)
-	fx.update(none, NONE, _player("", 0, at, aim), 2141.0)
-	_expect(fx.count() == 0, "and is freed (%d)" % fx.count())
+	for i in 20:
+		fx.update(none, NONE, _player("air_strike_heavy", 13, at, aim), 2014.0 + i)
+	_expect(breath._state == breath.LIVE, "held, the torrent streams")
+	fx.update(none, NONE, _player("air_strike_heavy", 14, at, aim), 2034.0)
+	_expect(breath._state == breath.DISPERSE, "disperses when Active ends (t 14)")
+	for t in range(15, 26):
+		fx.update(none, NONE, _player("air_strike_heavy", t, at, aim), 2020.0 + t)
+	fx.update(none, NONE, _player("", 0, at, aim), 2070.0)
+	fx.update(none, NONE, _player("", 0, at, aim), 2071.0)
+	_expect(fx.effect_for("breath") == null and _keys(fx, "breath").is_empty(), "the dispersed torrent is freed")
 	# Whirling Sphere: forms at the player, rides with the tick's velocity, tears apart after.
 	var p := at
 	for t in 10:
@@ -183,7 +181,11 @@ func _check_actions() -> void:
 	if _expect(sphere != null, "the dodge rides a sphere"):
 		_expect(_game(sphere._root, Vector3(0, -sphere.ball, 0)).distance_to(p) < 5, "the sphere under the rider")
 		_expect(sphere._vel.is_equal_approx(Vector2(0.07, 0)), "ride gets the tick's velocity (%s)" % sphere._vel)
-	fx.update(none, NONE, _player("", 0, p, Vector2.RIGHT), 3010.0)
+	# The lunge ends on tick 10; the dodge's recovery runs on without the ride.
+	fx.update(none, NONE, _player("air_dodge", 10, p, Vector2.RIGHT), 3010.0)
+	_expect(sphere != null and not sphere._riding, "the ride ends with the lunge (t 10)")
+	for t in range(11, 16):
+		fx.update(none, NONE, _player("air_dodge", t, p, Vector2.RIGHT), 3000.0 + t)
 	fx.update(none, NONE, _player("", 0, p, Vector2.RIGHT), 3022.0)
 	fx.update(none, NONE, _player("", 0, p, Vector2.RIGHT), 3023.0)
 	_expect(fx.count() == 0, "the sphere is freed after the dodge (%d)" % fx.count())
@@ -245,13 +247,14 @@ func _check_fields() -> void:
 		fx.update(PackedFloat32Array(), NAMES, idle, 506.0) # the gale is gone mid-carry
 		fx.update(PackedFloat32Array(), NAMES, idle, 580.0)
 		_expect(fx.count() == 0, "carry freed at its end (%d)" % fx.count())
-	# Carry without a target: the core's standalone gust at the aim point; the ribbon reaches it.
+	# Carry without a target: the core's standalone gust, select_range (300 px) along the aim
+	# from where the caster is on the active tick; the ribbon reaches it.
 	for t in 6:
-		var caster := _player("air_carry", t, Vector2(400, 400), Vector2.RIGHT)
-		caster.aim_point = Vector2(650, 380)
+		var caster := _player("air_carry", t, Vector2(400 + t * 3, 400), Vector2.RIGHT) # walking at 0.8
+		caster.aim_point = Vector2(550, 400) # a tap: half the point range, not where the gust is
 		fx.update(PackedFloat32Array(), NAMES, caster, 600.0 + t)
 	var lone: Node3D = fx.effect_for("carry:600")
 	var gust: PackedVector3Array = fx.effects["carry:600"].trail if lone != null else PackedVector3Array()
-	_expect(gust.size() == 16 and _game(lone, gust[15]).distance_to(Vector2(650, 380)) < 3 and _game(lone, gust[0]).distance_to(Vector2(650, 380)) < 3,
-		"carry without a target reaches the aim point")
+	_expect(gust.size() == 16 and _game(lone, gust[15]).distance_to(Vector2(712, 400)) < 3 and _game(lone, gust[0]).distance_to(Vector2(712, 400)) < 3,
+		"carry without a target reaches the core's gust (%s)" % (_game(lone, gust[15]) if gust.size() == 16 else Vector2.ZERO))
 	fx.free()

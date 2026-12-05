@@ -14,6 +14,10 @@ const LAB := 100.0 # px per unit of the lab's Air effects
 const STRIKES := {"air_strike_1": 0, "air_strike_2": 1, "air_strike_3": 2}
 const WINDUP := [3, 3, 5] # the strikes' first active tick: the veil's release
 const COMMIT := 8 # air_strike_heavy windup: the torrent commits
+# The core's wind stops when Active ends (heaven_breath is attached: sync_attached ends it;
+# the dodge's lunge stops), though the action runs on through recovery. Held, the core pins
+# the channel just before (heavy 13, dodge 9).
+const RELEASE := {"breath": 14, "sphere": 10}
 const FIELDS := {"cyclone": 0, "tempest": 2} # living_current move per field
 const TEMPEST_FIT := 260.0 / 420.0 # the tempest's radius over the lab storm's (4.2 units)
 # Carry (air_carry, manipulate.rs carry_targets): the pack's mobile on_carry fields within
@@ -36,7 +40,7 @@ func _ready() -> void:
 	add_child(air_root)
 
 
-## fields: the phenomena buffer; player: {action, t, pos, prev, aim, aim_point}; tick: sim tick + fraction.
+## fields: the phenomena buffer; player: {action, t, pos, prev, aim}; tick: sim tick + fraction.
 func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, tick: float) -> void:
 	var frac := tick - floorf(tick)
 	var fresh: bool = player.action != _act.action or player.t < _act.t
@@ -107,9 +111,11 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 				var t: float = lerpf(-e.node.GATHER[1], 0.0, e.game_t / CARRY_WINDUP) if e.game_t < CARRY_WINDUP else e.game_t - CARRY_WINDUP
 				if e.target == null and not e.picked and e.game_t >= CARRY_WINDUP:
 					e.picked = true
-					e.target = _carry_target(carryable, e.from, e.aim)
+					# The core captures from where the caster is now; with nothing to carry, its
+					# standalone gust lands select_range along the aim (manipulate.rs).
+					e.target = _carry_target(carryable, player.pos, e.aim)
 					if e.target == null:
-						e.history = [e.point] # the core's standalone gust at the aim point
+						e.history = [player.pos + e.aim * CARRY_RANGE]
 				if e.target != null and carryable.has(e.target) and floorf(tick) > e.seen_tick:
 					e.seen_tick = floorf(tick)
 					e.history.append(carryable[e.target])
@@ -146,7 +152,7 @@ func _strike(player: Dictionary, fresh: bool) -> void:
 ## the action's first tick, fed while it runs, released when it ends.
 func _channel(key: String, action: String, player: Dictionary, fresh: bool) -> void:
 	var e: Dictionary = effects.get(key, {})
-	if not e.is_empty() and (fresh or player.action != action):
+	if not e.is_empty() and (fresh or player.action != action or player.t >= RELEASE[key]):
 		effects.erase(key) # released: it disperses on its own, under a key of its own
 		effects["%s~%d" % [key, _act.serial]] = e
 		if key == "breath":
@@ -187,7 +193,7 @@ func _carry(player: Dictionary, fresh: bool) -> void:
 	node.rotation.y = -player.aim.angle()
 	air_root.add_child(node)
 	effects["carry:%d" % _act.start] = {"node": node, "kind": "carry", "last": _act.start + player.t, "serial": _act.serial,
-		"game_t": float(player.t), "from": player.pos, "aim": player.aim.normalized(), "point": player.aim_point, "target": null, "picked": false,
+		"game_t": float(player.t), "aim": player.aim.normalized(), "target": null, "picked": false,
 		"history": [], "seen_tick": -1.0, "trail": PackedVector3Array()}
 
 

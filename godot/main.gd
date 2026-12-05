@@ -66,12 +66,15 @@ var pad := preload("res://action_pad.gd").new()
 # Water 08 lab effect over the player's Water combo (presentation only); off with
 # the user arg --no-water-vfx.
 var water_vfx := not ("--no-water-vfx" in OS.get_cmdline_user_args())
+# Earth lab effects (design 2026-12-05-earth-vfx) on the same overlay; off with --no-earth-vfx.
+var earth_vfx := not ("--no-earth-vfx" in OS.get_cmdline_user_args())
 var water_view: CanvasLayer
 var field_names := {} # phenomenon def -> name
 var water_caster := Vector2.ZERO # last known player position, kept when the player is gone
 var crest_hidden := false # tide_crest placeholder hidden while the Water 08 breaker shows
 # Drawn by the W04-W06 effects while they are on (their fields still act).
 const WATER_VFX_FIELDS := ["spring_pool", "rain_pool", "flood_water", "torrent", "wake", "ski_pool"]
+const EARTH_VFX_FIELDS := ["stone_bastion", "fault_line", "cataclysm", "crater", "monument", "monument_wall"]
 var water_chain = preload("res://vfx/water/water_chain.gd").new()
 var water_tick_frac := 0.0
 var feedback := preload("res://feedback.gd").new()
@@ -218,9 +221,11 @@ func _ready() -> void:
 
 	fixtures = sim.encounter_names()
 	pressures = sim.pressure_names()
-	if water_vfx:
+	if water_vfx or earth_vfx:
 		water_view = preload("res://vfx/water/water_view.gd").new()
 		add_child(water_view) # before the UI layer: drawn under the HUD
+		if earth_vfx:
+			water_view.enable_earth()
 	_build_ui()
 	var names := PackedStringArray()
 	for i in sim.slot_count():
@@ -328,6 +333,7 @@ func _update_water(delta: float) -> void:
 	var t := 0
 	var aim := Vector2.RIGHT
 	var at := Vector2.ZERO
+	var prev := Vector2.ZERO
 	var aim_point := Vector2.ZERO
 	for i in last_ints.size() / INT_STRIDE:
 		var o := i * INT_STRIDE
@@ -339,17 +345,21 @@ func _update_water(delta: float) -> void:
 		var f := i * FLOAT_STRIDE
 		aim = Vector2(last_floats[f + 8], last_floats[f + 9])
 		at = Vector2(last_floats[f], last_floats[f + 1])
+		prev = Vector2(last_floats[f + 2], last_floats[f + 3])
 		water_caster = Vector2(last_floats[f + 2], last_floats[f + 3]).lerp(at, water_tick_frac)
 		aim_point = at + aim.normalized() * last_floats[f + 10] # reach: the point-aim distance
 		break
-	var state: Dictionary = water_chain.step(action, t, sim.tick() + water_tick_frac, aim)
 	camera.force_update_scroll() # the camera applies this frame's position only after main's _process
 	water_view.sync_camera(get_viewport().get_canvas_transform(), get_viewport_rect().size, get_window().size)
-	water_view.show_chain(state, water_caster)
-	if water_view.breaker_visible() != crest_hidden: # the crest still hits after its breaker is gone
-		crest_hidden = not crest_hidden
-		_set_field_styles()
-	water_view.show_fields(feedback.fields, field_names, {"action": action, "t": t, "pos": at, "aim_point": aim_point}, sim.tick() + water_tick_frac)
+	var tick: float = sim.tick() + water_tick_frac
+	if water_vfx:
+		water_view.show_chain(water_chain.step(action, t, tick, aim), water_caster)
+		if water_view.breaker_visible() != crest_hidden: # the crest still hits after its breaker is gone
+			crest_hidden = not crest_hidden
+			_set_field_styles()
+		water_view.show_fields(feedback.fields, field_names, {"action": action, "t": t, "pos": at, "aim_point": aim_point}, tick)
+	if earth_vfx:
+		water_view.show_earth(feedback.fields, field_names, {"action": action, "t": t, "pos": at, "prev": prev, "aim": aim}, tick)
 
 
 func _set_field_styles() -> void:
@@ -396,7 +406,7 @@ func _set_field_styles() -> void:
 			# wet = blue ripple; mobile-only / untagged (crosswind, bolts) = pale cyan.
 			colors.append(Color(0.3, 0.6, 1.0) if wet else Color(0.75, 0.95, 1.0))
 			kinds.append(1.0)
-		if water_vfx and info.name in WATER_VFX_FIELDS:
+		if (water_vfx and info.name in WATER_VFX_FIELDS) or (earth_vfx and info.name in EARTH_VFX_FIELDS):
 			colors[-1].a = 0.0
 		def += 1
 	sim.set_field_styles(colors, kinds)

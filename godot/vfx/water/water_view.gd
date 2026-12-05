@@ -7,12 +7,14 @@ extends CanvasLayer
 const FX := preload("res://vfx/water/water_fx.gd")
 const PX := 64.0
 const FIELDS := preload("res://vfx/water/water_fields.gd")
+const EARTH := preload("res://vfx/earth/earth_fx.gd")
 
 var viewport := SubViewport.new()
 var camera := Camera3D.new()
 var rect := TextureRect.new()
 var fx: Node3D
 var fields: Node3D = FIELDS.new()
+var earth: Node3D # the Earth effects (earth_fx.gd), when enabled
 
 
 func _ready() -> void:
@@ -80,7 +82,7 @@ func breaker_visible() -> bool:
 
 ## Renders only while something is live.
 func _set_live() -> void:
-	var live: bool = fx != null or fields.count() > 0
+	var live: bool = fx != null or fields.count() > 0 or (earth != null and earth.count() > 0)
 	rect.visible = live
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if live else SubViewport.UPDATE_DISABLED
 
@@ -97,6 +99,20 @@ func reset() -> void:
 		fx.free()
 		fx = null
 	fields.reset()
+	if earth != null:
+		earth.reset()
+	_set_live()
+
+
+## The Earth effects share this overlay (one 3D render for every element).
+func enable_earth() -> void:
+	earth = EARTH.new()
+	viewport.add_child(earth)
+
+
+## Earth from the phenomena buffer and the player's record; player: {action, t, pos, prev, aim}.
+func show_earth(records: PackedFloat32Array, names: Dictionary, player: Dictionary, tick: float) -> void:
+	earth.update(records, names, player, tick)
 	_set_live()
 
 

@@ -14,7 +14,7 @@ func _initialize() -> void:
 	main = load("res://main.tscn").instantiate()
 	root.add_child(main)
 	await _frames(3)
-	if main.sim.element_name(main.sim.player_active_element()) != "water":
+	if main.sim.player_elements()[main.sim.player_active_element()] != "water": # loadout index
 		main.sim.submit_cycle_element()
 	await _frames(2)
 	await _check_camera()

@@ -19,6 +19,18 @@ Owner review after playing with effects on ([M61-D16](../design-decisions.md#m61
 - **Existing trap on `main`:** a wall close to the arena edge could push a leap outward, and the edge clamp put the body back inside the wall (16–19 of 60 tries with the old jump). The longer jump hit it far more often. Walls now push toward the arena side, and a leap's landing tick repeats the push-out until clear.
 - **Water Ski effect:** it drew only during the dodge's wind-up, which the held glide no longer has. Caught by screenshot; `water_main_test` now covers a held glide.
 
+## Final review (one fresh reviewer)
+
+Fixed, each with a test that failed first:
+
+- **Critical:** the wall-edge fix applied to all movement, so a body walking along the arena edge passed through a wall's end. It now applies only when a leap lands, and only beside a wall.
+- The Water Ski effect restarted for one frame at the end of every dodge.
+- An action with no active phase lost its outputs.
+- A leap among several walls could still end inside one: it now takes the nearest clear spot.
+- The two new pack keys are in the [pack contract](../contracts/gameplay-pack-v4.md).
+
+Deferred minors: the pawn's ground shadow rises with it; `leaves` validation does not reject a permanent or solid child, a parent with `settle`, or an `emit` child that leaves; the left ground can sit partly outside the arena or against a wall; its spawn event has no parent; no test for a wave broken by a rising wall, blocked, or carried.
+
 ## Differences from the design
 
 - The design said "180 px instead of 90". 90 was the lunge alone; with the slide the old dodge travelled 145 px, so the new jump targets about 245 px.

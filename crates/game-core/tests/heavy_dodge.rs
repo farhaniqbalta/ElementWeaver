@@ -808,3 +808,59 @@ fn earth_dodge_never_lands_stuck_between_a_wall_and_the_edge() {
         assert!(in_arena(&w, p), "from {from}");
     }
 }
+
+/// Walls keep blocking a body that walks along the arena edge into a wall's end, or into
+/// the narrowing wedge a tilted wall makes with the edge.
+#[test]
+fn walls_beside_the_arena_edge_still_block_walking() {
+    for angle in [0.0f32, 0.35] {
+        let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
+        let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
+        let p = w.spawn_actor(pack.archetype("player").unwrap(), Vec2::new(16.0, 640.0));
+        wall_at(&mut w, Vec2::new(165.0, 800.0), angle);
+        for _ in 0..140 {
+            cmd(&mut w, p, CommandKind::Move { x: 0.0, y: 1.0 });
+            w.step();
+        }
+        let y = w.entity(p).unwrap().pos.y;
+        assert!(y < 800.0, "angle {angle}: walked through the wall to y {y}");
+    }
+}
+
+/// Whatever walls meet around the landing point, a leap ends outside all of them.
+#[test]
+fn earth_dodge_lands_clear_among_several_walls() {
+    let (_, _, start) = world("earth");
+    let aim = Vec2::new(-0.908, -0.419);
+    let (mut w, p, _) = world("earth");
+    wall_at(&mut w, Vec2::new(1037.9, 804.5), 1.339);
+    wall_at(&mut w, Vec2::new(919.1, 968.0), 2.307);
+    wall_at(&mut w, Vec2::new(1067.8, 982.4), 0.078);
+    w.step();
+    tap(&mut w, p, "dodge", aim);
+    steps(&mut w, 40);
+    clear_of_walls(&w, p).unwrap_or_else(|e| panic!("from {start:?}: {e:?}"));
+    assert!(in_arena(&w, p));
+}
+
+/// An action with no active phase still fires its outputs.
+#[test]
+fn outputs_of_an_action_without_an_active_phase_fire() {
+    let mut json: serde_json::Value = serde_json::from_str(SHIPPED).unwrap();
+    let dodge = json["actions"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|a| a["id"] == "dodge")
+        .unwrap();
+    assert_eq!(dodge["active"], 0);
+    dodge["outputs"] = serde_json::json!([{ "spawn": "heat_patch", "at": "actor" }]);
+    let pack = Arc::new(Pack::from_json(&json.to_string()).unwrap());
+    let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
+    let start = w.map().unwrap().player_start;
+    let p = w.spawn_actor(pack.archetype("player").unwrap(), start);
+    w.set_loadout(p, &[pack.element("fire").unwrap()]);
+    tap(&mut w, p, "dodge", EAST);
+    steps(&mut w, 4);
+    assert_eq!(named(&w, "heat_patch").len(), 1);
+}

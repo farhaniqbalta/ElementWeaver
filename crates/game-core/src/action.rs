@@ -820,9 +820,9 @@ pub(crate) fn build_actions(
                     "{at}: outputs[{oi}]: attach needs speed 0, at \"actor\" and count 1"
                 ));
             }
-            if o.after_active && (o.attach || a.recovery == 0) {
+            if o.after_active && (o.attach || a.active == 0 || a.recovery == 0) {
                 errors.push(format!(
-                    "{at}: outputs[{oi}]: after_active needs a recovery phase and no attach"
+                    "{at}: outputs[{oi}]: after_active needs active and recovery phases and no attach"
                 ));
             }
             if let Some(d) = p.map(|i| &phenomena[i]).filter(|_| o.attach) {
@@ -995,8 +995,8 @@ pub struct ActionInstance {
     /// Chain position this instance plays (equals `action` unless it is an element
     /// variant): combo continuation follows the base chain across element swaps.
     pub base: ActionId,
-    /// Outputs have been emitted (once, at the start of the active phase; again on
-    /// channel ticks with `emit_every`).
+    /// Outputs due now have been emitted: at the start of the active phase, again on
+    /// channel ticks with `emit_every`, and once more on leaving it for `after_active`.
     pub outputs_done: bool,
     /// Ticks spent held on the channel tick (M6.1b). One per tick: a u32 wraps only
     /// after ~2.27 years held at 60 Hz, so no saturation (overflow policy, PR #18).

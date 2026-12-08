@@ -637,11 +637,10 @@ impl World {
             e.pos += e.vel * DT;
             keep_in_bounds(e, w, h, true);
             if !passing {
-                // A leap lands among whatever it crossed: walls meeting each other or the
-                // edge take several passes, and it must not end inside one.
-                for _ in 0..if landing { 32 } else { 1 } {
-                    push_out_of(e, &colliders, true, (w, h));
-                    keep_in_bounds(e, w, h, false);
+                if landing {
+                    land_clear(e, &colliders, (w, h));
+                } else {
+                    push_out_of(e, &colliders, true);
                 }
             }
             // While acting, facing stays on the action's aim.
@@ -657,7 +656,7 @@ impl World {
         if !colliders.is_empty() {
             for e in self.entities.iter_mut() {
                 if collision_mode(&pack, e) != Collide::Pass {
-                    push_out_of(e, &colliders, false, (w, h));
+                    push_out_of(e, &colliders, false);
                 }
                 keep_in_bounds(e, w, h, false);
             }
@@ -993,7 +992,8 @@ impl World {
             }
             c.outputs_done = true;
             let again = c.ct > 0; // channel re-emission: attached outputs fire once only
-            let after = c.t >= def.windup + def.active; // re-armed on leaving active
+                                  // re-armed on leaving active; an action with no active phase has none to leave
+            let after = def.active > 0 && c.t >= def.windup + def.active;
             if def.manipulate.is_some() && !after {
                 manips.push((
                     actor,
@@ -1887,15 +1887,55 @@ fn after_stats_change(e: &mut Entity) -> f32 {
     e.radius()
 }
 
+/// A leap lands among whatever it crossed and must not end inside any of it: push out until
+/// clear (walls meeting each other or the edge take several passes), and if that cannot
+/// settle, take the nearest clear spot on widening rings.
+fn land_clear(e: &mut Entity, colliders: &[Collider], (w, h): (f32, f32)) {
+    let r = e.radius();
+    let clear = |p: Vec2| {
+        (r..=w - r).contains(&p.x)
+            && (r..=h - r).contains(&p.y)
+            && colliders
+                .iter()
+                .all(|c| c.push_out(p, r).is_none_or(|d| d.length_squared() < 0.25))
+    };
+    for _ in 0..32 {
+        for c in colliders {
+            if let Some(d) = c.push_out_within(e.pos, r, w, h) {
+                e.pos += d;
+                let n = d.normalize_or(Vec2::ZERO);
+                e.vel -= n * e.vel.dot(n).min(0.0);
+            }
+        }
+        keep_in_bounds(e, w, h, false);
+        if clear(e.pos) {
+            return;
+        }
+    }
+    let from = e.pos;
+    let spot = (1..=50).find_map(|ring| {
+        (0..32)
+            .map(|k| {
+                from + Vec2::from_angle(k as f32 * std::f32::consts::TAU / 32.0)
+                    * (ring as f32 * 6.0)
+            })
+            .find(|&p| clear(p))
+    });
+    if let Some(p) = spot {
+        e.pos = p;
+        e.vel = Vec2::ZERO;
+    }
+}
+
 /// Push a non-static actor out of static colliders. With `react`, steered actors lose
 /// the velocity component into the surface and ballistic ones reflect it.
-fn push_out_of(e: &mut Entity, colliders: &[Collider], react: bool, (w, h): (f32, f32)) {
+fn push_out_of(e: &mut Entity, colliders: &[Collider], react: bool) {
     if e.motion == Motion::Static {
         return;
     }
     let r = e.radius();
     for c in colliders {
-        if let Some(d) = c.push_out_within(e.pos, r, w, h) {
+        if let Some(d) = c.push_out(e.pos, r) {
             e.pos += d;
             let n = d.normalize_or(Vec2::ZERO);
             let into = e.vel.dot(n);

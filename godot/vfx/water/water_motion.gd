@@ -39,7 +39,7 @@ func update(records: PackedFloat32Array, names: Dictionary, player: Dictionary, 
 		raging.channel_end()
 		_heavy = -1
 
-	var dodge: bool = player.action == "water_dodge" and player.phase == 1
+	var dodge: bool = player.action == "water_dodge" and player.phase != 3 # gliding; 3 = recovery
 	if dodge:
 		_ensure_ski()
 		if player.serial != _dodge:

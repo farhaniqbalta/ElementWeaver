@@ -3,6 +3,7 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, blend_mix;
 
 #include "res://vfx/water/noise.gdshaderinc"
+#include "res://vfx/water/storm/lump.gdshaderinc"
 
 uniform float flow = 0.0;
 uniform float amount = 0.0;
@@ -18,6 +19,7 @@ void vertex() {
 	vec3 home = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz - NODE_POSITION_WORLD;
 	float turn = flow * 0.0022 * (1.2 - length(home.xz) / 5.0);
 	vec2 xz = mat2(vec2(cos(turn), sin(turn)), vec2(-sin(turn), cos(turn))) * home.xz;
+	xz *= storm_lump(xz, flow);
 	vec3 centre = NODE_POSITION_WORLD + vec3(xz.x * spread, home.y + sin(flow * 0.025 + seed * 20.0) * 0.08, xz.y * spread);
 	float size = INSTANCE_CUSTOM.x * (0.55 + 0.45 * min(spread, 1.0)) * (1.0 + 0.06 * sin(flow * 0.031 + seed * 40.0));
 	vec3 world = centre + INV_VIEW_MATRIX[0].xyz * VERTEX.x * size * 1.35 + INV_VIEW_MATRIX[1].xyz * VERTEX.y * size * 0.9;

@@ -1,4 +1,5 @@
-// Floor water: wet smear under the current, breaker wake, the real wake field and the hit-shape guide.
+// Floor water: wet smear under the current, breaker wake and the hit-shape guide.
+// The wake field itself is drawn by water_fields.gd when the core creates it (M6.1d).
 // p is the aim frame in units (1 unit = 64 lab px).
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, blend_mix;
@@ -9,7 +10,6 @@ uniform vec2 trail[12]; // the airborne current seen from above
 uniform float shade = 0.0;
 uniform float front = 0.0; // breaker leading edge, units
 uniform float surge = 0.0; // cosmetic wash behind the breaker
-uniform float field = 0.0; // the real wake: circle r 40 px at 200 px
 uniform float flow = 0.0;
 uniform vec4 arc = vec4(0.0); // guide: range, half angle, centre angle (radians), on
 uniform vec3 disc = vec3(0.0); // guide: centre x, radius, on
@@ -44,19 +44,6 @@ void fragment() {
 	float boil = (1.0 - smoothstep(0.25, 0.7, length((p - vec2(front - 0.35, 0.15)) * vec2(0.85, 0.55)) + (fine - 0.5) * 0.9)) * surge * step(front, 7.3);
 	col = mix(col, vec3(0.88, 0.97, 1.0), smoothstep(0.35, 0.65, fine + boil * 0.3) * boil);
 	alpha = max(alpha, boil * 0.9);
-
-	// the field: a still, deep, irregular puddle with a broken foam shoreline (no ring), circle r about 40 px
-	vec2 q = p - vec2(200.0 / 64.0, 0.0);
-	float warped = length(q) + (fbm(vec3(q * 4.5, 7.0)) - 0.5) * 0.34 + (fbm(vec3(q * 11.0, 3.0)) - 0.5) * 0.1;
-	float edge = 40.0 / 64.0;
-	float pool = (1.0 - smoothstep(edge - 0.03, edge + 0.03, warped)) * field;
-	float swirl = fbm(vec3(q * 3.0 + vec2(flow * 0.006, 0.0), flow * 0.012));
-	float glint = (1.0 - smoothstep(0.0, 0.03, abs(fbm(vec3(q * 5.0 + swirl * 2.0, flow * 0.02)) - 0.5))) * 0.45;
-	float shore = smoothstep(edge - 0.16, edge - 0.02, warped) * smoothstep(0.42, 0.62, fbm(vec3(q * 9.0, flow * 0.03)));
-	vec3 water = mix(vec3(0.008, 0.12, 0.24), vec3(0.02, 0.28, 0.40), swirl);
-	water = mix(water, vec3(0.40, 0.78, 0.86), max(glint, shore * 0.8));
-	col = mix(col, water, pool);
-	alpha = max(alpha, pool * 0.88);
 
 	if (arc.w > 0.0 || disc.z > 0.0) {
 		float line = 0.0;

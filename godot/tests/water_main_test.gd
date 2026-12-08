@@ -133,9 +133,12 @@ func _check_motion() -> void:
 
 	var dodge := _slot("dodge")
 	main.sim.submit_slot_press(dodge, Vector2.RIGHT)
-	main.sim.submit_slot_release(dodge)
 	await _frames(6)
 	if _expect(motion.ski != null and motion.ski._riding, "water dodge rides the sheet"):
+		await _frames(30) # M6.1d: a held glide
+		_expect(motion.ski._riding and (main.water_view.rect.visible or main.water_view.ground_rect.visible), "still riding and drawing while held")
+		_expect(motion.ski._pools.is_empty(), "no pool while gliding")
+		main.sim.submit_slot_release(dodge)
 		await _frames(38)
 		var pools: Dictionary = motion.ski._pools
 		if _expect(pools.size() == 1, "dodge leaves one live pool"):

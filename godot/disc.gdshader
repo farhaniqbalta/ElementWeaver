@@ -2,7 +2,14 @@
 shader_type canvas_item;
 render_mode skip_vertex_transform;
 
+uniform sampler2D cover_bounds : filter_nearest, repeat_disable;
+uniform int cover_count;
+uniform vec2 ground_axis;
+uniform vec2 cover_heights;
+
 varying vec2 facing;
+varying vec2 view_position;
+varying flat float pawn_depth;
 
 void vertex() {
 	vec2 ground = MODEL_MATRIX[3].xy;
@@ -10,6 +17,44 @@ void vertex() {
 	float diameter = length(vec2(MODEL_MATRIX[0].x, MODEL_MATRIX[1].x));
 	facing = normalize(MODEL_MATRIX[0].xy * vec2(1.0, 2.0));
 	VERTEX = ground + vec2((UV.x - 0.5) * 1.24, UV.y * 1.55 - 1.23) * diameter;
+	view_position = VERTEX;
+	pawn_depth = ground.y;
+}
+
+// Intersect this view column with each ground footprint along (+x, +y).
+// Its projected silhouette extends from the back edge minus height to the front edge.
+bool behind_cover(float depth) {
+	float column = view_position.x / ground_axis.x;
+	vec2 ray = vec2(column, -column) * 0.5;
+	float depth_scale = 2.0 * ground_axis.y;
+	for (int i = 0; i < cover_count; i++) {
+		vec4 bounds = texelFetch(cover_bounds, ivec2(i, 0), 0);
+		float back;
+		float front;
+		float height;
+		if (bounds.w < 0.0) {
+			float radius = bounds.z;
+			float lateral = view_position.x - ground_axis.x * (bounds.x - bounds.y);
+			if (abs(lateral) >= radius) {
+				continue;
+			}
+			float center = ground_axis.y * (bounds.x + bounds.y);
+			float half_depth = sqrt(radius * radius - lateral * lateral) * (ground_axis.y / ground_axis.x);
+			back = center - half_depth;
+			front = center + half_depth;
+			height = cover_heights.y;
+		} else {
+			vec2 lo = bounds.xy - ray;
+			vec2 hi = bounds.zw - ray;
+			back = max(lo.x, lo.y) * depth_scale;
+			front = min(hi.x, hi.y) * depth_scale;
+			height = cover_heights.x;
+		}
+		if (back <= front && depth < front && view_position.y >= back - height && view_position.y <= front) {
+			return true;
+		}
+	}
+	return false;
 }
 
 void fragment() {
@@ -28,5 +73,9 @@ void fragment() {
 	float mark = 1.0 - smoothstep(0.04, 0.12, distance(footprint, facing * 0.43));
 	vec3 base = mix(vec3(0.025, 0.041, 0.058), rgb * 1.2, mark);
 	float alpha = max(pawn, max(shadow * 0.59, mark));
+	float depth = pawn > 0.0 ? pawn_depth : view_position.y;
+	if (alpha <= 0.0 || behind_cover(depth)) {
+		discard;
+	}
 	COLOR = vec4(mix(base, painted, pawn), COLOR.a * alpha);
 }

@@ -15,20 +15,20 @@ var _stage := 0 # 1..3 while a strike of this chain runs; 0 once the chain stopp
 var _last := 3
 var _first := 1
 var _clock := 0.0
-var _prev_t := -1
+var _serial := -1 # the strike instance (the core's serial) running
 var _aim := Vector2.RIGHT
 var _stopped_at := 0.0 # game tick when the chain stopped
 var _stopped_clock := 0.0
 
 
 ## action: the player's current action name ("" for none); t: tick within it; tick: game
-## tick including the frame's fraction; aim: the action's aim.
-func step(action: String, t: int, tick: float, aim: Vector2) -> Dictionary:
+## tick including the frame's fraction; aim: the action's aim; serial: the core's instance id.
+func step(action: String, t: int, tick: float, aim: Vector2, serial: int) -> Dictionary:
 	var n := NAMES.find(action) + 1
 	var started := false
 	var frac := tick - floorf(tick)
 	if n > 0:
-		var fresh := not _active or _stage == 0 or n < _stage or (n == _stage and t < _prev_t)
+		var fresh := not _active or _stage == 0 or n < _stage or (n == _stage and serial != _serial)
 		if fresh:
 			_active = true
 			started = true
@@ -46,7 +46,7 @@ func step(action: String, t: int, tick: float, aim: Vector2) -> Dictionary:
 		if n < 3:
 			target = minf(target, CHAIN[n]) # wait at the next stage's start
 		_clock = maxf(_clock, target) # never back, even through hitstop's repeated tick
-		_prev_t = t
+		_serial = serial
 	elif _active:
 		if _stage > 0:
 			_last = _stage

@@ -73,6 +73,36 @@ pub struct Field {
     pub hit: Vec<EntityId>,
     /// Follows its caster's active action (M6.1b `attach`); ends when that action does.
     pub attached: bool,
+    /// A projectile stopped at a wall or the arena edge; it ends as `FieldEnd::Blocked`.
+    /// Presentation provenance only: never read by a rule, not hashed.
+    pub stopped: bool,
+}
+
+/// Why a field ended (`Event::FieldEnded`); the contract's code is the discriminant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum FieldEnd {
+    /// Its lifetime ran out.
+    Expired = 0,
+    /// A projectile spent on what it hit.
+    Hit = 1,
+    /// A projectile that stopped at a wall or the arena edge, then ran out.
+    Blocked = 2,
+    /// Used up by a reaction (including a transform, which keeps the id) or a Manipulate.
+    Consumed = 3,
+    /// Replaced: displaced by its owner's newer field, or settled into another field.
+    Replaced = 4,
+    /// A projectile broken by a wall rising over it.
+    Broken = 5,
+    /// An attached field whose caster's action ended.
+    Detached = 6,
+}
+
+impl FieldEnd {
+    /// The v5 `consumed` flag: reactions, manipulation and projectile hits.
+    pub fn consumed(self) -> bool {
+        matches!(self, FieldEnd::Hit | FieldEnd::Consumed | FieldEnd::Broken)
+    }
 }
 
 /// Default hit limit of a piercing wave (`projectile.max_hits`); it ends at the limit.
@@ -276,7 +306,7 @@ impl World {
             return None;
         }
         for id in displaced {
-            self.end_field(id, false);
+            self.end_field_as(id, FieldEnd::Replaced);
         }
         if self.fields.len() >= self.field_cap(source) {
             self.refused_fields += 1;
@@ -309,8 +339,14 @@ impl World {
             push: 0.0,
             hit: Vec::new(),
             attached: false,
+            stopped: false,
         });
-        self.events.push(Event::FieldSpawned { field: id, def });
+        self.events.push(Event::FieldSpawned {
+            field: id,
+            def,
+            action: self.spawning_action,
+            parent: self.spawning_parent,
+        });
         if solid {
             self.clear_rising_wall(shape, pos, angle, origin.owner);
         }
@@ -377,7 +413,7 @@ impl World {
             .map(|(id, _)| id)
             .collect();
         for id in broken {
-            self.end_field(id, true);
+            self.end_field_as(id, FieldEnd::Broken);
         }
         let owner_pos = self.entities.get(owner).map(|e| e.pos);
         let (a, b, half) = shape.core(pos, angle);
@@ -565,19 +601,35 @@ impl World {
             credited: f.credited,
             lineage: f.lineage,
         };
-        self.end_field(id, false);
+        self.end_field_as(id, FieldEnd::Replaced);
         if !blocked {
+            self.spawning_parent = Some(id);
             self.spawn_field_oriented(into, pos, angle, origin);
+            self.spawning_parent = None;
         }
     }
 
+    /// Remove a field from outside the rules (tests, tools): consumed or expired.
     pub fn end_field(&mut self, id: FieldId, consumed: bool) -> bool {
+        self.end_field_as(
+            id,
+            if consumed {
+                FieldEnd::Consumed
+            } else {
+                FieldEnd::Expired
+            },
+        )
+    }
+
+    pub(crate) fn end_field_as(&mut self, id: FieldId, reason: FieldEnd) -> bool {
         match self.fields.remove(id) {
             Some(f) => {
                 self.events.push(Event::FieldEnded {
                     field: id,
                     def: f.def,
-                    consumed,
+                    consumed: reason.consumed(),
+                    reason,
+                    pos: f.pos,
                 });
                 true
             }
@@ -759,6 +811,7 @@ impl World {
             let walled = def.source && def.projectile.is_some() && f.pos != to;
             if walled {
                 f.remaining = f.remaining.min(2);
+                f.stopped = true;
             }
             // A projectile that reaches a wall stops there; like the arena edge, it lives
             // one more tick so this tick's hits still land.
@@ -769,6 +822,7 @@ impl World {
             {
                 f.vel = Vec2::ZERO;
                 f.remaining = f.remaining.min(2);
+                f.stopped = true;
             }
             f.age += 1;
             for rule in def.emit.iter().filter(|_| !walled) {
@@ -822,7 +876,15 @@ impl World {
             }
         }
         for id in expired {
-            self.end_field(id, false);
+            let stopped = self.fields.get(id).is_some_and(|f| f.stopped);
+            self.end_field_as(
+                id,
+                if stopped {
+                    FieldEnd::Blocked
+                } else {
+                    FieldEnd::Expired
+                },
+            );
         }
         // Emitter output, after expiry (freed slots are usable): child, then burst.
         for e in emissions {
@@ -966,7 +1028,7 @@ impl World {
                         settling.push(fid);
                     }
                 } else {
-                    self.end_field(fid, true);
+                    self.end_field_as(fid, FieldEnd::Hit);
                 }
             }
         }

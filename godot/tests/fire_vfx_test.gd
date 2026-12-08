@@ -147,12 +147,19 @@ func _fx_stage() -> Node3D:
 	return fx
 
 
-func _player(action: String, t: int, pos := Vector2(300, 200), aim := Vector2.RIGHT, prev := Vector2.ZERO) -> Dictionary:
-	return {"action": action, "t": t, "pos": pos, "prev": pos if prev == Vector2.ZERO else prev, "aim": aim, "aim_point": pos + aim * 200.0}
+var _ser := 0 # the core's action-instance serial (contract v9)
+
+
+func _player(action: String, t: int, pos := Vector2(300, 200), aim := Vector2.RIGHT, prev := Vector2.ZERO, manips := [], spawned := {}) -> Dictionary:
+	return {"action": action, "t": t, "pos": pos, "prev": pos if prev == Vector2.ZERO else prev, "aim": aim, "aim_point": pos + aim * 200.0,
+		"serial": _ser if action != "idle" else -1, "manips": manips, "spawned": spawned, "ended": {}}
 
 
 ## Runs one action from t0 to t1 (one game tick each), then idle frames; records come from rec(t).
+## A run from tick 0 is a new action instance.
 func _run(fx: Node3D, action: String, t0: int, t1: int, pos := Vector2(300, 200), aim := Vector2.RIGHT, rec := Callable()) -> void:
+	if t0 == 0:
+		_ser += 1
 	for t in range(t0, t1 + 1):
 		_tick += 1.0
 		fx.update(rec.call(t) if rec.is_valid() else PackedFloat32Array(), NAMES, _player(action, t, pos, aim), _tick)
@@ -189,7 +196,7 @@ func _check_actions() -> void:
 	# Hitstop: the action's tick holds while the game's runs; one instance, and its clock holds.
 	fx.reset()
 	_run(fx, "fire_strike_1", 0, 2)
-	for i in 3:
+	for i in 3: # same instance
 		_tick += 1.0
 		fx.update(PackedFloat32Array(), NAMES, _player("fire_strike_1", 2), _tick)
 	_expect(_keys(fx, "combo:").size() == 1 and fx.flame.balls.is_empty(), "hitstop holds the combo clock")
@@ -217,23 +224,21 @@ func _check_actions() -> void:
 			n += 1
 	crest /= maxi(n, 1)
 	_expect(n > 5 and crest.distance_to(Vector2(-200, 50)) < 160.0 and (crest - Vector2(-200, 50)).dot(Vector2.DOWN) > 0.0, "F02 crest around the caster (%d, %s)" % [n, crest])
-	# F03: the fused ball follows the fire_wave and blooms where the wave ends.
+	# F03: the fused ball follows the fire_wave its strike spawned (contract v9) and blooms
+	# where the wave ends; another wave in an earlier slot (a carried one) is not it.
 	fx.reset()
 	var wave := func(t: int) -> PackedFloat32Array:
 		var age := t - 6 if t < 1000 else t - 1000 + 14
 		if t < 6 or age >= 36:
 			return PackedFloat32Array()
-		var r := PackedFloat32Array()
-		r.resize(14)
-		r[0] = 3
-		r[1] = 1
-		r[2] = 7
-		r[4] = 300.0 + 130.0 + 8.0 * age
-		r[5] = 200.0
-		r[9] = 36 - age
-		r[10] = age
+		var r := _rec(2, 7, Vector2(300.0 + 8.0 * age, 600.0), age, 0.0, Vector2.ZERO, 0.0, 36) # the decoy
+		r.append_array(_rec(3, 7, Vector2(300.0 + 130.0 + 8.0 * age, 200.0), age, 0.0, Vector2.ZERO, 0.0, 36))
 		return r
-	_run(fx, "fire_strike_3", 0, 19, Vector2(300, 200), Vector2.RIGHT, wave)
+	_ser += 1
+	for t in 20:
+		_tick += 1.0
+		var born := {Vector2i(3, 1): {"action": _ser, "parent": Vector2i(-1, -1), "mine": true}} if t == 6 else {}
+		fx.update(wave.call(t), NAMES, _player("fire_strike_3", t, Vector2(300, 200), Vector2.RIGHT, Vector2.ZERO, [], born), _tick)
 	_idle(fx, 40, wave)
 	var end := _px(fx.flame.last_bloom)
 	_expect(end.distance_to(Vector2(300 + 130 + 8 * 35, 200)) < 40.0, "F03 blooms where the wave ends (%s)" % end)
@@ -254,6 +259,7 @@ func _check_actions() -> void:
 	_expect(not fx.effects.has("breath"), "the torrent ends with Active")
 	# Dodge: jets opposite the travel from tick 0, cut at the lunge's end (8).
 	fx.reset()
+	_ser += 1
 	for t in 8:
 		_tick += 1.0
 		fx.update(PackedFloat32Array(), NAMES, _player("dodge", t, Vector2(10 * t + 10, 0), Vector2.RIGHT, Vector2(10 * t, 0)), _tick)
@@ -330,25 +336,33 @@ func _check_fields() -> void:
 	for t in 90:
 		_frame_of(fx, PackedFloat32Array())
 	_expect(fx.effects.is_empty() and _near(fx, Vector2(400, 300), 200.0) == 0 and fx.flame.marks.is_empty(), "the curtain dies down with its field")
-	# Vent: the patch the core ends on the vent's active tick flashes over where it was.
+	# Vent: the patch the core's manipulate event names flashes over where it was.
+	var vent := func(source: Vector2i, at: Vector2) -> Array:
+		return [{"serial": _ser, "verb": 0, "source": source, "pos": at}]
 	fx.reset()
+	_ser += 1
 	for t in 5:
 		_frame_of(fx, _rec(6, 1, Vector2(500, 200), 30 + t), _player("fire_vent", t, Vector2(400, 200)))
-	_frame_of(fx, PackedFloat32Array(), _player("fire_vent", 5, Vector2(400, 200)))
+	_frame_of(fx, PackedFloat32Array(), _player("fire_vent", 5, Vector2(400, 200), Vector2.RIGHT, Vector2.ZERO, vent.call(Vector2i(6, 1), Vector2(500, 200))))
 	# Select S2: the core picks the source near the aim point, far from the player.
 	fx.reset()
-	var far := {"action": "fire_vent", "t": 0, "pos": Vector2(0, 200), "prev": Vector2(0, 200), "aim": Vector2.RIGHT, "aim_point": Vector2(450, 200)}
+	_ser += 1
+	var far := {"action": "fire_vent", "t": 0, "pos": Vector2(0, 200), "prev": Vector2(0, 200), "aim": Vector2.RIGHT, "aim_point": Vector2(450, 200),
+		"serial": _ser, "manips": [], "spawned": {}, "ended": {}}
 	for t in 5:
 		far.t = t
 		_frame_of(fx, _rec(6, 1, Vector2(500, 200), 30 + t), far)
 	far.t = 5
+	far.manips = vent.call(Vector2i(6, 1), Vector2(500, 200))
 	_frame_of(fx, PackedFloat32Array(), far)
 	var vs := _keys(fx, "vent:")
 	_expect(vs.size() == 1 and _px(fx.effects[vs[0]].fx.frame.origin).distance_to(Vector2(500, 200)) < 1.0, "S2: the vent plays at the source near the aim point")
+	# The source the core names, not a nearer patch that ran out on the same tick.
 	fx.reset()
+	_ser += 1
 	for t in 5:
-		_frame_of(fx, _rec(6, 1, Vector2(500, 200), 30 + t), _player("fire_vent", t, Vector2(400, 200)))
-	_frame_of(fx, PackedFloat32Array(), _player("fire_vent", 5, Vector2(400, 200)))
+		_frame_of(fx, _rec(5, 1, Vector2(420, 200), 30 + t) + _rec(6, 1, Vector2(500, 200), 30 + t), _player("fire_vent", t, Vector2(400, 200)))
+	_frame_of(fx, PackedFloat32Array(), _player("fire_vent", 5, Vector2(400, 200), Vector2.RIGHT, Vector2.ZERO, vent.call(Vector2i(6, 1), Vector2(500, 200))))
 	var vents := _keys(fx, "vent:")
 	_expect(vents.size() == 1 and _px(fx.effects[vents[0]].fx.frame.origin).distance_to(Vector2(500, 200)) < 1.0 and fx.effects[vents[0]].fx.size == 1.0,
 		"the vent plays at the source the core ended")
@@ -356,11 +370,13 @@ func _check_fields() -> void:
 		_frame_of(fx, PackedFloat32Array(), _player("fire_vent", 6 + t, Vector2(400, 200)))
 	_expect(_near(fx, Vector2(500, 200), 40.0) > 30, "the vented patch flashes over")
 	fx.reset()
+	_ser += 1
 	for t in 20:
-		_frame_of(fx, PackedFloat32Array(), _player("fire_vent", t, Vector2(400, 200)))
+		var lone: Array = vent.call(Vector2i(-1, -1), Vector2(600, 200)) if t == 5 else []
+		_frame_of(fx, PackedFloat32Array(), _player("fire_vent", t, Vector2(400, 200), Vector2.RIGHT, Vector2.ZERO, lone))
 	vents = _keys(fx, "vent:")
 	_expect(vents.size() <= 1, "one flashover per vent")
-	_expect(_near(fx, Vector2(600, 200), 40.0) > 5 and _near(fx, Vector2(400, 200), 40.0) == 0, "no source: a small flashover at the aim point")
+	_expect(_near(fx, Vector2(600, 200), 40.0) > 5 and _near(fx, Vector2(400, 200), 40.0) == 0, "no source: a small flashover where the core's gust is")
 	# Solar Inferno: the front advances with its field and spans its 520 px line.
 	fx.reset()
 	for t in 30:

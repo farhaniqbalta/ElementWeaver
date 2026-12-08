@@ -11,7 +11,7 @@ const PILLAR_HEIGHT := 72.0
 
 const SAMPLE_FRAMES := 600
 const JOY_RADIUS := 120.0
-# Snapshot strides (docs/contracts/snapshot-v8.md); MultiMesh 2D transform + colour.
+# Snapshot strides (docs/contracts/snapshot-v9.md); MultiMesh 2D transform + colour.
 const INT_STRIDE := 12
 const FLOAT_STRIDE := 11
 const EVENT_STRIDE := 8
@@ -23,6 +23,9 @@ const EV_DESPAWNED := 1
 const EV_DAMAGED := 2
 const EV_DIED := 3
 const EV_ACTION_STARTED := 4
+const EV_FIELD_SPAWNED := 6
+const EV_FIELD_ENDED := 7
+const EV_MANIPULATE := 10
 const EV_OFFER_ENDED := 12
 const TOOLBAR_BOTTOM := 148.0 # two rows of dev buttons
 const OFFER_STRIDE := 5
@@ -88,6 +91,7 @@ const FIRE_VFX_FIELDS := ["fire_wave", "heat_patch", "ember_patch", "flame_rampa
 const AIR_VFX_FIELDS := ["cyclone", "tempest", "heaven_breath"] # gale_column keeps its shape: Carry can move it off A03's column
 var water_chain = preload("res://vfx/water/water_chain.gd").new()
 var water_tick_frac := 0.0
+var player_serial := -1 # the player's latest action instance (contract v9), -1 none yet
 var feedback := preload("res://feedback.gd").new()
 var camera := Camera2D.new()
 var arena := Node2D.new()
@@ -388,13 +392,14 @@ func _update_water(delta: float, events := PackedInt32Array()) -> void:
 	water_view.sync_camera(get_viewport().get_canvas_transform() * transform, get_viewport_rect().size, get_window().size) # transform: the isometric view
 	var tick: float = sim.tick() + water_tick_frac
 	var player := {"action": action, "phase": phase, "t": t, "pos": at, "prev": prev, "aim": aim, "aim_point": aim_point}
+	_add_decisions(player, events)
 	if water_vfx:
-		water_view.show_chain(water_chain.step(action, t, tick, aim), water_caster)
+		water_view.show_chain(water_chain.step(action, t, tick, aim, player.serial), water_caster)
 		if water_view.breaker_visible() != crest_hidden: # the crest still hits after its breaker is gone
 			crest_hidden = not crest_hidden
 			_set_field_styles()
 		water_view.show_fields(feedback.fields, field_names, player, tick)
-		water_view.show_motion(feedback.fields, field_names, player, tick, events)
+		water_view.show_motion(feedback.fields, field_names, player, tick)
 	if earth_vfx:
 		water_view.show_earth(feedback.fields, field_names, player, tick)
 	if air_vfx:
@@ -403,6 +408,32 @@ func _update_water(delta: float, events := PackedInt32Array()) -> void:
 		water_view.show_fire(feedback.fields, field_names, player, tick)
 	if water_view.raised_live():
 		water_view.show_pawns(pawn_buffer, MM_STRIDE)
+
+
+## The core's decisions the VFX drivers follow (contract v9), read once from this frame's
+## events: the player's action instance (serial), its Manipulate results tagged with the
+## instance that made them, and every field's spawn cause and end reason and position.
+func _add_decisions(player: Dictionary, events: PackedInt32Array) -> void:
+	var manips := []
+	var spawned := {}
+	var ended := {}
+	for o in range(0, events.size(), EVENT_STRIDE):
+		var type := events[o]
+		if type == EV_ACTION_STARTED and Vector2i(events[o + 1], events[o + 2]) == player_key:
+			player_serial = events[o + 5]
+		elif type == EV_MANIPULATE and Vector2i(events[o + 1], events[o + 2]) == player_key:
+			manips.append({"serial": player_serial, "verb": events[o + 7],
+				"source": Vector2i(events[o + 3], events[o + 4]), "pos": Vector2(events[o + 5], events[o + 6])})
+		elif type == EV_FIELD_SPAWNED:
+			# mine: an output of the player's instance (its start precedes its outputs in the events)
+			spawned[Vector2i(events[o + 1], events[o + 2])] = {"action": events[o + 5], "parent": Vector2i(events[o + 3], events[o + 4]),
+				"mine": events[o + 5] >= 0 and events[o + 5] == player_serial}
+		elif type == EV_FIELD_ENDED:
+			ended[Vector2i(events[o + 1], events[o + 2])] = {"reason": events[o + 4], "pos": Vector2(events[o + 5], events[o + 6])}
+	player.serial = player_serial if player.action != "" else -1
+	player.manips = manips
+	player.spawned = spawned
+	player.ended = ended
 
 
 func _set_field_styles() -> void:
@@ -546,6 +577,7 @@ func _after_world_change() -> void:
 	if water_view != null: # the new world's tick restarts at 0: no effect may carry over
 		water_chain = preload("res://vfx/water/water_chain.gd").new()
 		water_view.reset()
+		player_serial = -1
 		if crest_hidden:
 			crest_hidden = false
 			_set_field_styles()

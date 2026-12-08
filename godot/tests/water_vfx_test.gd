@@ -20,6 +20,7 @@ func _run() -> void:
 	ok = _check_chain() and ok
 	ok = _check_view() and ok
 	ok = _check_fields() and ok
+	ok = _check_motion() and ok
 	print("WATER VFX OK" if ok else "WATER VFX FAIL")
 	quit(0 if ok else 1)
 
@@ -77,14 +78,20 @@ func _feed(chain, frames: Array, tick0: int) -> Array:
 	var out := []
 	for i in frames.size():
 		var f: Array = frames[i]
-		out.append(chain.step(f[0], f[1], float(tick0 + i), Vector2.RIGHT))
+		out.append(chain.step(f[0], f[1], float(tick0 + i), Vector2.RIGHT, f[2] if f.size() > 2 else -1))
 	return out
 
 
+var _ser := 0 # the core's action-instance serial (contract v9)
+
+
+## One strike instance's frames; from tick 0 it is a new instance.
 func _strike(n: int, from: int, to: int) -> Array:
+	if from == 0:
+		_ser += 1
 	var out := []
 	for t in range(from, to + 1):
-		out.append(["water_strike_%d" % n, t])
+		out.append(["water_strike_%d" % n, t, _ser])
 	return out
 
 
@@ -127,12 +134,12 @@ func _check_chain() -> bool:
 	ok = _expect(top >= 29.0 and top <= 30.5, "stop after 1 runs to 30 (%s)" % top) and ok
 	# Strike 2 cancelled into a dodge: last 2, through 46.
 	c = Chain.new()
-	states = _feed(c, _strike(1, 0, 12) + _strike(2, 0, 10) + [["dodge", 0], ["dodge", 1]] + _idle(60), 0)
+	states = _feed(c, _strike(1, 0, 12) + _strike(2, 0, 10) + [["dodge", 0, 900], ["dodge", 1, 900]] + _idle(60), 0)
 	ok = _expect(states[30].last == 2, "dodge after 2: last 2") and ok
 	ok = _expect(not states[-1].active, "dodge after 2: ends") and ok
 	# Hitstop: the same action tick for 5 frames holds the clock (within one tick).
 	c = Chain.new()
-	states = _feed(c, _strike(1, 0, 5) + [["water_strike_1", 5], ["water_strike_1", 5], ["water_strike_1", 5], ["water_strike_1", 5]], 0)
+	states = _feed(c, _strike(1, 0, 5) + [["water_strike_1", 5, _ser], ["water_strike_1", 5, _ser], ["water_strike_1", 5, _ser], ["water_strike_1", 5, _ser]], 0)
 	ok = _expect(states[-1].clock - states[5].clock <= 1.0, "hitstop holds the clock (%s -> %s)" % [states[5].clock, states[-1].clock]) and ok
 	# Repeated combos: one start each.
 	c = Chain.new()
@@ -144,6 +151,11 @@ func _check_chain() -> bool:
 	for s in states:
 		starts += 1 if s.started else 0
 	ok = _expect(starts == 20, "20 combos, 20 starts (%d)" % starts) and ok
+	# The same strike again inside one multi-tick frame (its tick never went back): the
+	# core's serial names a new instance, so a new chain starts.
+	c = Chain.new()
+	states = _feed(c, _strike(1, 0, 3) + _strike(1, 0, 6).slice(4), 0)
+	ok = _expect(states[4].started, "a repeated strike starts a new chain") and ok
 	return ok
 
 
@@ -187,7 +199,7 @@ func _check_view() -> bool:
 		frames += _strike(1, 0, 12) + _strike(2, 0, 12) + _strike(3, 0, 25) + _idle(5)
 	var most := 0
 	for i in frames.size():
-		var s: Dictionary = c.step(frames[i][0], frames[i][1], float(i), Vector2.RIGHT)
+		var s: Dictionary = c.step(frames[i][0], frames[i][1], float(i), Vector2.RIGHT, frames[i][2] if frames[i].size() > 2 else -1)
 		view.show_chain(s, Vector2(1200, 800))
 		most = maxi(most, view.effect_count())
 	ok = _expect(most == 1, "at most one effect node (%d)" % most) and ok
@@ -197,7 +209,13 @@ func _check_view() -> bool:
 
 
 const NAMES := {0: "spring_pool", 1: "rain_pool", 2: "flood_water", 3: "torrent", 4: "steam", 5: "wake", 6: "ski_pool"}
-const IDLE := {"action": "", "t": 0, "pos": Vector2(1000, 800), "aim_point": Vector2(1000, 800)}
+const IDLE := {"action": "", "t": 0, "pos": Vector2(1000, 800), "aim_point": Vector2(1000, 800), "serial": -1, "manips": [], "spawned": {}, "ended": {}}
+
+
+## The player record with the core's decisions (contract v9): its instance and Draw events.
+func _cast(action: String, t: int, aim_point: Vector2, serial: int, manips := []) -> Dictionary:
+	return {"action": action, "t": t, "pos": Vector2(900, 800) if action != "ult_water" else Vector2(1000, 800), "aim_point": aim_point,
+		"serial": serial if action != "" else -1, "manips": manips, "spawned": {}, "ended": {}}
 
 
 ## One phenomena record (stride 14).
@@ -246,7 +264,7 @@ func _check_fields() -> bool:
 	# Draw: the spring becomes one blob that rides the live field, and stays a blob after landing.
 	var from := Vector2(1000, 800)
 	var dest := Vector2(1260, 800)
-	var drawer := {"action": "water_draw", "t": 6, "pos": Vector2(900, 800), "aim_point": dest}
+	var drawer := _cast("water_draw", 6, dest, 40, [{"serial": 40, "verb": 1, "source": Vector2i(1, 0), "pos": from}])
 	view.show_fields(_rec(1, 0, from, 50, 370), NAMES, IDLE, 200.0)
 	var step := 260.0 / 60.0
 	var worst := 0.0
@@ -289,7 +307,8 @@ func _check_fields() -> bool:
 	var pulsed := false
 	for k in 70:
 		var target := dest if k < 12 else dest2
-		var cast := {"action": "water_draw", "t": k if k < 12 else k - 12, "pos": Vector2(900, 800), "aim_point": target}
+		var drew := [{"serial": 41 if k < 12 else 42, "verb": 1, "source": Vector2i(2, 0), "pos": pos}] if k == 6 or k == 18 else []
+		var cast := _cast("water_draw", k if k < 12 else k - 12, target, 41 if k < 12 else 42, drew)
 		var nxt := pos.move_toward(target, step)
 		tick += 1
 		view.show_fields(_rec(2, 0, nxt, 50 + k, 370 - k, nxt != target, pos), NAMES, cast, float(tick))
@@ -305,7 +324,8 @@ func _check_fields() -> bool:
 	view.show_fields(PackedFloat32Array(), NAMES, IDLE, float(tick + 100))
 	# Draw with nothing to draw: the pulse at the aim point, then gone.
 	for t in range(0, 70):
-		view.show_fields(PackedFloat32Array(), NAMES, {"action": "water_draw" if t < 20 else "", "t": t, "pos": Vector2(900, 800), "aim_point": dest}, 300.0 + t)
+		var none := [{"serial": 43, "verb": 1, "source": Vector2i(-1, -1), "pos": dest}] if t == 6 else []
+		view.show_fields(PackedFloat32Array(), NAMES, _cast("water_draw" if t < 20 else "", t, dest, 43, none), 300.0 + t)
 		if t == 10:
 			ok = _expect(view.field_count() == 1, "empty Draw shows a pulse") and ok
 			var pulse: Node3D = view.field_effect("pulse")
@@ -313,7 +333,7 @@ func _check_fields() -> bool:
 	ok = _expect(view.field_count() == 0, "pulse ends (%d)" % view.field_count()) and ok
 	# Ult: gathers over the aim point in the windup, then binds the torrent.
 	var aim := Vector2(1400, 900)
-	view.show_fields(PackedFloat32Array(), NAMES, {"action": "ult_water", "t": 10, "pos": Vector2(1000, 800), "aim_point": aim}, 400.0)
+	view.show_fields(PackedFloat32Array(), NAMES, _cast("ult_water", 10, aim, 44), 400.0)
 	ok = _expect(view.field_count() == 1, "ult windup gathers") and ok
 	var storms: Array = view.storms()
 	if storms.size() == 1:
@@ -323,7 +343,7 @@ func _check_fields() -> bool:
 	var live := _rec(9, 3, torrent, 200, 521, false, Vector2.INF, 300.0)
 	live.append_array(_rec(10, 1, Vector2(1580, 905), 20, 250, false, Vector2.INF, 70.0))
 	live.append_array(_rec(11, 1, Vector2(1300, 905), 20, 250, true, Vector2(1296, 905), 70.0))
-	view.show_fields(live, NAMES, {"action": "ult_water", "t": 26, "pos": Vector2(1000, 800), "aim_point": aim}, 401.0)
+	view.show_fields(live, NAMES, _cast("ult_water", 26, aim, 44), 401.0)
 	storms = view.storms()
 	ok = _expect(storms.size() == 1, "one storm after the torrent spawns (%d)" % storms.size()) and ok
 	if storms.size() == 1:
@@ -342,4 +362,35 @@ func _check_fields() -> bool:
 	view.show_fields(PackedFloat32Array(), NAMES, IDLE, 402.0 + 1180.0)
 	ok = _expect(view.field_count() == 0, "storm ends") and ok
 	view.free()
+	return ok
+
+
+## W13 Raging Current from the core's decisions (contract v9): a bolt splashes where the core
+## ended it, only when it hit; a new heavy instance restarts the channel.
+func _check_motion() -> bool:
+	var ok := true
+	var motion: Node3D = load("res://vfx/water/water_motion.gd").new()
+	root.add_child(motion)
+	var names := {8: "water_bolt"}
+	var heavy := func(serial: int, t: int, ended := {}) -> Dictionary:
+		return {"action": "water_strike_heavy" if serial >= 0 else "", "phase": 2 if serial >= 0 else 0, "t": t, "pos": Vector2(300, 300), "prev": Vector2(300, 300),
+			"aim": Vector2.RIGHT, "aim_point": Vector2(500, 300), "serial": serial, "manips": [], "spawned": {}, "ended": ended}
+	var bolt := func(index: int, x: float) -> PackedFloat32Array:
+		return PackedFloat32Array([index, 0, 8, 0, x, 300, x - 10, 300, 20, 30, 5, 0, 0, 0])
+	motion.update(bolt.call(0, 400) + bolt.call(1, 400), names, heavy.call(50, 0), 100.0, {})
+	motion.update(bolt.call(0, 410) + bolt.call(1, 410), names, heavy.call(50, 5), 105.0, {})
+	var raging: Node3D = motion.raging
+	ok = _expect(raging != null and raging._t > 0.0, "the heavy channels") and ok
+	# The same heavy again inside one multi-tick frame: its tick never went back.
+	motion.update(bolt.call(0, 420) + bolt.call(1, 420), names, heavy.call(51, 5), 106.0, {})
+	ok = _expect(is_zero_approx(raging._t), "a new heavy instance restarts the channel (%s)" % raging._t) and ok
+	# Bolt 0 hit at 437 (between frames, past its last record); bolt 1 stopped at a wall.
+	var splashes: int = raging._splashes.size()
+	var ends := {Vector2i(0, 0): {"reason": 1, "pos": Vector2(437, 302)}, Vector2i(1, 0): {"reason": 2, "pos": Vector2(425, 300)}}
+	motion.update(PackedFloat32Array(), names, heavy.call(51, 6, ends), 107.0, {})
+	ok = _expect(raging._splashes.size() == splashes + 1, "only the bolt that hit splashes (%d)" % (raging._splashes.size() - splashes)) and ok
+	if raging._splashes.size() == splashes + 1:
+		var p: Vector3 = raging._splashes[-1].node.position
+		ok = _expect(Vector2(p.x, p.z).distance_to(Vector2(437, 302) / 64.0) < 0.01, "the splash is where the core ended the bolt (%s)" % (Vector2(p.x, p.z) * 64.0)) and ok
+	motion.free()
 	return ok

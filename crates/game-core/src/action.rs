@@ -1001,6 +1001,9 @@ pub struct ActionInstance {
     pub hit: Vec<EntityId>,
     /// Tick of this instance's first landed hit: the only tick that freezes the attacker.
     pub first_hit_tick: Option<u64>,
+    /// Identity of this instance, unique within one world (`World::next_action_serial`):
+    /// presentation identity for events and the bridge. Not gameplay state, not hashed.
+    pub serial: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

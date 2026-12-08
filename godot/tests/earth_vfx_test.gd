@@ -7,7 +7,8 @@ extends SceneTree
 const DIR := "res://vfx/earth/"
 const FX := preload("res://vfx/earth/earth_fx.gd")
 const NAMES := {0: "stone_bastion", 1: "fault_line", 2: "cataclysm", 3: "monument", 4: "monument_wall"}
-const IDLE := {"action": "", "t": 0, "pos": Vector2(600, 600), "prev": Vector2(600, 600), "aim": Vector2.RIGHT}
+const IDLE := {"action": "", "t": 0, "pos": Vector2(600, 600), "prev": Vector2(600, 600), "aim": Vector2.RIGHT,
+	"serial": -1, "manips": [], "spawned": {}, "ended": {}}
 var ok := true
 
 
@@ -71,7 +72,7 @@ func _check_port() -> void:
 	stage.free()
 
 
-## One phenomena record (snapshot v8, stride 14).
+## One phenomena record (snapshot v9, stride 14).
 func _rec(index: int, def: int, pos: Vector2, age: float, remaining: float, angle := 0.0, prev := Vector2.INF) -> PackedFloat32Array:
 	if prev == Vector2.INF:
 		prev = pos
@@ -103,11 +104,15 @@ func _check_fields() -> void:
 		_expect(fx.effect_for(Vector2i(0, 0)) == wall and wall._age * 60.0 >= 150.0, "early end: the wall collapses (%s)" % (wall._age * 60.0))
 		fx.update(PackedFloat32Array(), NAMES, IDLE, 180.0)
 		_expect(fx.count() == 0, "collapsed wall freed")
-	# Fault: only the rupture of the player's earth_fault, centred 20 + 140 px along the aim
-	# (manipulate.rs), one per cast; a second cast while the first lives adds its own.
-	var caster := {"action": "earth_fault", "t": 12, "pos": Vector2(500, 500), "prev": Vector2(500, 500), "aim": Vector2.RIGHT}
-	var faults := _rec(1, 1, Vector2(660, 500), 0, 45, PI)
-	faults.append_array(_rec(2, 1, Vector2(660, 540), 0, 45, 0.0)) # a Cataclysm seam along the aim, nearby
+	# Fault: only the rupture the core spawned for the player's earth_fault (contract v9),
+	# along its record's angle; a second cast while the first lives adds its own. A Cataclysm
+	# seam born right on the rupture's spot, in an earlier slot, is not it.
+	var caster := {"action": "earth_fault", "t": 12, "pos": Vector2(500, 500), "prev": Vector2(500, 500), "aim": Vector2.RIGHT,
+		"serial": 1, "manips": [], "spawned": {Vector2i(1, 0): {"action": 1, "parent": Vector2i(-1, -1), "mine": true},
+			Vector2i(0, 0): {"action": -1, "parent": Vector2i(-1, -1), "mine": false}}, "ended": {}}
+	var faults := _rec(0, 1, Vector2(662, 503), 0, 45, 0.0) # the seam
+	faults.append_array(_rec(1, 1, Vector2(660, 500), 0, 45, 0.0))
+	faults.append_array(_rec(2, 1, Vector2(660, 540), 0, 45, 0.0)) # a seam seen later: never spawned this frame
 	fx.update(faults, NAMES, caster, 200.0)
 	_expect(fx.count() == 1 and fx.effect_for(Vector2i(1, 0)) != null, "only the rupture is E05 (%d)" % fx.count())
 	var fault: Node3D = fx.effect_for(Vector2i(1, 0))
@@ -117,9 +122,12 @@ func _check_fields() -> void:
 		_expect(near.distance_to(Vector2(520, 500)) < 15 and far.distance_to(Vector2(800, 500)) < 15, "fault spans the rupture outward (%s, %s)" % [near, far])
 	var again := caster.duplicate()
 	again.t = 0
+	again.serial = 2
+	again.spawned = {}
 	fx.update(faults, NAMES, again, 201.0)
 	again.t = 12
 	again.pos = Vector2(500, 800)
+	again.spawned = {Vector2i(3, 0): {"action": 2, "parent": Vector2i(-1, -1), "mine": true}}
 	faults.append_array(_rec(3, 1, Vector2(660, 800), 0, 45, 0.0))
 	fx.update(faults, NAMES, again, 213.0)
 	_expect(fx.count() == 2, "a second cast, a second fault (%d)" % fx.count())
@@ -128,6 +136,7 @@ func _check_fields() -> void:
 	fx.reset()
 	var ult := caster.duplicate()
 	ult.action = "ult_earth"
+	ult.spawned = {Vector2i(4, 0): {"action": -1, "parent": Vector2i(-1, -1), "mine": false}}
 	fx.update(_rec(4, 1, Vector2(660, 500), 0, 45, 0.0), NAMES, ult, 300.0)
 	_expect(fx.count() == 0, "a seam born outside earth_fault is not E05 (%d)" % fx.count())
 	fx.reset()
@@ -142,17 +151,22 @@ func _check_fields() -> void:
 	fx.update(PackedFloat32Array(), NAMES, IDLE, 470.0)
 	_expect(fx.count() == 0, "cataclysm freed after its field")
 	# Monument: cast on the heavy, adopted by the field, settles, expires, freed.
-	var heavy := {"action": "earth_strike_heavy", "t": 0, "pos": Vector2(500, 500), "prev": Vector2(500, 500), "aim": Vector2.RIGHT}
+	var heavy := {"action": "earth_strike_heavy", "t": 0, "pos": Vector2(500, 500), "prev": Vector2(500, 500), "aim": Vector2.RIGHT,
+		"serial": 3, "manips": [], "spawned": {}, "ended": {}}
 	fx.update(PackedFloat32Array(), NAMES, heavy, 500.0)
 	var drive: Node3D = fx.effect_for("heavy")
 	_expect(drive != null and drive._state == drive.RISING, "heavy raises the monument")
 	heavy.t = 12
+	heavy.spawned = {Vector2i(6, 0): {"action": 3, "parent": Vector2i(-1, -1), "mine": true}}
 	fx.update(_rec(6, 3, Vector2(560, 500), 0, 120), NAMES, heavy, 512.0)
+	heavy.spawned = {}
 	fx.update(_rec(6, 3, Vector2(580, 500), 1, 119), NAMES, IDLE, 513.0)
 	_expect(fx.effect_for(Vector2i(6, 0)) == drive and drive._state == drive.TRAVEL and fx.effect_for("heavy") == null, "the field adopts it and it travels")
 	_expect(drive != null and drive._pos.distance_to(Vector3(580, 0, 500) / 40.0) < 0.01, "travels with the record")
-	# The core ends the monument and spawns the wall in the same slot: the next generation.
-	fx.update(_rec(6, 4, Vector2(900, 500), 0, 180).slice(0, 1) + PackedFloat32Array([1]) + _rec(6, 4, Vector2(900, 500), 0, 180).slice(2), NAMES, IDLE, 560.0)
+	# The core ends the monument and spawns the wall naming it as the parent.
+	var settle := IDLE.duplicate()
+	settle.spawned = {Vector2i(6, 1): {"action": -1, "parent": Vector2i(6, 0), "mine": false}}
+	fx.update(_rec(6, 4, Vector2(900, 500), 0, 180).slice(0, 1) + PackedFloat32Array([1]) + _rec(6, 4, Vector2(900, 500), 0, 180).slice(2), NAMES, settle, 560.0)
 	_expect(drive != null and drive._state == drive.WALL and fx.count() == 1, "settles into the wall, one stone (%d)" % fx.count())
 	fx.update(PackedFloat32Array(), NAMES, IDLE, 561.0)
 	_expect(drive != null and drive._state == drive.COLLAPSE, "collapses when the wall ends")
@@ -165,6 +179,13 @@ func _check_fields() -> void:
 	_expect(lone != null and lone._aim_basis.is_equal_approx(Basis(Vector3.UP, -PI / 2)), "a lone monument faces the aim (%s)" % (lone._aim_basis if lone else null))
 	fx.update(PackedFloat32Array(), NAMES, IDLE, 731.0)
 	_expect(lone != null and lone._state == lone.COLLAPSE, "ended in flight: collapses")
+	# Its slot reused at once by an unrelated wall (next generation, no parent): the
+	# collapsing stone is not adopted.
+	var reuse := IDLE.duplicate()
+	reuse.spawned = {Vector2i(7, 1): {"action": -1, "parent": Vector2i(-1, -1), "mine": false}}
+	fx.update(_rec(7, 4, Vector2(1200, 900), 0, 180).slice(0, 1) + PackedFloat32Array([1]) + _rec(7, 4, Vector2(1200, 900), 0, 180).slice(2), NAMES, reuse, 732.0)
+	_expect(fx.effect_for(Vector2i(7, 0)) == lone and lone._state == lone.COLLAPSE and fx.count() == 2,
+		"a reused slot's wall is its own stone (%d)" % fx.count())
 	fx.reset()
 	# A hit during the heavy's windup freezes its action tick, not the game's: same monument.
 	heavy.t = 4
@@ -181,8 +202,12 @@ func _check_fields() -> void:
 	fx.free()
 
 
+var _ser := 0 # the core's action-instance serial (contract v9); set where an instance starts
+
+
 func _player(action: String, t: int, pos: Vector2, aim: Vector2) -> Dictionary:
-	return {"action": action, "t": t, "pos": pos, "prev": pos, "aim": aim}
+	return {"action": action, "t": t, "pos": pos, "prev": pos, "aim": aim,
+		"serial": _ser if action != "" else -1, "manips": [], "spawned": {}, "ended": {}}
 
 
 func _check_actions() -> void:
@@ -194,6 +219,7 @@ func _check_actions() -> void:
 	var aim := Vector2(1, 1).normalized()
 	# E01: thrown from the player along the aim; contact lands on the game's last hit tick.
 	var hits := [0]
+	_ser = 1
 	fx.update(none, NAMES, _player("earth_strike_1", 0, at, aim), 1000.0)
 	var fist: Node3D = fx.effect_for("strike:1:1000")
 	if not _expect(fist != null, "E01 starts with its action"):
@@ -223,6 +249,7 @@ func _check_actions() -> void:
 		fx.update(none, NAMES, _player("earth_strike_1", 13, at, aim), 1016.0)
 	_expect(fist._age == age, "held tick, held effect")
 	# E02 replaces the action; E01 plays out, then is freed.
+	_ser = 2
 	fx.update(none, NAMES, _player("earth_strike_2", 0, at, aim), 1017.0)
 	_expect(fx.effect_for("strike:1:1000") == fist and fx.effect_for("strike:2:1017") != null, "E01 keeps playing beside E02")
 	fx.update(none, NAMES, _player("", 0, at, aim), 1100.0)
@@ -230,11 +257,21 @@ func _check_actions() -> void:
 	fx.update(none, NAMES, _player("", 0, at, aim), 1300.0)
 	_expect(fx.count() == 0, "all strikes freed (%d)" % fx.count())
 	# E03 on its beats: the punch (lab 12) on the game's tick 9.
+	_ser = 3
 	fx.update(none, NAMES, _player("earth_strike_3", 0, at, aim), 1400.0)
 	var overturn: Node3D = fx.effect_for("strike:3:1400")
 	fx.update(none, NAMES, _player("earth_strike_3", 9, at, aim), 1409.0)
 	_expect(overturn != null and is_equal_approx(overturn._age * 60.0, 12.0), "E03 punch at tick 9")
 	fx.reset()
+	# The same strike again inside one multi-tick frame (its tick never went back): the
+	# core's serial names a second instance, so a second effect plays.
+	_ser = 5
+	fx.update(none, NAMES, _player("earth_strike_1", 2, at, aim), 1502.0)
+	_ser = 6
+	fx.update(none, NAMES, _player("earth_strike_1", 2, at, aim), 1506.0)
+	_expect(fx.count() == 2, "a repeated strike is a second effect (%d)" % fx.count())
+	fx.reset()
+	_ser = 4
 	# Seismic Leap: lands once, on tick 9, where the record is; freed after.
 	var lands := 0
 	for t in 12:

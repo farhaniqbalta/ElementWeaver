@@ -23,6 +23,7 @@ func _initialize() -> void:
 	main._stop()
 	await _frames(2)
 	await _check_bastion()
+	await _check_fault()
 	await _check_hit_and_heavy()
 	await _check_strike_and_cataclysm()
 	_check_world_change()
@@ -76,6 +77,19 @@ func _check_bastion() -> void:
 	_expect(Vector2(end.x, end.z).distance_to((w + d * 130) / 64.0) < 0.3 or Vector2(end.x, end.z).distance_to((w - d * 130) / 64.0) < 0.3,
 		"the wall's end sits on the field's end (%s, field %s)" % [Vector2(end.x, end.z) * 64.0, w])
 	await _frames(160)
+
+
+## Earth Fault: the core's rupture field (named by the cast's action serial, contract v9)
+## shows one Fault, on that field.
+func _check_fault() -> void:
+	main.sim.submit_slot_press(_slot("manipulate"), Vector2(1, 0))
+	await _frames(2)
+	main.sim.submit_slot_release(_slot("manipulate"))
+	await _frames(16)
+	var lines := _fields("fault_line")
+	_expect(lines.size() == 1 and _count("fault") == 1 and main.water_view.earth.effect_for(lines[0].key) != null,
+		"a Fault cast shows one Fault on its rupture (%d fields, %d effects)" % [lines.size(), _count("fault")])
+	await _frames(80)
 
 
 ## Earth effects of one kind live in the overlay.

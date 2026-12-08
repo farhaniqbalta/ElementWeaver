@@ -8,7 +8,7 @@ const VEIL := preload("res://vfx/air/silk_veil/silk_veil.gd")
 const BREATH := preload("res://vfx/air/heavens_breath/heavens_breath.gd")
 const SPHERE := preload("res://vfx/air/whirling_sphere/whirling_sphere.gd")
 const CURRENT := preload("res://vfx/air/current/living_current.gd")
-const STRIDE := 14 # phenomena record, snapshot-v8.md
+const STRIDE := 14 # phenomena record, snapshot-v9.md
 const PX := 64.0
 const LAB := 100.0 # px per unit of the lab's Air effects
 const HEIGHT_SCALE := 0.60 # the lab shapes are too tall over the isometric pawns
@@ -22,18 +22,16 @@ const COMMIT := 8 # air_strike_heavy windup: the torrent commits
 const RELEASE := {"breath": 14, "sphere": 10}
 const FIELDS := {"cyclone": 0, "tempest": 2} # living_current move per field
 const FIELD_ART_RADIUS := {"cyclone": 100.0, "tempest": 420.0} # lab footprint in px
-# Carry (air_carry, manipulate.rs carry_targets): the pack's mobile on_carry fields within
-# select_range of the caster inside the aim's 90-degree sector, nearest first.
-const CARRYABLE := ["heat_patch", "wake", "fire_wave", "tide_crest", "gale_column", "steam", "ember_patch", "rain_pool", "spit_bolt"]
-const CARRY_RANGE := 300.0
+# Carry: the core's manipulate event (verb 3) names the field it captured (the first of
+# manipulate.rs carry_targets) or, with nothing to carry, where its standalone gust landed.
+const VERB_CARRY := 3
 const CARRY_WINDUP := 4 # its active tick: the capture
 const TRAIL_STEP := 3 # ticks between the link trail's 16 points (the lab's 0.05 s)
 
 ## key -> {node, kind, last (tick), ...}
 var effects := {}
-# The player's current action instance. Hitstop freezes the action's own tick while the
-# game's runs on, so a new instance is a new action or a tick that went back.
-var _act := {"action": "", "t": -1, "start": 0.0, "serial": 0}
+# The player's current action instance: the core's serial (contract v9) names it.
+var _act := {"start": 0.0, "serial": -1}
 var air_root := Node3D.new()
 
 
@@ -45,24 +43,22 @@ func _ready() -> void:
 ## fields: the phenomena buffer; player: {action, t, pos, prev, aim}; tick: sim tick + fraction.
 func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, tick: float) -> void:
 	var frac := tick - floorf(tick)
-	var fresh: bool = player.action != _act.action or player.t < _act.t
+	var fresh: bool = player.serial >= 0 and player.serial != _act.serial
 	if fresh:
-		_act = {"action": player.action, "t": player.t, "start": floorf(tick) - player.t, "serial": _act.serial + 1}
-	_act.t = player.t
+		_act = {"start": floorf(tick) - player.t, "serial": player.serial}
 	_strike(player, fresh)
 	_channel("breath", "air_strike_heavy", player, fresh)
 	_channel("sphere", "air_dodge", player, fresh)
 	_carry(player, fresh)
 	var seen := {}
-	var carryable := {} # key -> position of every field Carry could take
+	var live := {} # key -> position of every live field (a carried one is followed)
 	for r in fields.size() / STRIDE:
 		var o := r * STRIDE
 		var key := Vector2i(int(fields[o]), int(fields[o + 1]))
 		var def := int(fields[o + 2])
 		var name: String = names.get(def, "")
 		var pos := Vector2(fields[o + 4], fields[o + 5])
-		if name in CARRYABLE:
-			carryable[key] = pos
+		live[key] = pos
 		if not FIELDS.has(name):
 			continue
 		var e: Dictionary = effects.get(key, {})
@@ -88,7 +84,7 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 		match e.kind:
 			"veil":
 				# Its own action's tick while that action runs (held by hitstop), then game time.
-				e.game_t = maxf(e.game_t, player.t + frac) if e.serial == _act.serial else e.game_t + dt
+				e.game_t = maxf(e.game_t, player.t + frac) if e.serial == player.serial else e.game_t + dt
 				var w: float = WINDUP[e.node.shape]
 				var life: float = lerpf(-e.node.GATHER[e.node.shape], 0.0, e.game_t / w) if e.game_t < w else (e.game_t - w) / 60.0
 				if e.node.done(life):
@@ -109,18 +105,19 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 					e.node.palm = _local(e.node, player.pos, 0.8)
 					e.node.sample(t, e.age)
 			"carry":
-				e.game_t = maxf(e.game_t, player.t + frac) if e.serial == _act.serial else e.game_t + dt
+				e.game_t = maxf(e.game_t, player.t + frac) if e.serial == player.serial else e.game_t + dt
 				var t: float = lerpf(-e.node.GATHER[1], 0.0, e.game_t / CARRY_WINDUP) if e.game_t < CARRY_WINDUP else e.game_t - CARRY_WINDUP
-				if e.target == null and not e.picked and e.game_t >= CARRY_WINDUP:
-					e.picked = true
-					# The core captures from where the caster is now; with nothing to carry, its
-					# standalone gust lands select_range along the aim (manipulate.rs).
-					e.target = _carry_target(carryable, player.pos, e.aim)
-					if e.target == null:
-						e.history = [player.pos + e.aim * CARRY_RANGE]
-				if e.target != null and carryable.has(e.target) and floorf(tick) > e.seen_tick:
+				if not e.picked:
+					for m in player.manips:
+						if m.serial == e.serial and m.verb == VERB_CARRY:
+							e.picked = true
+							if m.source.x >= 0:
+								e.target = m.source
+							else:
+								e.history = [m.pos]
+				if e.target != null and live.has(e.target) and floorf(tick) > e.seen_tick:
 					e.seen_tick = floorf(tick)
-					e.history.append(carryable[e.target])
+					e.history.append(live[e.target])
 					if e.history.size() > 15 * TRAIL_STEP + 1:
 						e.history.remove_at(0)
 				e.trail = PackedVector3Array()
@@ -201,18 +198,6 @@ func _carry(player: Dictionary, fresh: bool) -> void:
 		"history": [], "seen_tick": -1.0, "trail": PackedVector3Array()}
 
 
-func _carry_target(carryable: Dictionary, from: Vector2, aim: Vector2):
-	var best = null
-	var best_d := INF
-	for key in carryable:
-		var rel: Vector2 = carryable[key] - from
-		var d := rel.length()
-		if d <= CARRY_RANGE and d < best_d and (d < 1e-6 or rel.dot(aim) / d >= cos(PI / 4.0)):
-			best = key
-			best_d = d
-	return best
-
-
 ## A game point (px) at a lab height, in an Air node's own space.
 func _local(node: Node3D, p: Vector2, height: float) -> Vector3:
 	return node.transform.affine_inverse() * Vector3(p.x / LAB, height, p.y / LAB)
@@ -230,7 +215,7 @@ func _drop(key) -> void:
 func reset() -> void:
 	for key in effects.keys():
 		_drop(key)
-	_act = {"action": "", "t": -1, "start": 0.0, "serial": 0}
+	_act = {"start": 0.0, "serial": -1}
 
 
 func count() -> int:

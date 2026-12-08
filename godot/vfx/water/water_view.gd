@@ -162,11 +162,11 @@ func _set_live() -> void:
 		ground_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if grounded else SubViewport.UPDATE_DISABLED
 
 
-func show_motion(records: PackedFloat32Array, names: Dictionary, player: Dictionary, tick: float, events: PackedInt32Array) -> void:
+func show_motion(records: PackedFloat32Array, names: Dictionary, player: Dictionary, tick: float) -> void:
 	if motion == null:
 		motion = MOTION.new()
 		viewport.add_child(motion)
-	motion.update(records, names, player, tick, events, fields.drawn)
+	motion.update(records, names, player, tick, fields.drawn)
 	_set_live()
 
 

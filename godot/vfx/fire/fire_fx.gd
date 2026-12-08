@@ -10,7 +10,7 @@ const COMBO := preload("res://vfx/fire/combo.gd")
 const BREATH := preload("res://vfx/fire/dragons_breath.gd")
 const JET := preload("res://vfx/fire/flame_jet.gd")
 const ABILITIES := preload("res://vfx/fire/abilities.gd")
-const STRIDE := 14 # phenomena record, snapshot-v8.md
+const STRIDE := 14 # phenomena record, snapshot-v9.md
 const PX := 64.0
 const PXM := 30.0 # px per metre of the lab's fire
 const STRIKES := {"fire_strike_1": 1, "fire_strike_2": 2, "fire_strike_3": 3}
@@ -19,9 +19,7 @@ const BREATH_END := 16 # its Active ends (windup 8 + active 8): the core's chann
 const JET_END := 8 # the dodge's lunge_ticks
 const MAX_CATCH_UP := 10 # ticks stepped in one frame at most
 const MARKS := {"heat_patch": [1.7, 1.0], "ember_patch": [2.27, 0.3]} # mark size (r 56 / 75 px) and flame rate (the wake's is low)
-const HOT := ["heat_patch", "ember_patch", "flame_rampart"] # what fire_vent can vent
-const VENT_RANGE := 300.0 # fire_vent select_range
-const VENT_AT := [5, 6] # its active ticks: the core ends the source
+const VERB_VENT := 0 # the core's manipulate event for fire_vent names the source it ended
 const STANDALONE := 0.35 # the flashover's size with nothing to vent (radius 36 px)
 const PATCH_WINDUP := 6
 const ULT_WINDUP := 20
@@ -32,12 +30,11 @@ var effects := {}
 var flame: Node3D
 var abilities: RefCounted
 var fire_root := Node3D.new()
-# The player's current action instance (Earth/Air's rule: a new action or a tick that went back).
-var _act := {"action": "", "t": -1, "start": 0.0, "serial": 0}
+# The player's current action instance: the core's serial (contract v9) names it.
+var _act := {"start": 0.0, "serial": -1}
 var _last := -1.0 # the last whole game tick stepped
-var _claimed := {} # fire_wave records already followed by an F03 ball
-var _hot := {} # last frame's hot fields: key -> {pos, e}
-var _vented := -1 # the fire_vent instance (serial) that has played
+var _wave_of := {} # F03 instance serial -> the fire_wave its strike spawned
+var _drawn := {} # last frame's drawn fields: key -> e (a vented source is gone from this one's)
 var _n := 0 # serial for released walls and vents
 
 
@@ -58,12 +55,11 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 	var now := floorf(tick)
 	var ticks := 1 if _last < 0.0 else clampi(int(now - _last), 0, MAX_CATCH_UP) # the first frame is a tick of its own
 	_last = now
-	var fresh: bool = player.action != _act.action or player.t < _act.t
+	var fresh: bool = player.serial >= 0 and player.serial != _act.serial
 	if fresh:
-		_act = {"action": player.action, "t": player.t, "start": now - player.t, "serial": _act.serial + 1}
-	_act.t = player.t
+		_act = {"start": now - player.t, "serial": player.serial}
 	var waves := {}
-	var hot := {}
+	var drawn := {}
 	var seen := {}
 	for r in fields.size() / STRIDE:
 		var o := r * STRIDE
@@ -72,16 +68,18 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 		var pos := Vector2(fields[o + 4], fields[o + 5])
 		if name == "fire_wave":
 			waves[key] = pos
+			var cause: int = player.spawned.get(key, {}).get("action", -1)
+			if cause >= 0:
+				_wave_of[cause] = key
 		var e := _field(key, int(fields[o + 2]), name, fields.slice(o, o + STRIDE))
 		if not e.is_empty():
 			seen[key] = true
-			if name in HOT:
-				hot[key] = {"pos": pos, "e": e}
+			drawn[key] = e
 	for key in effects.keys():
 		if key is Vector2i and not seen.has(key):
 			_field_end(key)
-	_vent(player, hot)
-	_hot = hot
+	_vent(player)
+	_drawn = drawn
 	if fresh and STRIKES.has(player.action):
 		var move = COMBO.new(STRIKES[player.action], _frame(player.pos, player.aim), flame, player.t - 1)
 		effects["combo:%d:%d" % [move.n, _act.start]] = {"kind": "combo", "move": move, "serial": _act.serial, "game_t": player.t - 1, "wave": null}
@@ -93,7 +91,7 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 			match e.kind:
 				"combo":
 					# Its own action's tick while that action runs (held by hitstop), then game time.
-					var to: float = player.t if e.serial == _act.serial else e.game_t + 1.0
+					var to: float = player.t if e.serial == player.serial else e.game_t + 1.0
 					if e.game_t < to:
 						e.game_t += 1.0
 						e.move.tick(e.game_t)
@@ -130,12 +128,9 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 func _follow_wave(e: Dictionary, waves: Dictionary) -> void:
 	if e.move.n != 3:
 		return
-	if e.wave == null and not e.move.twins.is_empty():
-		for key in waves:
-			if not _claimed.has(key):
-				e.wave = key
-				_claimed[key] = true
-				break
+	if e.wave == null and not e.move.twins.is_empty() and _wave_of.has(e.serial):
+		e.wave = _wave_of[e.serial]
+		_wave_of.erase(e.serial)
 	var ball: Dictionary = e.move.fused()
 	if ball.is_empty() or e.wave == null:
 		return
@@ -143,7 +138,6 @@ func _follow_wave(e: Dictionary, waves: Dictionary) -> void:
 		ball["follow"] = _m(waves[e.wave], 1.2)
 	elif ball.has("follow"):
 		ball["done"] = true
-		_claimed.erase(e.wave)
 
 
 ## Dragon's Breath (the heavy) or Flame Jet (the dodge): started on the action's first tick,
@@ -221,28 +215,24 @@ func _field_end(key: Vector2i) -> void:
 			abilities.front_end(e.fx)
 
 
-## fire_vent: the hot field the core ends on the vent's active tick flashes over where it was;
-## with none by the end of Active, a small flashover at the aim point (the core's standalone).
-func _vent(player: Dictionary, hot: Dictionary) -> void:
-	if player.action != "fire_vent" or _vented == _act.serial or player.t < VENT_AT[0]:
-		return
-	for key in _hot:
-		var was: Dictionary = _hot[key]
-		# The core measures select_range from the caster, or from the aim point under Select S2.
-		if hot.has(key) or minf(was.pos.distance_to(player.pos), was.pos.distance_to(player.aim_point)) > VENT_RANGE:
+## fire_vent: the core's manipulate event names the hot field it ended; it flashes over where
+## that field was. With none (the core's standalone), a small flashover where the event says.
+func _vent(player: Dictionary) -> void:
+	for m in player.manips:
+		if m.verb != VERB_VENT:
 			continue
-		var on_wall: bool = was.e.kind == "wall"
-		var frame: Transform3D = was.e.fx.frame if on_wall else _frame(was.pos, was.pos - player.pos)
-		if was.e.kind == "mark":
-			was.e.mark["quiet"] = 0.24 # the source holds its breath before the flashover
+		var was: Dictionary = _drawn.get(m.source, {})
+		if was.is_empty():
+			_add_vent(abilities.vent(_frame(m.pos, player.aim), false, STANDALONE if m.source.x < 0 else 1.0))
+			continue
+		var on_wall: bool = was.kind == "wall"
+		var frame: Transform3D = was.fx.frame if on_wall else _frame(m.pos, m.pos - player.pos)
+		if was.kind == "mark":
+			was.mark["quiet"] = 0.24 # the source holds its breath before the flashover
 		_add_vent(abilities.vent(frame, on_wall))
-		return
-	if player.t > VENT_AT[1]:
-		_add_vent(abilities.vent(_frame(player.aim_point, player.aim), false, STANDALONE))
 
 
 func _add_vent(v: Dictionary) -> void:
-	_vented = _act.serial
 	_n += 1
 	effects["vent:%d" % _n] = {"kind": "vent", "fx": v}
 
@@ -271,11 +261,10 @@ func reset() -> void:
 		if effects[key].has("node"):
 			effects[key].node.free()
 	effects.clear()
-	_claimed.clear()
-	_hot.clear()
-	_vented = -1
+	_wave_of.clear()
+	_drawn.clear()
 	flame.clear()
-	_act = {"action": "", "t": -1, "start": 0.0, "serial": 0}
+	_act = {"start": 0.0, "serial": -1}
 	_last = -1.0
 
 

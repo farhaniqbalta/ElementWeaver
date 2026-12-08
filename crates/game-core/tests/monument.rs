@@ -678,3 +678,201 @@ fn an_oblique_slab_never_overlaps_a_box_corner() {
         );
     }
 }
+
+// --- Presentation provenance (snapshot v9): never read by a rule ---
+
+use game_core::field::FieldEnd;
+use game_core::world::Event;
+
+fn events(w: &mut World) -> Vec<Event> {
+    let mut ev = Vec::new();
+    w.drain_events(&mut ev);
+    ev
+}
+
+fn def_named(w: &World, name: &str) -> game_core::phenomena::PhenomenonId {
+    w.pack().phenomenon(name).unwrap()
+}
+
+#[test]
+fn a_settled_wall_names_the_field_it_replaced_and_the_drive_names_the_slab() {
+    let mut w = world(&slab(SETTLE));
+    let p = spawn(&mut w, "player", 100.0, 500.0);
+    drive(&mut w, p);
+    let mut ev = Vec::new();
+    for _ in 0..130 {
+        w.step();
+        ev.extend(events(&mut w));
+    }
+    let serial = ev
+        .iter()
+        .find_map(|e| match *e {
+            Event::ActionStarted { serial, .. } => Some(serial),
+            _ => None,
+        })
+        .expect("the drive started");
+    let (slab_def, wall_def) = (def_named(&w, "slab"), def_named(&w, "slab_wall"));
+    let (slab_id, action) = ev
+        .iter()
+        .find_map(|e| match *e {
+            Event::FieldSpawned {
+                field, def, action, ..
+            } if def == slab_def => Some((field, action)),
+            _ => None,
+        })
+        .expect("slab spawned");
+    assert_eq!(action, Some(serial), "the slab came from this drive");
+    let ended = ev.iter().find_map(|e| match *e {
+        Event::FieldEnded {
+            field, reason, pos, ..
+        } if field == slab_id => Some((reason, pos)),
+        _ => None,
+    });
+    let (reason, at) = ended.expect("slab ended");
+    assert_eq!(reason, FieldEnd::Replaced);
+    let wall = ev
+        .iter()
+        .find_map(|e| match *e {
+            Event::FieldSpawned {
+                def,
+                parent,
+                action,
+                field,
+            } if def == wall_def => Some((parent, action, field)),
+            _ => None,
+        })
+        .expect("wall spawned");
+    assert_eq!(wall.0, Some(slab_id), "the wall names the slab");
+    assert_eq!(wall.1, None, "the wall is not an action output");
+    assert_eq!(
+        w.fields().get(wall.2).unwrap().pos,
+        at,
+        "rises where the slab ended"
+    );
+}
+
+#[test]
+fn a_slab_stopped_by_a_bastion_ends_blocked_where_it_stopped() {
+    let mut w = world(&slab(""));
+    let def = def_named(&w, "slab_wall");
+    let o = game_core::field::Origin::ENVIRONMENT;
+    w.spawn_field_oriented(def, Vec2::new(350.0, 500.0), std::f32::consts::FRAC_PI_2, o)
+        .unwrap();
+    let p = spawn(&mut w, "player", 100.0, 500.0);
+    drive(&mut w, p);
+    let slab_def = def_named(&w, "slab");
+    let mut ended = None;
+    for _ in 0..130 {
+        w.step();
+        for e in events(&mut w) {
+            if let Event::FieldEnded {
+                def, reason, pos, ..
+            } = e
+            {
+                if def == slab_def {
+                    ended = Some((reason, pos));
+                }
+            }
+        }
+    }
+    let (reason, pos) = ended.expect("slab ended");
+    assert_eq!(reason, FieldEnd::Blocked);
+    assert!(pos.x < 350.0, "short of the bastion: {pos:?}");
+}
+
+#[test]
+fn a_slab_that_runs_out_ends_expired() {
+    let mut w = world(&slab(""));
+    let p = spawn(&mut w, "player", 100.0, 300.0);
+    drive_at(&mut w, p, 0.0, 1.0);
+    let slab_def = def_named(&w, "slab");
+    let mut reasons = Vec::new();
+    for _ in 0..130 {
+        w.step();
+        for e in events(&mut w) {
+            if let Event::FieldEnded { def, reason, .. } = e {
+                if def == slab_def {
+                    reasons.push(reason);
+                }
+            }
+        }
+    }
+    assert_eq!(reasons, vec![FieldEnd::Expired]);
+}
+
+#[test]
+fn a_single_hit_slab_ends_spent_at_its_target() {
+    let mut w = world(&slab("").replace(r#""max_hits": 64"#, r#""max_hits": 1"#));
+    let p = spawn(&mut w, "player", 100.0, 500.0);
+    spawn(&mut w, "bouncer", 300.0, 500.0);
+    drive(&mut w, p);
+    let slab_def = def_named(&w, "slab");
+    let mut ended = None;
+    for _ in 0..60 {
+        w.step();
+        for e in events(&mut w) {
+            if let Event::FieldEnded {
+                def,
+                reason,
+                consumed,
+                pos,
+                ..
+            } = e
+            {
+                if def == slab_def {
+                    ended = Some((reason, consumed, pos));
+                }
+            }
+        }
+    }
+    let (reason, consumed, pos) = ended.expect("slab ended");
+    assert_eq!(reason, FieldEnd::Hit);
+    assert!(consumed, "v5 flag unchanged for hits");
+    assert!((200.0..=360.0).contains(&pos.x), "at the target: {pos:?}");
+}
+
+#[test]
+fn every_action_instance_has_its_own_serial_and_a_new_world_restarts_them() {
+    let run = || {
+        let mut w = world(&slab(""));
+        let p = spawn(&mut w, "player", 100.0, 300.0);
+        let mut ev = Vec::new();
+        for _ in 0..3 {
+            drive_at(&mut w, p, 0.0, 1.0);
+            for _ in 0..8 {
+                w.step();
+                ev.extend(events(&mut w));
+            }
+        }
+        ev
+    };
+    let ev = run();
+    let started: Vec<u32> = ev
+        .iter()
+        .filter_map(|e| match *e {
+            Event::ActionStarted { serial, .. } => Some(serial),
+            _ => None,
+        })
+        .collect();
+    let ended: Vec<u32> = ev
+        .iter()
+        .filter_map(|e| match *e {
+            Event::ActionEnded { serial, .. } => Some(serial),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        started,
+        vec![0, 1, 2],
+        "same action three times: three instances"
+    );
+    assert_eq!(ended, started, "each end names its instance");
+    let again: Vec<u32> = run()
+        .iter()
+        .filter_map(|e| match *e {
+            Event::ActionStarted { serial, .. } => Some(serial),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(again, started, "serials restart with the world");
+}

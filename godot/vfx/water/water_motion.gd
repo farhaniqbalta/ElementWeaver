@@ -5,19 +5,19 @@ const RAGING := preload("res://vfx/water/raging/raging_current.gd")
 const SKI := preload("res://vfx/water/ski/water_ski.gd")
 const PX := 64.0
 const FIELD_STRIDE := 14
-const EVENT_STRIDE := 8
-const EV_FIELD_ENDED := 7
+# The core's field end reasons (contract v9) that splash: a hit, used up, broken by a wall.
+const SPLASH := [1, 3, 5]
 
 var raging: Node3D
 var ski: Node3D
 var _bolts := {}
 var _pools := {}
-var _heavy_tick := -1
-var _dodge_tick := -1
+var _heavy := -1 # the heavy instance (the core's serial) channelling, -1 none
+var _dodge := -1
 var _previous_tick := -1.0
 
 
-func update(records: PackedFloat32Array, names: Dictionary, player: Dictionary, tick: float, events: PackedInt32Array, drawn: Dictionary) -> void:
+func update(records: PackedFloat32Array, names: Dictionary, player: Dictionary, tick: float, drawn: Dictionary) -> void:
 	var dt := maxf(0.0, tick - _previous_tick) if _previous_tick >= 0.0 else 0.0
 	_previous_tick = tick
 	if raging != null:
@@ -28,28 +28,27 @@ func update(records: PackedFloat32Array, names: Dictionary, player: Dictionary, 
 	var frac := tick - floorf(tick)
 	var at: Vector2 = player.prev.lerp(player.pos, frac) / PX
 	var aim: Vector2 = player.aim
-	var action_tick: int = player.t
 	var heavy: bool = player.action == "water_strike_heavy" and player.phase in [1, 2]
 	if heavy:
 		_ensure_raging()
-		if _heavy_tick < 0 or action_tick < _heavy_tick:
+		if player.serial != _heavy:
 			raging.channel_start(at, aim)
 		raging.follow(at, aim)
-		_heavy_tick = action_tick
-	elif _heavy_tick >= 0:
+		_heavy = player.serial
+	elif _heavy >= 0:
 		raging.channel_end()
-		_heavy_tick = -1
+		_heavy = -1
 
 	var dodge: bool = player.action == "water_dodge" and player.phase == 1
 	if dodge:
 		_ensure_ski()
-		if _dodge_tick < 0 or action_tick < _dodge_tick:
+		if player.serial != _dodge:
 			ski.dodge_start(at, aim)
 		ski.rider(at, (player.pos - player.prev) / PX, dt)
-		_dodge_tick = action_tick
-	elif _dodge_tick >= 0:
+		_dodge = player.serial
+	elif _dodge >= 0:
 		ski.dodge_end()
-		_dodge_tick = -1
+		_dodge = -1
 
 	var active_bolts := {}
 	var active_pools := {}
@@ -69,7 +68,7 @@ func update(records: PackedFloat32Array, names: Dictionary, player: Dictionary, 
 			if not _bolts.has(key):
 				raging.bolt_emitted(key, pos, vel)
 			raging.bolt_moved(key, prev.lerp(pos, frac), vel, maxf(0.0, age - 1.0 + frac))
-			active_bolts[key] = pos + vel
+			active_bolts[key] = true
 		elif not drawn.has(key):
 			_ensure_ski()
 			if not _pools.has(key):
@@ -77,16 +76,14 @@ func update(records: PackedFloat32Array, names: Dictionary, player: Dictionary, 
 			ski.pool_moved(key, prev.lerp(pos, frac))
 			active_pools[key] = true
 
-	# shortcut: v8 has no terminal position for fields, use the last position plus one step
-	# for the crown splash until the bridge exposes projectile impacts.
-	for o in range(0, events.size(), EVENT_STRIDE):
-		if events[o] == EV_FIELD_ENDED and events[o + 3] == 1:
-			var key := Vector2i(events[o + 1], events[o + 2])
-			if _bolts.has(key) and not active_bolts.has(key):
-				raging.bolt_hit(key, _bolts[key])
-				_bolts.erase(key)
+	# A bolt gone from the records splashes where the core ended it, when it hit; else it fades.
 	for key in _bolts:
-		if not active_bolts.has(key):
+		if active_bolts.has(key):
+			continue
+		var end: Dictionary = player.ended.get(key, {})
+		if end.get("reason", -1) in SPLASH:
+			raging.bolt_hit(key, end.pos / PX)
+		else:
 			raging.bolt_expired(key)
 	for key in _pools:
 		if not active_pools.has(key):

@@ -451,14 +451,19 @@ impl World {
         if !d.projectile.is_some_and(|p| p.pierce) {
             f.hit.clear();
         }
+        let pos = self.fields.get(id).map_or(Vec2::ZERO, |f| f.pos);
         self.events.push(Event::FieldEnded {
             field: id,
             def: old,
             consumed: true,
+            reason: crate::field::FieldEnd::Consumed,
+            pos,
         });
         self.events.push(Event::FieldSpawned {
             field: id,
             def: into,
+            action: None,
+            parent: None,
         });
     }
 
@@ -764,7 +769,10 @@ impl World {
                         self.transform_field(id, into, origin, &contributors);
                     }
                     RuleOutput::Consume { who } => {
-                        self.end_field(if who == Who::A { c.a } else { c.b }, true);
+                        self.end_field_as(
+                            if who == Who::A { c.a } else { c.b },
+                            crate::field::FieldEnd::Consumed,
+                        );
                     }
                     RuleOutput::SpawnField { phenomenon, at } => {
                         if let Some(id) = self.spawn_field(phenomenon, pos_of(at), origin) {

@@ -363,7 +363,9 @@ fn born(w: &mut World, name: &str) -> Vec<Vec2> {
     w.drain_events(&mut ev);
     ev.iter()
         .filter_map(|e| match *e {
-            Event::FieldSpawned { field, def } if def == id => w.fields().get(field).map(|f| f.pos),
+            Event::FieldSpawned { field, def, .. } if def == id => {
+                w.fields().get(field).map(|f| f.pos)
+            }
             _ => None,
         })
         .collect()

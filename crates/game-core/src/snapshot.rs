@@ -1,12 +1,12 @@
-//! Snapshot/event contract v8: flat, batched buffers for presentation consumers.
-//! Layout is documented in docs/contracts/snapshot-v8.md; bump CONTRACT_VERSION on change.
+//! Snapshot/event contract v9: flat, batched buffers for presentation consumers.
+//! Layout is documented in docs/contracts/snapshot-v9.md; bump CONTRACT_VERSION on change.
 //! All per-entity buffers list live entities in the same stable slot order.
 //! Renderer-independent: renderer-specific layouts (e.g. Godot MultiMesh) live in the bridge.
 
 use crate::entity::EntityId;
 use crate::world::{Event, World};
 
-pub const CONTRACT_VERSION: u32 = 8;
+pub const CONTRACT_VERSION: u32 = 9;
 /// Element orb record (M6, all values f32): [serial, element, x, y, remaining]
 /// Serials are u32, unique within a world: exact here below 2^24, and in event ints below
 /// 2^31 (one is used per special-enemy defeat, so neither bound is reachable in play).
@@ -153,7 +153,9 @@ pub fn encode_events(events: &[Event], out: &mut Vec<i32>) {
                 Some([slot.0 as i32, element.map_or(-1, |e| e.0 as i32)])
             }
             Event::ActionEnded { interrupted, .. } => Some([interrupted as i32, -1]),
-            Event::FieldEnded { consumed, .. } => Some([consumed as i32, -1]),
+            Event::FieldEnded {
+                consumed, reason, ..
+            } => Some([consumed as i32, reason as i32]),
             Event::StatusChanged { on, .. } => Some([on as i32, -1]),
             Event::OfferDropped { serial, .. } => Some([serial as i32, -1]),
             Event::OfferEnded { serial, reason, .. } => Some([serial as i32, reason as i32]),
@@ -178,13 +180,18 @@ pub fn encode_events(events: &[Event], out: &mut Vec<i32>) {
                 (EV_ACTION_ENDED, actor, none, none, action.0 as i32)
             }
             // Field ids share the (index, generation) id encoding.
-            Event::FieldSpawned { field, def } => (
+            Event::FieldSpawned {
+                field, def, parent, ..
+            } => (
                 EV_FIELD_SPAWNED,
                 EntityId {
                     index: field.index,
                     generation: field.generation,
                 },
-                none,
+                parent.map_or(none, |f| EntityId {
+                    index: f.index,
+                    generation: f.generation,
+                }),
                 none,
                 def.0 as i32,
             ),
@@ -242,6 +249,12 @@ pub fn encode_events(events: &[Event], out: &mut Vec<i32>) {
             | Event::Manipulate { pos, .. }
             | Event::OfferDropped { pos, .. } => Some([pos.x.round() as i32, pos.y.round() as i32]),
             Event::OfferEnded { replaced, .. } => Some([replaced.map_or(-1, |e| e.0 as i32), -1]),
+            // v9: action-instance serials, field provenance and end positions.
+            Event::ActionStarted { serial, .. } | Event::ActionEnded { serial, .. } => {
+                Some([serial as i32, -1])
+            }
+            Event::FieldSpawned { action, .. } => Some([action.map_or(-1, |a| a as i32), -1]),
+            Event::FieldEnded { pos, .. } => Some([pos.x.round() as i32, pos.y.round() as i32]),
             _ => None,
         };
         out.push(t);
@@ -322,6 +335,69 @@ mod tests {
     }
 
     #[test]
+    fn v9_provenance_encodes_in_the_spare_pairs() {
+        use crate::field::{FieldEnd, FieldId};
+        let (f, g) = (
+            FieldId {
+                index: 3,
+                generation: 2,
+            },
+            FieldId {
+                index: 5,
+                generation: 1,
+            },
+        );
+        let a = EntityId {
+            index: 1,
+            generation: 0,
+        };
+        let def = crate::phenomena::PhenomenonId(7);
+        let act = crate::action::ActionId(4);
+        let ev = [
+            Event::ActionStarted {
+                actor: a,
+                action: act,
+                slot: crate::action::SlotId(2),
+                element: None,
+                serial: 41,
+            },
+            Event::ActionEnded {
+                actor: a,
+                action: act,
+                interrupted: true,
+                serial: 41,
+            },
+            Event::FieldSpawned {
+                field: g,
+                def,
+                action: Some(41),
+                parent: Some(f),
+            },
+            Event::FieldSpawned {
+                field: g,
+                def,
+                action: None,
+                parent: None,
+            },
+            Event::FieldEnded {
+                field: f,
+                def,
+                consumed: false,
+                reason: FieldEnd::Blocked,
+                pos: Vec2::new(120.4, 79.6),
+            },
+        ];
+        let mut out = Vec::new();
+        encode_events(&ev, &mut out);
+        let r = |i: usize| &out[i * EVENT_STRIDE..(i + 1) * EVENT_STRIDE];
+        assert_eq!(r(0), &[EV_ACTION_STARTED, 1, 0, 2, -1, 41, -1, 4]);
+        assert_eq!(r(1), &[EV_ACTION_ENDED, 1, 0, 1, -1, 41, -1, 4]);
+        assert_eq!(r(2), &[EV_FIELD_SPAWNED, 5, 1, 3, 2, 41, -1, 7]);
+        assert_eq!(r(3), &[EV_FIELD_SPAWNED, 5, 1, -1, -1, -1, -1, 7]);
+        assert_eq!(r(4), &[EV_FIELD_ENDED, 3, 2, 0, 2, 120, 80, 7]);
+    }
+
+    #[test]
     fn offer_buffer_and_events_encode() {
         let mut w = test_world();
         let p = w.spawn_actor(archetype(&w, "player"), Vec2::new(100.0, 100.0));
@@ -368,6 +444,6 @@ mod tests {
         assert_eq!(row, &[EV_OFFER_ENDED, i, g, 0, 1, fire.0 as i32, -1, e]);
         write_offers(&w, &mut offers);
         assert!(offers.is_empty());
-        assert_eq!(CONTRACT_VERSION, 8);
+        assert_eq!(CONTRACT_VERSION, 9);
     }
 }

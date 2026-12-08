@@ -1,5 +1,5 @@
 extends Node2D
-## Presentation-only combat feedback (ADR 0008). Reads snapshots/events (snapshot-v8.md) and
+## Presentation-only combat feedback (ADR 0008). Reads snapshots/events (snapshot-v9.md) and
 ## never changes gameplay: hitstop and knockback are core-owned (they arrive via the
 ## snapshot as frozen/moved entities); everything here is visual/audio decoration.
 ##

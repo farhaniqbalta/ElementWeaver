@@ -8,7 +8,7 @@ const SPRING := preload("res://vfx/water/spring/spring.gd")
 const BLOB := preload("res://vfx/water/draw/blob.gd")
 const STORM := preload("res://vfx/water/storm/storm.gd")
 const PX := 64.0
-const STRIDE := 14 # phenomena record, snapshot-v8.md
+const STRIDE := 14 # phenomena record, snapshot-v9.md
 const DRAWABLE := ["spring_pool", "rain_pool", "flood_water", "wake", "ski_pool"]
 const SETTLED := 25.0
 const PULSE_END := 46.0 # the empty-Draw pulse has faded (lab: SPAWN + 40)
@@ -16,7 +16,9 @@ const PULSE_END := 46.0 # the empty-Draw pulse has faded (lab: SPAWN + 40)
 ## key (Vector2i field id, or "ult" / "pulse") -> {node, kind, def, offset (clock - tick), landed}
 var effects := {}
 var drawn := {} # field ids shown by a blob
-var _cast := {"t": -1, "drew": false, "pulsed": false} # the player's current water_draw
+var _cast := {"serial": -1, "drew": false, "pulsed": false} # the player's current water_draw
+var _ult := -1 # the ult_water instance (the core's serial) whose storm gathers
+const VERB_DRAW := 1
 
 
 func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, tick: float) -> void:
@@ -42,8 +44,6 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 		# The core flags a drawn field on the cast tick and moves it from the next one: the blob
 		# starts once it moves, so its speed is the field's real step.
 		var moving := drawing and pos != prev
-		if drawing and player.action == "water_draw":
-			_cast.drew = true # this cast (or an earlier one) took water: no empty pulse
 		# A new trip: first move, a Draw after landing, or a re-Draw that turned it mid-flight.
 		var turned := false
 		if moving and e.get("kind") == "blob" and not e.landed:
@@ -95,8 +95,11 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 		elif name in ["rain_pool", "flood_water"] and not drawn.has(key):
 			pools.append({"pos": pos, "age": age, "life": age + remaining, "radius": radius, "flood": name == "flood_water"})
 	# The windup: the storm gathers over the aim point before the torrent exists.
-	if player.action == "ult_water" and player.t < STORM.SPAWN and not effects.has("ult"):
-		_add("ult", STORM.new(), "storm", -1, player.t - tick)
+	if player.action == "ult_water" and player.serial != _ult:
+		_drop("ult") # a new instance gathers its own storm
+		_ult = player.serial
+		if player.t < STORM.SPAWN:
+			_add("ult", STORM.new(), "storm", -1, player.t - tick)
 	if effects.has("ult"):
 		if player.action != "ult_water":
 			_drop("ult")
@@ -138,7 +141,8 @@ func reset() -> void:
 	for key in effects.keys():
 		_drop(key)
 	drawn.clear()
-	_cast = {"t": -1, "drew": false, "pulsed": false}
+	_cast = {"serial": -1, "drew": false, "pulsed": false}
+	_ult = -1
 
 
 func count() -> int:
@@ -157,13 +161,16 @@ func storms() -> Array:
 	return out
 
 
+## The core's Draw event (verb 1) says whether this cast took water: no empty pulse then.
 func _track_cast(player: Dictionary) -> void:
 	if player.action != "water_draw":
-		_cast = {"t": -1, "drew": false, "pulsed": false}
+		_cast = {"serial": -1, "drew": false, "pulsed": false}
 		return
-	if player.t < _cast.t: # a new cast straight after the last one
-		_cast = {"t": -1, "drew": false, "pulsed": false}
-	_cast.t = player.t
+	if player.serial != _cast.serial:
+		_cast = {"serial": player.serial, "drew": false, "pulsed": false}
+	for m in player.manips:
+		if m.serial == _cast.serial and m.verb == VERB_DRAW and m.source.x >= 0:
+			_cast.drew = true
 
 
 func _add(key, node: Node3D, kind: String, def: int, offset: float) -> Dictionary:

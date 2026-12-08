@@ -295,10 +295,31 @@ func _ready() -> void:
 			if bench_mode == "quick":
 				bench_mode = "horde"
 				bench_quick = true
-	if "--bench" in args:
+	if "--bench" in args and bench_mode == "firstcast":
+		_first_cast_bench()
+	elif "--bench" in args:
 		_start_bench()
 	else:
 		_start_fixture(first)
+	if water_view != null:
+		_warm_up()
+
+
+## Prepares every effect behind a loading cover, the game paused, so no first cast stalls.
+func _warm_up() -> void:
+	var cover := ColorRect.new()
+	cover.color = Color(0.04, 0.04, 0.07)
+	cover.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var text := Label.new()
+	text.text = "Loading…"
+	text.add_theme_font_size_override("font_size", 28)
+	text.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	cover.add_child(text)
+	$UI.add_child(cover)
+	sim.set_paused(true)
+	await water_view.warm_up()
+	sim.set_paused(false)
+	cover.free()
 
 
 func _build_ui() -> void:
@@ -878,6 +899,53 @@ func _next_bench_phase() -> void:
 		bouncer_count = bench_phases[bench_i]
 		sim.set_bouncer_count(bouncer_count)
 	bench_t = 0.0
+
+
+## First-use stalls: each element's moves cast twice in one launch, two dummies ahead (dev builds
+## only), worst frame in the second after each press. Round 1 is first use, round 2 the usual cost.
+## Ultimates are left out: the meter cannot be filled from here.
+func _first_cast_bench() -> void:
+	var v := Engine.get_version_info()
+	bench_lines.append("BENCH-HEADER run_id=%s mode=firstcast model=%s os=%s godot=%s build=%s contract=v%d renderer=%s screen_hz=%.0f debug_commands=%s" % [
+		bench_run_id, OS.get_model_name(), OS.get_name(), v.string, "debug" if OS.is_debug_build() else "release", sim.CONTRACT_VERSION,
+		ProjectSettings.get_setting("rendering/renderer/rendering_method"), DisplayServer.screen_get_refresh_rate(), sim.has_debug_commands()])
+	var slots := {}
+	for i in sim.slot_count():
+		slots[sim.slot_name(i)] = i
+	# [label, slot, taps, frames held]
+	var moves := [["combo", "strike", 3, 2], ["heavy", "strike", 1, 60], ["control", "control", 1, 2], ["manipulate", "manipulate", 1, 2], ["dodge", "dodge", 1, 2]]
+	for round in 2:
+		for e in ["fire", "water", "earth", "air"]:
+			sim.set_player_elements(PackedStringArray([e, "water" if e == "fire" else "fire"]))
+			_stop()
+			if sim.has_debug_commands():
+				for off in [Vector2(70, -20), Vector2(90, 30)]:
+					sim.debug_spawn("dummy", sim.player_position() + off)
+			await _probe_frames(20)
+			for m in moves:
+				var worst := 0.0
+				for tap in m[2]:
+					sim.submit_slot_press(slots[m[1]], Vector2.RIGHT)
+					worst = maxf(worst, await _probe_frames(m[3]))
+					sim.submit_slot_release(slots[m[1]])
+					worst = maxf(worst, await _probe_frames(20))
+				worst = maxf(worst, await _probe_frames(100))
+				bench_lines.append("BENCH firstcast round=%d element=%s move=%s worst_frame_ms=%.2f" % [round + 1, e, m[0], worst])
+				print(bench_lines[-1])
+	bench_lines.append("BENCH done run_id=%s" % bench_run_id)
+	var f := FileAccess.open("user://bench.txt", FileAccess.WRITE)
+	f.store_string("\n".join(bench_lines) + "\n")
+	get_tree().quit()
+
+
+## Waits n frames; the longest of them in ms.
+func _probe_frames(n: int) -> float:
+	var worst := 0.0
+	for i in n:
+		var t0 := Time.get_ticks_usec()
+		await get_tree().process_frame
+		worst = maxf(worst, (Time.get_ticks_usec() - t0) / 1000.0)
+	return worst
 
 
 func _bench_tick(delta: float, n_events: int) -> void:

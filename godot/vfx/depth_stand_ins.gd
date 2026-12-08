@@ -68,7 +68,7 @@ func set_cover(colliders: Array, wall_height: float, pillar_height: float) -> vo
 
 
 ## Every pawn, from main.gd's pawn MultiMesh buffer (Transform2D + colour, stride floats each).
-func show_pawns(buffer: PackedFloat32Array, stride: int) -> void:
+func show_pawns(buffer: PackedFloat32Array, stride: int, lifted := -1, lift := 0.0) -> void:
 	var n := buffer.size() / stride
 	var out := PackedFloat32Array()
 	out.resize(n * 12)
@@ -79,6 +79,7 @@ func show_pawns(buffer: PackedFloat32Array, stride: int) -> void:
 		out[w] = d
 		out[w + 3] = buffer[o + 3] / PX
 		out[w + 5] = d
+		out[w + 7] = lift / PX if i == lifted else 0.0
 		out[w + 10] = d
 		out[w + 11] = buffer[o + 7] / PX
 	if _pawns.multimesh.instance_count != n:

@@ -18,7 +18,7 @@ const FAULT_LEAD := 6.0 # the lab's fracture front starts at 6
 const CATACLYSM_TAIL := 60.0 # its last spikes finish this long after the field
 const MONUMENT_TAIL := 120.0 # the collapse and trail fade after the wall ends
 const LEAP_TAIL := 60.0 # the landing ring settles
-const LEAP_LAND := 9 # earth_dodge: lunge ticks 0-8, the landing hit's first tick
+const LEAP_LAND := 18 # earth_dodge: lunge ticks 0-17, the landing hit's first tick
 const LEAP_RADIUS := 70.0
 # Basic combo: lab effect and key beats [lab tick, game tick] (pack: hits end at 13, 14, 14).
 const STRIKES := {

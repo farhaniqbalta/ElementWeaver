@@ -6,6 +6,8 @@ uniform sampler2D cover_bounds : filter_nearest, repeat_disable;
 uniform int cover_count;
 uniform vec2 ground_axis;
 uniform vec2 cover_heights;
+uniform int lifted = -1; // the instance in the air (a jump)
+uniform float lift;
 
 varying vec2 facing;
 varying vec2 view_position;
@@ -17,6 +19,9 @@ void vertex() {
 	float diameter = length(vec2(MODEL_MATRIX[0].x, MODEL_MATRIX[1].x));
 	facing = normalize(MODEL_MATRIX[0].xy * vec2(1.0, 2.0));
 	VERTEX = ground + vec2((UV.x - 0.5) * 1.24, UV.y * 1.55 - 1.23) * diameter;
+	if (INSTANCE_ID == lifted) {
+		VERTEX.y -= lift;
+	}
 	view_position = VERTEX;
 	pawn_depth = ground.y;
 }

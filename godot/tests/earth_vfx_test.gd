@@ -272,16 +272,16 @@ func _check_actions() -> void:
 	_expect(fx.count() == 2, "a repeated strike is a second effect (%d)" % fx.count())
 	fx.reset()
 	_ser = 4
-	# Seismic Leap: lands once, on tick 9, where the record is; freed after.
+	# Seismic Leap: lands once, on tick 18, where the record is; freed after.
 	var lands := 0
-	for t in 12:
+	for t in 21:
 		var p := at + Vector2(10 * t, 0)
 		fx.update(none, NAMES, _player("earth_dodge", t, p, Vector2.RIGHT), 2000.0 + t)
 		var leap: Node3D = fx.effect_for("leap:2000")
 		if leap != null:
 			lands = leap._rings.size()
-			if t == 9:
-				_expect(lands == 1 and Vector2(leap._rings[0].pos.x, leap._rings[0].pos.z).distance_to(p / 40.0) < 0.01, "lands at tick 9 on the record")
+			if t == 18:
+				_expect(lands == 1 and Vector2(leap._rings[0].pos.x, leap._rings[0].pos.z).distance_to(p / 40.0) < 0.01, "lands at tick 18 on the record")
 	_expect(lands == 1, "one landing (%d)" % lands)
 	fx.update(none, NAMES, _player("", 0, at, Vector2.RIGHT), 2080.0)
 	_expect(fx.count() == 0, "leap freed")

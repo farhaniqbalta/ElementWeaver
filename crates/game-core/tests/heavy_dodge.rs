@@ -191,11 +191,11 @@ fn earth_dodge_lands_with_a_radial_hit_and_crosses_a_wall() {
     let wall = start + Vec2::new(60.0, 0.0);
     w.spawn_field_oriented(def, wall, std::f32::consts::FRAC_PI_2, Origin::ENVIRONMENT)
         .unwrap();
-    let d = put(&mut w, "dummy", start + Vec2::new(150.0, 0.0));
-    let behind = put(&mut w, "rusher", start + Vec2::new(150.0, 50.0));
+    let d = put(&mut w, "dummy", start + Vec2::new(240.0, 0.0));
+    let behind = put(&mut w, "rusher", start + Vec2::new(240.0, 50.0));
     let full = hp(&w, d);
     tap(&mut w, p, "dodge", EAST);
-    steps(&mut w, 11);
+    steps(&mut w, 20);
     let x = w.entity(p).unwrap().pos.x;
     assert!(
         x >= wall.x + 40.0 + 14.0 - 0.5,
@@ -204,7 +204,7 @@ fn earth_dodge_lands_with_a_radial_hit_and_crosses_a_wall() {
     );
     assert_eq!(full - hp(&w, d), 8, "landing impact");
     steps(&mut w, 2);
-    let v = w.entity(behind).unwrap().pos - start - Vec2::new(150.0, 50.0);
+    let v = w.entity(behind).unwrap().pos - start - Vec2::new(240.0, 50.0);
     assert!(v.y > 0.0, "knocked radially away from the landing: {v:?}");
 }
 
@@ -358,18 +358,18 @@ fn in_arena(w: &World, p: EntityId) -> bool {
 #[test]
 fn earth_dodge_into_crossed_walls_lands_clear() {
     let (mut w, p, start) = world("earth");
-    // A cross centred on the diagonal landing point (90 px out): the start is 64 px
+    // A cross centred on the diagonal landing point (240 px out): the start is 170 px
     // from both walls (clear of their 40 px half-width plus the body), the landing
     // point inside both.
     let dir = Vec2::new(1.0, 1.0).normalize_or(EAST);
-    let at = start + dir * 90.0;
+    let at = start + dir * 240.0;
     wall_at(&mut w, at, 0.0);
     wall_at(&mut w, at, std::f32::consts::FRAC_PI_2);
     clear_of_walls(&w, p).unwrap();
     tap(&mut w, p, "dodge", dir);
     w.step();
     assert_eq!(action(&w, p).as_deref(), Some("earth_dodge"));
-    steps(&mut w, 13);
+    steps(&mut w, 22);
     // Push-out takes the nearest clear side, which may be back toward the start.
     clear_of_walls(&w, p).unwrap();
     assert!(in_arena(&w, p));
@@ -391,7 +391,7 @@ fn earth_dodge_into_the_arena_edge_stays_inside() {
         let p = w.spawn_actor(pack.archetype("player").unwrap(), near);
         w.set_loadout(p, &[pack.element("earth").unwrap()]);
         tap(&mut w, p, "dodge", dir);
-        for _ in 0..14 {
+        for _ in 0..24 {
             w.step();
             assert!(in_arena(&w, p), "{dir:?}: {:?}", w.entity(p).unwrap().pos);
         }
@@ -765,4 +765,46 @@ fn water_dodge_glides_while_held() {
         (pools[0] - end).length() < 24.0,
         "pool where the glide ended"
     );
+}
+
+/// M6.1d: a real jump, about twice the old distance, untouchable until it lands.
+#[test]
+fn earth_dodge_jumps_far() {
+    let (mut w, p, start) = world("earth");
+    tap(&mut w, p, "dodge", EAST);
+    steps(&mut w, 19);
+    let landed = w.entity(p).unwrap().pos.x - start.x;
+    steps(&mut w, 40);
+    let d = w.entity(p).unwrap().pos.x - start.x;
+    assert!((230.0..=265.0).contains(&d), "jump distance {d}");
+    assert!(d - landed < 20.0, "lands, not skids: {}", d - landed);
+    let a = w.pack().action("earth_dodge").unwrap();
+    let a = w.pack().action_def(a).unwrap();
+    assert_eq!(
+        a.invulnerable,
+        Some((0, a.windup + 1)),
+        "covers the landing"
+    );
+}
+
+/// A wall close to the arena edge leaves no room behind it: a leap landing there must
+/// come out on the arena side, not be pushed outward and clamped back inside.
+#[test]
+fn earth_dodge_never_lands_stuck_between_a_wall_and_the_edge() {
+    for from in (120..360).step_by(5) {
+        let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
+        let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
+        let h = w.map().unwrap().height;
+        let p = w.spawn_actor(
+            pack.archetype("player").unwrap(),
+            Vec2::new(1900.0, h - from as f32),
+        );
+        w.set_loadout(p, &[pack.element("earth").unwrap()]);
+        wall_at(&mut w, Vec2::new(1900.0, h - 50.0), 0.0);
+        w.step();
+        tap(&mut w, p, "dodge", Vec2::new(0.0, 1.0));
+        steps(&mut w, 40);
+        clear_of_walls(&w, p).unwrap_or_else(|e| panic!("from {from}: {e:?}"));
+        assert!(in_arena(&w, p), "from {from}");
+    }
 }

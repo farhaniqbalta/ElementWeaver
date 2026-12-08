@@ -608,7 +608,7 @@ impl World {
                 continue; // frozen: velocity (incl. pending knockback) is kept for after
             }
             // Current action's movement policy (speed scale, lunge) for this tick.
-            let (acting, mul, lunge, passing) = match e
+            let (acting, mul, lunge, passing, landing) = match e
                 .actions
                 .as_ref()
                 .and_then(|a| a.current.as_ref())
@@ -619,8 +619,9 @@ impl World {
                     d.movement.speed_mul,
                     d.lunging_at(c.t).then(|| c.aim * d.lunge_speed_at(c.t)),
                     d.passing_at(c.t),
+                    d.movement.pass_through && d.lunging_at(c.t) && !d.lunging_at(c.t + 1),
                 ),
-                None => (false, 1.0, None, false),
+                None => (false, 1.0, None, false, false),
             };
             match e.motion {
                 Motion::Steered => {
@@ -636,7 +637,12 @@ impl World {
             e.pos += e.vel * DT;
             keep_in_bounds(e, w, h, true);
             if !passing {
-                push_out_of(e, &colliders, true);
+                // A leap lands among whatever it crossed: walls meeting each other or the
+                // edge take several passes, and it must not end inside one.
+                for _ in 0..if landing { 32 } else { 1 } {
+                    push_out_of(e, &colliders, true, (w, h));
+                    keep_in_bounds(e, w, h, false);
+                }
             }
             // While acting, facing stays on the action's aim.
             if !acting && e.vel.length_squared() > 1.0 {
@@ -651,7 +657,7 @@ impl World {
         if !colliders.is_empty() {
             for e in self.entities.iter_mut() {
                 if collision_mode(&pack, e) != Collide::Pass {
-                    push_out_of(e, &colliders, false);
+                    push_out_of(e, &colliders, false, (w, h));
                 }
                 keep_in_bounds(e, w, h, false);
             }
@@ -1883,13 +1889,13 @@ fn after_stats_change(e: &mut Entity) -> f32 {
 
 /// Push a non-static actor out of static colliders. With `react`, steered actors lose
 /// the velocity component into the surface and ballistic ones reflect it.
-fn push_out_of(e: &mut Entity, colliders: &[Collider], react: bool) {
+fn push_out_of(e: &mut Entity, colliders: &[Collider], react: bool, (w, h): (f32, f32)) {
     if e.motion == Motion::Static {
         return;
     }
     let r = e.radius();
     for c in colliders {
-        if let Some(d) = c.push_out(e.pos, r) {
+        if let Some(d) = c.push_out_within(e.pos, r, w, h) {
             e.pos += d;
             let n = d.normalize_or(Vec2::ZERO);
             let into = e.vel.dot(n);

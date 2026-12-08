@@ -127,8 +127,8 @@ func set_cover(colliders: Array, wall_height: float, pillar_height: float) -> vo
 
 
 ## The pawns, for the stand-ins (depth_stand_ins.gd show_pawns).
-func show_pawns(buffer: PackedFloat32Array, stride: int) -> void:
-	stand_ins.show_pawns(buffer, stride)
+func show_pawns(buffer: PackedFloat32Array, stride: int, lifted := -1, lift := 0.0) -> void:
+	stand_ins.show_pawns(buffer, stride, lifted, lift)
 
 
 ## Whether a raised layer (the effects or the flame) draws this frame: the stand-ins matter only then.

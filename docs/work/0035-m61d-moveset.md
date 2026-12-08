@@ -1,6 +1,6 @@
 # 0035 · M6.1d: moveset adjustments
 
-**Date** 2026-12-09 · **Branch** `m6.1d-moveset-adjustments` from `main` · **Status** Verified on Mac; not on the iPad, not yet played by the owner.
+**Date** 2026-12-09 · **Branch** `m6.1d-moveset-adjustments` from `main` · **Status** Verified on Mac; dev build installed on the iPad, where the owner approved how it plays ("I think it's good", 2026-12-09). No iPad benchmark.
 
 Owner review after playing with effects on ([M61-D16](../design-decisions.md#m61-d16)). [Design](../superpowers/specs/2026-12-09-m61d-moveset-adjustments-design.md) · [Plan](../superpowers/plans/2026-12-09-m61d-moveset-adjustments.md)
 
@@ -47,5 +47,5 @@ Deferred minors: `leaves` validation does not reject a permanent or solid child,
 
 ## Not done
 
-- iPad: no run. `dodge500_earth` and the mage workloads need re-benching.
+- iPad: no benchmark. `dodge500_earth` and the mage workloads need re-benching.
 - Whether the fault should trip enemies instead of shoving them: open.

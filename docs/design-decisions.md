@@ -147,7 +147,7 @@ The adopted [companion addendum](requirements-addendum-001-companion.md) governs
 
 | ID | Direction |
 | --- | --- |
-| <a id="m61-d16"></a>M61-D16 | **Owner review after playing with VFX (M6.1d), revising M6.1b:** the Water dodge is a continuous dash like Air's; the Water ultimate must not look like a circle (owner chose **A**: a ragged look over the same round hit area); attack 3's puddle (Water) and ground fire (Fire) arrive after the wave ends; the Earth dodge jumps farther with the character visibly raised; the fault is only a small ground change, far below enemy height; the Earth wall is lower. Design: [M6.1d](superpowers/specs/2026-12-09-m61d-moveset-adjustments-design.md) (owner: "yes go"). Whether the fault should *trip* enemies is open. |
+| <a id="m61-d16"></a>M61-D16 | **Owner review after playing with VFX (M6.1d), revising M6.1b:** the Water dodge is a continuous dash like Air's; the Water ultimate must not look like a circle (owner chose **A**: a ragged look over the same round hit area); attack 3's puddle (Water) and ground fire (Fire) arrive after the wave ends; the Earth dodge jumps farther with the character visibly raised; the fault is only a small ground change, far below enemy height; the Earth wall is lower. Design: [M6.1d](superpowers/specs/2026-12-09-m61d-moveset-adjustments-design.md) (owner: "yes go"). After playing the build on the iPad: "I think it's good" (2026-12-09). Whether the fault should *trip* enemies is open. |
 
 ## Working decisions and open design
 

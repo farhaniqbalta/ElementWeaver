@@ -10,6 +10,7 @@ const AIR := preload("res://vfx/air/air_fx.gd")
 const FIRE := preload("res://vfx/fire/fire_fx.gd")
 const MOTION := preload("res://vfx/water/water_motion.gd")
 const GROUND := preload("res://vfx/water/layers.gd").GROUND
+const STAND_INS := preload("res://vfx/depth_stand_ins.gd")
 
 var viewport := SubViewport.new()
 var camera := Camera3D.new()
@@ -21,6 +22,7 @@ var ground_rect: TextureRect
 var motion: Node3D
 var fx: Node3D
 var fields: Node3D = FIELDS.new()
+var stand_ins: Node3D = STAND_INS.new() # pawns and cover, so effects behind them stay behind
 var earth: Node3D # the Earth effects (earth_fx.gd), when enabled
 var air: Node3D # the Air effects (air_fx.gd), when enabled
 var fire: Node3D # the Fire effects (fire_fx.gd), when enabled
@@ -51,6 +53,7 @@ func _ready() -> void:
 	camera.current = true
 	viewport.add_child(camera)
 	viewport.add_child(fields)
+	viewport.add_child(stand_ins)
 	_setup_rect(rect, viewport)
 	add_child(rect)
 
@@ -115,6 +118,21 @@ func sync_camera(xform: Transform2D, visible: Vector2, pixels: Vector2i) -> void
 		ground_camera.transform = camera.transform
 		ground_surface.transform = get_viewport().get_canvas_transform().affine_inverse()
 		ground_rect.size = visible
+
+
+## The map's cover, for the stand-ins (depth_stand_ins.gd set_cover).
+func set_cover(colliders: Array, wall_height: float, pillar_height: float) -> void:
+	stand_ins.set_cover(colliders, wall_height, pillar_height)
+
+
+## The pawns, for the stand-ins (depth_stand_ins.gd show_pawns).
+func show_pawns(buffer: PackedFloat32Array, stride: int) -> void:
+	stand_ins.show_pawns(buffer, stride)
+
+
+## Whether a raised layer (the effects or the flame) draws this frame: the stand-ins matter only then.
+func raised_live() -> bool:
+	return rect.visible or (fire != null and fire.flame.layer.visible)
 
 
 ## Screen point (logical) of a game point through the 3D camera.

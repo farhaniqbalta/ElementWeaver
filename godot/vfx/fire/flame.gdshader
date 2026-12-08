@@ -1,7 +1,7 @@
 // Fire 15 flame density pass: additive tongues drawn into the offscreen flame buffer.
 // R = flame density, G = density * heat. composite.gdshader turns the sum into colour.
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, depth_test_disabled, cull_disabled, shadows_disabled;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
 #include "res://vfx/fire/tongue.gdshaderinc"
 
 uniform float gain = 0.05;

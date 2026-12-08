@@ -8,4 +8,4 @@
 
 Water and Air VFX tests, the input test, and the Earth and Fire main-scene checks passed. The Mac Mobile renderer showed the Raging Current ring, Water Ski, the pawn above its puddle, and a more readable Cyclone. A newly signed release was installed and its process confirmed running on the iPad. Device playtesting and performance measurements are pending.
 
-Large raised effects can still obscure enemies. For Earth, the proposed follow-up is to put ground debris below actors, let the impact briefly cover characters, and show a thin enemy silhouette through persistent solid rock. Water bolt hit splashes use the last known projectile position plus one step because the bridge does not expose the exact impact point.
+Large raised effects can still obscure enemies (pawns in front of an effect: fixed by [work/0032](0032-isometric-depth-composition.md)). For Earth, the proposed follow-up is to put ground debris below actors, let the impact briefly cover characters, and show a thin enemy silhouette through persistent solid rock. Water bolt hit splashes use the last known projectile position plus one step because the bridge does not expose the exact impact point.

@@ -382,7 +382,8 @@ func _simulate(dt: float) -> void:
 
 
 func _upload() -> void:
-	# no depth sort: the tongues are additive with depth test off, so order cannot change the image
+	# no depth sort: the tongues are additive and write no depth, so order cannot change the image;
+	# they are depth-tested only against the pawn and cover stand-ins (depth_stand_ins.gd)
 	var n := flames.size()
 	_mm_flame.visible_instance_count = n
 	for i in n:

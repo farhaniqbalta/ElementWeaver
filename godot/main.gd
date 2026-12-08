@@ -92,6 +92,7 @@ var feedback := preload("res://feedback.gd").new()
 var camera := Camera2D.new()
 var arena := Node2D.new()
 var cover := Node2D.new()
+var pawn_buffer := PackedFloat32Array() # this frame's pawn MultiMesh buffer, for the VFX stand-ins
 var pawn_material := ShaderMaterial.new()
 var key_slots := {} # keycode -> slot index
 var colliders: Array = []
@@ -400,6 +401,8 @@ func _update_water(delta: float, events := PackedInt32Array()) -> void:
 		water_view.show_air(feedback.fields, field_names, player, tick)
 	if fire_vfx:
 		water_view.show_fire(feedback.fields, field_names, player, tick)
+	if water_view.raised_live():
+		water_view.show_pawns(pawn_buffer, MM_STRIDE)
 
 
 func _set_field_styles() -> void:
@@ -665,6 +668,7 @@ func _process(delta: float) -> void:
 	if mm.instance_count != buf.size() / MM_STRIDE:
 		mm.instance_count = buf.size() / MM_STRIDE # reallocates; only on population change
 	mm.buffer = buf
+	pawn_buffer = buf
 	var fbuf: PackedFloat32Array = sim.field_transform_buffer()
 	if field_mm.instance_count != fbuf.size() / 16:
 		field_mm.instance_count = fbuf.size() / 16
@@ -1047,6 +1051,8 @@ func _update_cover_mask() -> void:
 		count += 1
 	pawn_material.set_shader_parameter("cover_count", count)
 	pawn_material.set_shader_parameter("cover_bounds", ImageTexture.create_from_image(bounds))
+	if water_view != null:
+		water_view.set_cover(colliders, WALL_HEIGHT, PILLAR_HEIGHT)
 
 
 func _draw_upright_at(at: Vector2) -> void:

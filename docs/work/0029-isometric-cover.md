@@ -8,6 +8,6 @@ The [rendered cover test](../../godot/tests/isometric_cover_test.gd) reproduced 
 
 ## Open visual issues
 
-- Flame Rampart can draw over a wall because the spell overlay does not share cover depth.
+- ~~Flame Rampart can draw over a wall because the spell overlay does not share cover depth.~~ Fixed by depth stand-ins ([work/0032](0032-isometric-depth-composition.md)).
 - Crowded pawns draw in entity-slot order and can overlap in the wrong depth order.
 - Equal-duration up and right inputs covered equal ground distance. Up traveled half as far on screen because the projection compresses depth.

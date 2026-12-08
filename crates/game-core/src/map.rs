@@ -31,6 +31,27 @@ pub enum Collider {
 }
 
 impl Collider {
+    /// `push_out` for a leap landing in a `w` x `h` arena: when a wall's near side lies
+    /// outside the arena, leave by its far side instead (otherwise the edge clamp puts the
+    /// body back inside the wall). Landings only, and only beside the wall (never past its
+    /// ends): for a walking body it would be a way through.
+    pub fn push_out_within(&self, p: Vec2, r: f32, w: f32, h: f32) -> Option<Vec2> {
+        let d = self.push_out(p, r)?;
+        let Collider::Capsule { a, b, radius } = *self else {
+            return Some(d);
+        };
+        let (a, b) = (Vec2::new(a[0], a[1]), Vec2::new(b[0], b[1]));
+        let along = (p - a).dot(b - a);
+        if along <= 0.0 || along >= (b - a).length_squared() {
+            return Some(d);
+        }
+        let to = p + d;
+        if to.x >= r && to.x <= w - r && to.y >= r && to.y <= h - r {
+            return Some(d);
+        }
+        Some(d - d.normalize_or(Vec2::ZERO) * (2.0 * (radius + r)))
+    }
+
     /// Minimum translation that moves a circle at `p` with radius `r` out of this
     /// collider, or None when they do not overlap. Deterministic for centres inside.
     pub fn push_out(&self, p: Vec2, r: f32) -> Option<Vec2> {

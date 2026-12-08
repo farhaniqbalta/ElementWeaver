@@ -1441,7 +1441,7 @@ fn finisher_residue_leaves_heat_and_wake_to_manipulate() {
 fn piercing_wave_hits_each_body_once_and_spends_itself_after_the_cap() {
     // Three in a line: each takes exactly one wave hit.
     let (mut w, p, d) =
-        shipped_loadout_world(&["fire"], &[(300.0, 0.0), (340.0, 0.0), (380.0, 0.0)]);
+        shipped_loadout_world(&["fire"], &[(210.0, 0.0), (250.0, 0.0), (290.0, 0.0)]); // short of the patch the wave leaves
     let full = hp(&w, d[0]);
     chain_to_finisher(&mut w, p);
     for (i, &t) in d.iter().enumerate() {
@@ -1458,7 +1458,8 @@ fn piercing_wave_hits_each_body_once_and_spends_itself_after_the_cap() {
         .collect();
     let (mut w, p, d) = shipped_loadout_world(&["fire"], &pack);
     chain_to_finisher(&mut w, p);
-    let hit = d.iter().filter(|&&t| hp(&w, t) < full).count();
+    // by wave damage: the patch left where the wave spent itself only ticks for 3
+    let hit = d.iter().filter(|&&t| full - hp(&w, t) >= 18.0).count();
     assert_eq!(
         hit,
         game_core::field::MAX_PIERCE_HITS,

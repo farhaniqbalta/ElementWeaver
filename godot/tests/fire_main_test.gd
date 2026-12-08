@@ -85,10 +85,12 @@ func _check_combo_and_fields() -> void:
 	await _frames(10)
 	await _press("strike", Vector2(1, 0), 2)
 	var burning := false
-	for f in 40:
+	var f03 := false
+	for f in 70: # M6.1d: the patch arrives when the F03 wave ends
 		await process_frame
+		f03 = f03 or _keys("combo:3:").size() == 1
 		burning = burning or _field_has("heat_patch", "mark")
-	_expect(_keys("combo:3:").size() == 1 and burning, "the combo's F03 heat patch burns")
+	_expect(f03 and burning, "the combo's F03 heat patch burns")
 	await _frames(60)
 	await _press("control", Vector2(0, 1), 2)
 	var wall := false

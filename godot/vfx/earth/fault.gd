@@ -22,7 +22,7 @@ const EXPIRE_AT := 135.0
 const SINK := 28.0
 const END := 225.0
 const H_MIN := .04                        # irregular top heights are drawn from H_MIN..H_MAX
-const H_MAX := .8
+const H_MAX := .22 # M6.1d: ankle-high broken ground (was .8)
 const WIDTH := [.78, .66, .6, .56]
 const SLIP := .09                         # each tier is slid this much further along the aim
 
@@ -66,7 +66,7 @@ func _ready() -> void:
 			# Heights are random, and each differs by a clear step from its neighbours across and along the strip.
 			var h := rng.randf_range(H_MIN, H_MAX)
 			for _try in 12:
-				if (t > 0 and absf(h - hrow[t - 1]) < .16) or (k > 0 and absf(h - _h[k - 1][t]) < .12):
+				if (t > 0 and absf(h - hrow[t - 1]) < .045) or (k > 0 and absf(h - _h[k - 1][t]) < .033):
 					h = rng.randf_range(H_MIN, H_MAX)
 			var tint: Color = Color(.5, .52, .62).lerp(Color(1.1, .98, .78), (h - H_MIN) / (H_MAX - H_MIN))
 			var sw := rng.randf_range(.8, 1.25)

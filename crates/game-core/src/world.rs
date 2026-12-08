@@ -608,7 +608,7 @@ impl World {
                 continue; // frozen: velocity (incl. pending knockback) is kept for after
             }
             // Current action's movement policy (speed scale, lunge) for this tick.
-            let (acting, mul, lunge, passing) = match e
+            let (acting, mul, lunge, passing, landing) = match e
                 .actions
                 .as_ref()
                 .and_then(|a| a.current.as_ref())
@@ -619,8 +619,9 @@ impl World {
                     d.movement.speed_mul,
                     d.lunging_at(c.t).then(|| c.aim * d.lunge_speed_at(c.t)),
                     d.passing_at(c.t),
+                    d.movement.pass_through && d.lunging_at(c.t) && !d.lunging_at(c.t + 1),
                 ),
-                None => (false, 1.0, None, false),
+                None => (false, 1.0, None, false, false),
             };
             match e.motion {
                 Motion::Steered => {
@@ -636,7 +637,11 @@ impl World {
             e.pos += e.vel * DT;
             keep_in_bounds(e, w, h, true);
             if !passing {
-                push_out_of(e, &colliders, true);
+                if landing {
+                    land_clear(e, &colliders, (w, h));
+                } else {
+                    push_out_of(e, &colliders, true);
+                }
             }
             // While acting, facing stays on the action's aim.
             if !acting && e.vel.length_squared() > 1.0 {
@@ -677,6 +682,10 @@ impl World {
                     }
                 } else {
                     c.t += 1;
+                    if c.t == def.windup + def.active && def.outputs.iter().any(|o| o.after_active)
+                    {
+                        c.outputs_done = false;
+                    }
                 }
             }
         }
@@ -983,7 +992,9 @@ impl World {
             }
             c.outputs_done = true;
             let again = c.ct > 0; // channel re-emission: attached outputs fire once only
-            if def.manipulate.is_some() {
+                                  // re-armed on leaving active; an action with no active phase has none to leave
+            let after = def.active > 0 && c.t >= def.windup + def.active;
+            if def.manipulate.is_some() && !after {
                 manips.push((
                     actor,
                     c.action,
@@ -1001,7 +1012,11 @@ impl World {
                 credited: actor,
                 lineage: 0,
             };
-            for o in def.outputs.iter().filter(|o| !(again && o.attach)) {
+            for o in def
+                .outputs
+                .iter()
+                .filter(|o| o.after_active == after && !(again && o.attach))
+            {
                 let base = match o.at {
                     crate::action::OutputWhere::AimPoint => pos + c.aim * c.reach,
                     crate::action::OutputWhere::Actor => pos,
@@ -1870,6 +1885,46 @@ fn turn_toward(from: Vec2, to: Vec2, max: f32) -> Vec2 {
 fn after_stats_change(e: &mut Entity) -> f32 {
     e.health = e.health.min(e.max_health());
     e.radius()
+}
+
+/// A leap lands among whatever it crossed and must not end inside any of it: push out until
+/// clear (walls meeting each other or the edge take several passes), and if that cannot
+/// settle, take the nearest clear spot on widening rings.
+fn land_clear(e: &mut Entity, colliders: &[Collider], (w, h): (f32, f32)) {
+    let r = e.radius();
+    let clear = |p: Vec2| {
+        (r..=w - r).contains(&p.x)
+            && (r..=h - r).contains(&p.y)
+            && colliders
+                .iter()
+                .all(|c| c.push_out(p, r).is_none_or(|d| d.length_squared() < 0.25))
+    };
+    for _ in 0..32 {
+        for c in colliders {
+            if let Some(d) = c.push_out_within(e.pos, r, w, h) {
+                e.pos += d;
+                let n = d.normalize_or(Vec2::ZERO);
+                e.vel -= n * e.vel.dot(n).min(0.0);
+            }
+        }
+        keep_in_bounds(e, w, h, false);
+        if clear(e.pos) {
+            return;
+        }
+    }
+    let from = e.pos;
+    let spot = (1..=50).find_map(|ring| {
+        (0..32)
+            .map(|k| {
+                from + Vec2::from_angle(k as f32 * std::f32::consts::TAU / 32.0)
+                    * (ring as f32 * 6.0)
+            })
+            .find(|&p| clear(p))
+    });
+    if let Some(p) = spot {
+        e.pos = p;
+        e.vel = Vec2::ZERO;
+    }
 }
 
 /// Push a non-static actor out of static colliders. With `react`, steered actors lose

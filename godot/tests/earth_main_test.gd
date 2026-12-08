@@ -26,6 +26,7 @@ func _initialize() -> void:
 	await _check_fault()
 	await _check_hit_and_heavy()
 	await _check_strike_and_cataclysm()
+	await _check_jump()
 	_check_world_change()
 	print("EARTH MAIN %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
@@ -175,6 +176,36 @@ func _check_strike_and_cataclysm() -> void:
 			checked += 1
 	_expect(checked >= 8, "craters checked (%d)" % checked)
 	_expect(worst < 12.0, "every eruption on its crater (worst %.1f px)" % worst)
+
+
+## M6.1d: the Earth dodge lifts the player's pawn (and its stand-in) and sets it down.
+func _check_jump() -> void:
+	await _frames(60)
+	_expect(main.lift == 0.0 and main.lifted == -1, "on the ground before the jump")
+	var peak := 0.0
+	var right_pawn := true
+	main.sim.submit_slot_press(_slot("dodge"), Vector2(-1, 0))
+	main.sim.submit_slot_release(_slot("dodge"))
+	for i in 24:
+		await process_frame
+		peak = maxf(peak, main.lift)
+		if main.lifted >= 0:
+			var at := Vector2(main.pawn_buffer[main.lifted * main.MM_STRIDE + 3], main.pawn_buffer[main.lifted * main.MM_STRIDE + 7])
+			right_pawn = right_pawn and at.distance_to(main.sim.player_position()) < 30.0
+	_expect(peak > 20.0, "the pawn rises (peak %.1f px)" % peak)
+	_expect(right_pawn, "the lifted instance is the player's pawn")
+	await _frames(30)
+	_expect(main.lift == 0.0 and main.lifted == -1, "back on the ground")
+	main.sim.submit_slot_press(_slot("dodge"), Vector2(1, 0))
+	main.sim.submit_slot_release(_slot("dodge"))
+	await _frames(6)
+	_expect(main.lift > 0.0, "mid-jump")
+	main.sim.start_sandbox(main.MAP, 7)
+	main._after_world_change()
+	await _frames(2)
+	_expect(main.lift == 0.0, "a world change lands it")
+	main.sim.set_player_elements(PackedStringArray(["earth", "air"]))
+	await _frames(2)
 
 
 func _check_world_change() -> void:

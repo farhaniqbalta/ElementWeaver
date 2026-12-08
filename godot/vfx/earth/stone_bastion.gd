@@ -10,7 +10,7 @@ signal expired
 const PARTS = preload("res://vfx/earth/parts/boulder_parts.tscn")
 @export var wall_z := -3.2
 @export var auto_free := false
-@export var height_scale := 1.65
+@export var height_scale := 0.8 # M6.1d: about half the old height (was 1.65)
 const RISE_AT := 10.0
 const RISE := 10.0
 const EXPIRE_AT := 150.0

@@ -50,7 +50,7 @@ const KEYS := [
 ]
 ## 1 while the water still wells out of the palm, 0 once it has broken free.
 const HELD := [2.0, 5.5]
-const SPAWN := 34.0 # tide_wave and wake: W03 start + 6 windup
+const SPAWN := 34.0 # tide_wave: W03 start + 6 windup
 const RELEASE := 40.0 # tide_wave lifetime, ticks
 const ROWS := 56
 const RING := 28
@@ -316,9 +316,7 @@ func _draw_floor(t: float) -> void:
 	var hit := last == 3
 	for item: Array in [["trail", trail], ["flow", t],
 			["shade", (1.0 - smoothstep(end + 4.0, end + 14.0, t) if last < 3 else 1.0 - smoothstep(34.0, 39.0, t)) if _current.visible else 0.0],
-			["front", wave(t)[0]], ["surge", smoothstep(-2.0, 4.0, age) * (1.0 - smoothstep(RELEASE + 18.0, RELEASE + 60.0, age)) if hit else 0.0],
-			# the wake lives 360 ticks in the core
-			["field", smoothstep(6.0, 16.0, age) * (1.0 - smoothstep(340.0, 360.0, age)) if hit else 0.0]]:
+			["front", wave(t)[0]], ["surge", smoothstep(-2.0, 4.0, age) * (1.0 - smoothstep(RELEASE + 18.0, RELEASE + 60.0, age)) if hit else 0.0]]:
 		_floor.set_shader_parameter(item[0], item[1])
 
 

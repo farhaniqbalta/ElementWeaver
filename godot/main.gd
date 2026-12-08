@@ -97,6 +97,12 @@ var camera := Camera2D.new()
 var arena := Node2D.new()
 var cover := Node2D.new()
 var pawn_buffer := PackedFloat32Array() # this frame's pawn MultiMesh buffer, for the VFX stand-ins
+# The Earth dodge is a jump: the player's pawn instance rises `lift` view px (presentation only).
+const EARTH_FX := preload("res://vfx/earth/earth_fx.gd")
+const LEAP := preload("res://vfx/earth/seismic_leap.gd")
+const LEAP_PEAK := 50.0
+var lifted := -1 # pawn instance in the air, -1 none
+var lift := 0.0
 var pawn_material := ShaderMaterial.new()
 var key_slots := {} # keycode -> slot index
 var colliders: Array = []
@@ -381,6 +387,22 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 
 # --- session control ---
 
+func _update_lift() -> void:
+	lifted = -1
+	lift = 0.0
+	for i in last_ints.size() / INT_STRIDE: # entity order: the pawn buffer's instance order
+		var o := i * INT_STRIDE
+		if Vector2i(last_ints[o], last_ints[o + 1]) != player_key:
+			continue
+		var t := last_ints[o + 8]
+		if last_ints[o + 6] >= 0 and t < EARTH_FX.LEAP_LAND and sim.action_name(last_ints[o + 6]) == "earth_dodge":
+			lifted = i
+			lift = LEAP.lift((t + 1.0) / EARTH_FX.LEAP_LAND) * LEAP_PEAK
+		break
+	pawn_material.set_shader_parameter("lifted", lifted)
+	pawn_material.set_shader_parameter("lift", lift)
+
+
 ## Placeholder field styles from phenomenon tags (presentation data, not gameplay):
 ## hot = orange jagged edge, hot + wet = pale puffs, wet = blue ripple.
 ## Feeds the player's current action to the Water 08 driver and draws the effect.
@@ -430,7 +452,7 @@ func _update_water(delta: float, events := PackedInt32Array()) -> void:
 	if fire_vfx:
 		water_view.show_fire(feedback.fields, field_names, player, tick)
 	if water_view.raised_live():
-		water_view.show_pawns(pawn_buffer, MM_STRIDE)
+		water_view.show_pawns(pawn_buffer, MM_STRIDE, lifted, lift)
 
 
 ## The core's decisions the VFX drivers follow (contract v9), read once from this frame's
@@ -743,6 +765,7 @@ func _process(delta: float) -> void:
 		_track_run(events, ints)
 	if sim.player_alive():
 		camera.position = GROUND_TO_VIEW * sim.player_position()
+	_update_lift()
 	_update_water(delta, events)
 	_bench_tick(delta, events.size() / EVENT_STRIDE)
 	queue_redraw()

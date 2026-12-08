@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, blend_mix;
 
 #include "res://vfx/water/noise.gdshaderinc"
+#include "res://vfx/water/storm/lump.gdshaderinc"
 
 uniform vec4 pools[16]; // x, z, radius, alpha
 uniform float flood[16];
@@ -33,7 +34,7 @@ float ripples(vec2 at) {
 
 void fragment() {
 	float n = fbm(vec3(p * 1.6, flow * 0.004));
-	float edge = length(p) + (n - 0.5) * 0.4 + (fbm(vec3(p * 6.0, 11.0)) - 0.5) * 0.18;
+	float edge = length(p) / storm_lump(p, flow) + (n - 0.5) * 0.4 + (fbm(vec3(p * 6.0, 11.0)) - 0.5) * 0.18;
 	float under = 1.0 - smoothstep(cover - 0.45, cover + 0.15, edge);
 	vec3 col = vec3(0.004, 0.012, 0.04);
 	float alpha = under * shade * (0.2 + 0.28 * n);

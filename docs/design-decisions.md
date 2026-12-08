@@ -143,6 +143,12 @@ The adopted [companion addendum](requirements-addendum-001-companion.md) governs
 | --- | --- |
 | <a id="iso-d01"></a>ISO-D01 | **Owner-approved direction:** "I think i prefer the isometric one", then "I think I will approve this directions". The 2.5D isometric arena view (milestone M6.2, branch `m6.2-isometric`, formerly `experiment/isometric`) replaces the top-down view as the presentation direction, with all four elements' VFX standing up in 3D on the shared overlay. Gameplay stays on the ground plane: collision footprints, ranges and rules are unchanged. **Pending:** owner code review, device performance assessment and device play; the open visual issues in [work/0029](work/0029-isometric-cover.md#open-visual-issues) and [work/0030](work/0030-isometric-water-air-vfx.md). Does not decide production rendering ([R11-D04](#r11-d04)) or any M6.5 gate. |
 
+### Moveset adjustments after play with effects (owner, 2026-12-09)
+
+| ID | Direction |
+| --- | --- |
+| <a id="m61-d16"></a>M61-D16 | **Owner review after playing with VFX (M6.1d), revising M6.1b:** the Water dodge is a continuous dash like Air's; the Water ultimate must not look like a circle (owner chose **A**: a ragged look over the same round hit area); attack 3's puddle (Water) and ground fire (Fire) arrive after the wave ends; the Earth dodge jumps farther with the character visibly raised; the fault is only a small ground change, far below enemy height; the Earth wall is lower. Design: [M6.1d](superpowers/specs/2026-12-09-m61d-moveset-adjustments-design.md) (owner: "yes go"). After playing the build on the iPad: "I think it's good" (2026-12-09). Whether the fault should *trip* enemies is open. |
+
 ## Working decisions and open design
 
 Status applies to the proposal described in each row. Approved requirements and existing contracts still apply during comparisons.

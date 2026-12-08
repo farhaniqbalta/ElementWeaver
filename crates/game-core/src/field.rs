@@ -631,6 +631,20 @@ impl World {
                     reason,
                     pos: f.pos,
                 });
+                let by_itself = matches!(
+                    reason,
+                    FieldEnd::Expired | FieldEnd::Hit | FieldEnd::Blocked
+                );
+                let leaves = self.pack.phenomenon_def(f.def).and_then(|d| d.leaves);
+                if let Some(into) = leaves.filter(|_| by_itself) {
+                    let origin = Origin {
+                        owner: f.owner,
+                        owner_team: f.owner_team,
+                        credited: f.credited,
+                        lineage: f.lineage,
+                    };
+                    self.spawn_field_oriented(into, f.pos, f.angle, origin);
+                }
                 true
             }
             None => false,

@@ -692,3 +692,52 @@ fn a_point_blank_recast_beside_your_own_wall_launches() {
         "a new wall replaced the old one"
     );
 }
+
+/// M6.1d: attack 3's ground effect arrives where and when its wave ends.
+#[test]
+fn attack_3_leaves_its_ground_when_the_wave_ends() {
+    for (element, wave, ground) in [
+        ("fire", "fire_wave", "heat_patch"),
+        ("water", "tide_crest", "wake"),
+    ] {
+        let (mut w, p, _) = world(element);
+        let mut last = None;
+        let mut strikes = 0;
+        for t in 0..200 {
+            // three taps, each inside the previous link's window
+            if strikes < 3 && t % 12 == 0 {
+                tap(&mut w, p, "strike", EAST);
+                strikes += 1;
+            }
+            w.step();
+            let waves = named(&w, wave);
+            if let Some(&at) = waves.first() {
+                last = Some(at);
+                assert!(named(&w, ground).is_empty(), "{ground} before {wave} ended");
+            } else if last.is_some() {
+                break;
+            }
+        }
+        let last = last.unwrap_or_else(|| panic!("{element} attack 3 never cast {wave}"));
+        let got = named(&w, ground);
+        assert_eq!(got.len(), 1, "one {ground} when {wave} ends");
+        assert!(
+            (got[0] - last).length() < 12.0,
+            "{ground} {:?} where {wave} ended {:?}",
+            got[0],
+            last
+        );
+    }
+}
+
+#[test]
+fn consumed_wave_leaves_nothing() {
+    let (mut w, _, start) = world("fire");
+    let def = w.pack().phenomenon("fire_wave").unwrap();
+    let id = w
+        .spawn_field_oriented(def, start, 0.0, Origin::ENVIRONMENT)
+        .unwrap();
+    assert!(w.end_field(id, true));
+    w.step();
+    assert!(named(&w, "heat_patch").is_empty());
+}

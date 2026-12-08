@@ -309,6 +309,9 @@ pub struct PhenomenonDef {
     /// stops: at rest, in front of a wall, at the arena edge, at its lifetime's end or
     /// when its hit cap is spent (never when consumed). EH01.
     pub settle: Option<PhenomenonId>,
+    /// A field this one leaves where it ends by itself: lifetime, spent hit cap or a wall
+    /// (never when consumed, broken or replaced). M6.1d.
+    pub leaves: Option<PhenomenonId>,
 }
 
 #[derive(Deserialize)]
@@ -417,6 +420,8 @@ pub(crate) struct RawPhenomenon {
     drag: f32,
     #[serde(default)]
     settle: Option<RawSettle>,
+    #[serde(default)]
+    leaves: Option<String>,
 }
 
 /// Resolve tag names to a mask, reporting unknown names.
@@ -617,6 +622,19 @@ pub(crate) fn build_phenomena(
                 }
                 into
             });
+            let leaves = p.leaves.as_ref().and_then(|name| {
+                let id = pheno_id(name);
+                match id {
+                    None => errors.push(format!("{at}: leaves {name:?} unknown")),
+                    // no chains: what is left behind is a plain field
+                    Some(i) if {
+                        let child = &raw[i.0 as usize];
+                        child.leaves.is_some() || child.source || !child.emit.is_empty()
+                    } => errors.push(format!("{at}: leaves {name:?} may not leave, source or emit")),
+                    _ => {}
+                }
+                id
+            });
             if !(0.0..=20.0).contains(&p.drag) {
                 errors.push(format!("{at}: drag in [0, 20]"));
             }
@@ -641,6 +659,7 @@ pub(crate) fn build_phenomena(
                 max_per_owner: p.max_per_owner,
                 drag: p.drag,
                 settle,
+                leaves,
                 emit: p
                     .emit
                     .iter()

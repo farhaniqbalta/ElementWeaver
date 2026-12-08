@@ -317,7 +317,9 @@ func _warm_up() -> void:
 	cover.add_child(text)
 	$UI.add_child(cover)
 	sim.set_paused(true)
+	var started := Time.get_ticks_msec()
 	await water_view.warm_up()
+	bench_lines.append("BENCH warmup ms=%d" % (Time.get_ticks_msec() - started)) # bench results only
 	sim.set_paused(false)
 	cover.free()
 

@@ -1,6 +1,6 @@
-# 0031 · Effect warm-up at start
+# 0031 · M6.2a: effect warm-up at start
 
-**Date** 2026-12-08 · **Branch** `experiment/isometric-warmup` · **Status** Verified on Mac. Device measurement pending until after the owner's next updates.
+**Date** 2026-12-08 · **Branch** `m6.2a-effect-warm-up` (PR #30 into `m6.2-isometric`; was `experiment/isometric-warmup`, #28) · **Status** Verified on Mac. Device measurement pending until after the owner's next updates.
 
 The owner reported that the game lags the first time each elemental effect appears. The cause is first-use setup:
 - Each effect's shaders are compiled the first time something draws with them.

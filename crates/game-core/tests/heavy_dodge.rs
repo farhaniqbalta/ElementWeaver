@@ -741,3 +741,28 @@ fn consumed_wave_leaves_nothing() {
     w.step();
     assert!(named(&w, "heat_patch").is_empty());
 }
+
+/// M6.1d: the Water dodge is a held, steerable glide; its one pool drops where it ends.
+#[test]
+fn water_dodge_glides_while_held() {
+    let (mut w, p, start) = world("water");
+    hold(&mut w, p, "dodge", EAST);
+    steps(&mut w, 40);
+    assert_eq!(
+        action(&w, p).as_deref(),
+        Some("water_dodge"),
+        "still gliding"
+    );
+    let at = w.entity(p).unwrap().pos;
+    assert!(at.x - start.x > 200.0, "glided on: {}", at.x - start.x);
+    assert!(named(&w, "ski_pool").is_empty(), "no pool while gliding");
+    release(&mut w, p, "dodge");
+    steps(&mut w, 3);
+    let pools = named(&w, "ski_pool");
+    assert_eq!(pools.len(), 1);
+    let end = w.entity(p).unwrap().pos;
+    assert!(
+        (pools[0] - end).length() < 24.0,
+        "pool where the glide ended"
+    );
+}

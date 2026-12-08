@@ -366,6 +366,9 @@ pub struct Output {
     /// The field follows the caster at `offset` along the current aim and ends when the
     /// action leaves its active phase (M6.1b). Fires once, never on re-emission.
     pub attach: bool,
+    /// Fires when the action leaves its active phase (a held channel: on release), not
+    /// at its start; an interrupted action never fires it. M6.1d.
+    pub after_active: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -551,6 +554,8 @@ pub(crate) struct RawOutput {
     turn_deg: f32,
     #[serde(default)]
     attach: bool,
+    #[serde(default)]
+    after_active: bool,
 }
 
 fn aim_point() -> OutputWhere {
@@ -815,6 +820,11 @@ pub(crate) fn build_actions(
                     "{at}: outputs[{oi}]: attach needs speed 0, at \"actor\" and count 1"
                 ));
             }
+            if o.after_active && (o.attach || a.recovery == 0) {
+                errors.push(format!(
+                    "{at}: outputs[{oi}]: after_active needs a recovery phase and no attach"
+                ));
+            }
             if let Some(d) = p.map(|i| &phenomena[i]).filter(|_| o.attach) {
                 // An attached field is moved only by its caster: nothing that moves, blocks
                 // or transforms fields on its own (walls never move; tags would let
@@ -857,6 +867,7 @@ pub(crate) fn build_actions(
                 speed: o.speed,
                 turn: o.turn_deg.to_radians(),
                 attach: o.attach,
+                after_active: o.after_active,
             });
         }
         let manipulate = a.manipulate.as_ref().map(|m| {

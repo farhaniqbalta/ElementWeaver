@@ -677,6 +677,10 @@ impl World {
                     }
                 } else {
                     c.t += 1;
+                    if c.t == def.windup + def.active && def.outputs.iter().any(|o| o.after_active)
+                    {
+                        c.outputs_done = false;
+                    }
                 }
             }
         }
@@ -983,7 +987,8 @@ impl World {
             }
             c.outputs_done = true;
             let again = c.ct > 0; // channel re-emission: attached outputs fire once only
-            if def.manipulate.is_some() {
+            let after = c.t >= def.windup + def.active; // re-armed on leaving active
+            if def.manipulate.is_some() && !after {
                 manips.push((
                     actor,
                     c.action,
@@ -1001,7 +1006,11 @@ impl World {
                 credited: actor,
                 lineage: 0,
             };
-            for o in def.outputs.iter().filter(|o| !(again && o.attach)) {
+            for o in def
+                .outputs
+                .iter()
+                .filter(|o| o.after_active == after && !(again && o.attach))
+            {
                 let base = match o.at {
                     crate::action::OutputWhere::AimPoint => pos + c.aim * c.reach,
                     crate::action::OutputWhere::Actor => pos,

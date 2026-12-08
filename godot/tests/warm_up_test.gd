@@ -19,6 +19,8 @@ func _initialize() -> void:
 	await process_frame
 	_expect(main.sim.tick() == tick0, "the game holds still meanwhile (%d -> %d)" % [tick0, main.sim.tick()])
 	_expect(view.rect.visible, "the effects draw meanwhile")
+	var fl = view.fire.flame # the Fire ultimate stalled ~1 s on its first smoke, embers and marks
+	_expect(not (fl.flames.is_empty() or fl.smokes.is_empty() or fl.embers.is_empty() or fl.marks.is_empty()), "every part of the flame system draws meanwhile")
 	for i in 10:
 		await process_frame
 	_expect(not view.warming and _cover(main) == null, "the cover is gone")

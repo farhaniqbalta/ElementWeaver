@@ -156,7 +156,7 @@ func warm_up(frames := 4) -> void:
 	for node in nodes:
 		_show_all(node)
 	if fire != null:
-		fire.flame.muzzle(_focus(), 1.0)
+		fire.flame.warm(_focus())
 	warming = true
 	_set_live()
 	for i in frames:

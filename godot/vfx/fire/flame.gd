@@ -181,6 +181,15 @@ func muzzle(p: Vector3, size: float) -> void:
 		puff(p, d * rng.randf_range(1.0, 3.0), 6.0, 0.2, 0.55 * size, 1.0, rng.randf_range(0.12, 0.2), 1.0, 1.0, 0.3, 0.0)
 
 
+## One of everything the system draws, for the warm-up at start: flames, smoke, an ember and a
+## burning mark (smoke and embers otherwise appear only once flames die or a front ends).
+func warm(p: Vector3) -> void:
+	muzzle(p, 1.0)
+	smokes.append({"p": p, "v": Vector3.UP, "life": 1.4, "age": 0.0, "s": 0.5, "seed": 0.5})
+	ember(p, Vector3.UP, 1.0)
+	mark(p, 1.0, 1.0)
+
+
 ## Fireballs: a dense hot head made of short-lived puffs that lag behind it, so the tail tapers by itself.
 ## Twin balls fuse at their meeting point; a fused ball may follow a game projectile (follow, done);
 ## every ball blooms into a soft burst of flame and embers when spent.

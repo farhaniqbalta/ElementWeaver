@@ -903,7 +903,7 @@ func _next_bench_phase() -> void:
 
 ## First-use stalls: each element's moves cast twice in one launch, two dummies ahead (dev builds
 ## only), worst frame in the second after each press. Round 1 is first use, round 2 the usual cost.
-## Ultimates are left out: the meter cannot be filled from here.
+## Ultimates need a full meter: dev builds fill it with the debug pulse on the dummies.
 func _first_cast_bench() -> void:
 	var v := Engine.get_version_info()
 	bench_lines.append("BENCH-HEADER run_id=%s mode=firstcast model=%s os=%s godot=%s build=%s contract=v%d renderer=%s screen_hz=%.0f debug_commands=%s" % [
@@ -913,7 +913,7 @@ func _first_cast_bench() -> void:
 	for i in sim.slot_count():
 		slots[sim.slot_name(i)] = i
 	# [label, slot, taps, frames held]
-	var moves := [["combo", "strike", 3, 2], ["heavy", "strike", 1, 60], ["control", "control", 1, 2], ["manipulate", "manipulate", 1, 2], ["dodge", "dodge", 1, 2]]
+	var moves := [["combo", "strike", 3, 2], ["heavy", "strike", 1, 60], ["control", "control", 1, 2], ["manipulate", "manipulate", 1, 2], ["dodge", "dodge", 1, 2], ["ultimate", "ultimate", 1, 2]]
 	for round in 2:
 		for e in ["fire", "water", "earth", "air"]:
 			sim.set_player_elements(PackedStringArray([e, "water" if e == "fire" else "fire"]))
@@ -923,6 +923,13 @@ func _first_cast_bench() -> void:
 					sim.debug_spawn("dummy", sim.player_position() + off)
 			await _probe_frames(20)
 			for m in moves:
+				if m[0] == "ultimate":
+					if not sim.has_debug_commands():
+						continue
+					sim.debug_spawn("dummy", sim.player_position() + Vector2(60, 0))
+					for i in 3:
+						sim.debug_pulse(120.0, 50)
+						await _probe_frames(2)
 				var worst := 0.0
 				for tap in m[2]:
 					sim.submit_slot_press(slots[m[1]], Vector2.RIGHT)

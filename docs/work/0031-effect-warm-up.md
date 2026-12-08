@@ -17,7 +17,7 @@ Later casts reuse both, so only the first cast stalls.
 - **First-cast timing:** `--bench --bench-mode=firstcast` runs with `scripts/bench-ios.sh` on a dev build.
   - It casts each element's combo, heavy, control, manipulate and dodge twice in one launch, with two dummies ahead.
   - It records the worst frame in the second after each press.
-  - Ultimates are left out because the meter cannot be filled from outside the game.
+  - Ultimates are included: dev builds fill the meter with the debug pulse on a dummy first.
 
 ## Mac result
 
@@ -34,8 +34,27 @@ Worst frame in ms after each first cast, measured on a Mac at 60 Hz (a normal fr
 
 Most other first casts now cost the same as a repeat. Fire combo and the Water heavy and dodge still cost about 30 ms more the first time, probably from building meshes in GDScript.
 
+## Ultimates (2026-12-08)
+
+The owner reported that the first ultimate still lagged in real play. With the warm-up as above and a cold shader cache, the **Fire ultimate cost 1,019 ms the first time** (15 ms again).
+
+- The cause: the warm-up drew the flame system's flames, but never its smoke, embers or scorch marks. Those appear only as flames die or a front ends, and the Inferno is the first move that makes them all at once.
+- The fix: `flame.warm()` lights one of each during the warm-up (`water_view.warm_up` calls it instead of a muzzle flash), behind the same loading screen.
+- `warm_up_test` now checks that every part of the flame system draws during the warm-up. It fails on the old warm-up.
+
+Worst frame in ms after each first ultimate, cold cache, Mac:
+
+| Ultimate | Before: first | After: first | After: again |
+| --- | --- | --- | --- |
+| Fire (Inferno) | 1019 | 24 | 14 |
+| Earth | 57 | 43 | 7 |
+| Water | 22 | 23 | 23 |
+| Air | 14 | 11 | 11 |
+
+These are single runs. Smaller first-time hitches remain: Fire heavy 85 ms, Water heavy 48 ms and Water dodge 39 ms, each about 7–11 ms on repeat. They are a few frames each and weren't chased.
+
 ## Not done
 
 - **Godot's shader baking:** the export setting `shader_baker/enabled` baked nothing, in both the headless and the windowed export. Our effects build their materials in code, which it likely doesn't cover. The setting was reverted.
-- **Not covered by the warm-up:** Ultimates are covered only through the effect classes they create; no Ultimate was cast to time it. The Earth spike detail tiers are not covered either.
+- **Not covered by the warm-up:** the Earth spike detail tiers, and whatever causes the remaining hitches of a few frames listed above.
 - **Not measured on the iPad.** That runs together with the next benchmark.

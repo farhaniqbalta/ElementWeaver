@@ -54,6 +54,7 @@ The Godot VFX drivers rebuilt gameplay decisions the core had already made, and 
   - Water: a repeated strike starts a new chain; a new heavy instance restarts the channel; only the bolt that hit splashes, at the core's end position (a wall-stopped bolt fades).
   - Hitstop (same serial, held tick), interrupted channels and world reset are covered by the existing cases, now on serials.
 - **End to end:** `earth_main_test` adds a real Fault cast, which shows one Fault on its rupture. The existing main tests (Monument settling into one wall, combos, channels, world change) pass on the v9 bridge.
+- The rendered depth composition test (`depth_composition_test.gd`, windowed on the Mac) passes: the isometric depth composition is unchanged.
 - `scripts/check.sh`: pass (fmt, clippy for both feature sets, Rust tests for both feature sets, every headless Godot suite for production and dev).
 
 ## Limitations
@@ -62,5 +63,10 @@ The Godot VFX drivers rebuilt gameplay decisions the core had already made, and 
 - `mine` relies on event order: an instance's `action_started` precedes its outputs. A player field spawned in the same frame as a *later* player instance starting is still attributed correctly. Ownership is not in `field_spawned`; enemies do not cast Fault, Monument or the F03 wave.
 - Carry draws one link: the event names the first captured field. Other fields carried in the same cast get no link.
 - The Draw blob's destination is still the player's aim point, which is the point the core draws to; the field's draw destination is not in the contract.
-- The rendered depth test (`depth_composition_test.gd`) was not re-run: no rendering changed. The iPad was not touched. The next device bench reports contract v9.
-- PR #30 (`m6.2a-effect-warm-up`) branches from before this. It will conflict in `main.gd` and `water_view.gd` (`show_motion` lost its `events` argument) and needs a rebase.
+- The iPad was not touched; the next device bench reports contract v9.
+- PR #30 (`m6.2a-effect-warm-up`) branches from before this. Rebasing it is an API change, not only a text conflict:
+  - it conflicts in `main.gd` and `water_view.gd`, where `show_motion` lost its `events` argument and `water_chain.step` gained `serial`;
+  - its warm-up feeds the drivers made-up player records, which must now carry `serial`, `manips`, `spawned` and `ended`, or the drivers error.
+- Two intended visible changes:
+  - a heavy bolt's splash appears where the core ended it, and a bolt stopped at a wall fades instead of splashing;
+  - a standalone Vent flashes where the core's burst landed, which can differ from the aim point.

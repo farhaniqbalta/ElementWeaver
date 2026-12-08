@@ -14,6 +14,7 @@ var ok := true
 
 func _initialize() -> void:
 	await _check_port()
+	await _check_heights()
 	await _check_fields()
 	await _check_actions()
 	print("EARTH VFX %s" % ("OK" if ok else "FAIL"))
@@ -82,6 +83,33 @@ func _rec(index: int, def: int, pos: Vector2, age: float, remaining: float, angl
 func _game(node: Node3D, local: Vector3) -> Vector2:
 	var g := node.to_global(local)
 	return Vector2(g.x, g.z) * 64.0
+
+
+## M6.1d: the wall stands about half its old height; the fault is broken ground no taller than
+## an ankle. Highest point of the risen rocks, in the effect's own units.
+func _check_heights() -> void:
+	var stage := Node3D.new()
+	root.add_child(stage)
+	await process_frame
+	for spec in [["stone_bastion", "_slabs", 2.9], ["fault", "_tier", 0.4]]:
+		var fx: Node3D = load(DIR + spec[0] + ".gd").new()
+		stage.add_child(fx)
+		fx.set_process(false)
+		for i in 90:
+			fx._process(1.0 / 60.0)
+		var rocks: Array = fx.get(spec[1])
+		var top := 0.0
+		var work := rocks.duplicate()
+		while not work.is_empty():
+			var m = work.pop_back()
+			if m is Array:
+				work.append_array(m)
+			elif m.visible:
+				var box: AABB = m.transform * m.mesh.get_aabb()
+				top = maxf(top, box.end.y)
+		print("EARTH VFX %s top %.2f" % [spec[0], top])
+		_expect(top > 0.05 and top < spec[2], "%s top %.2f under %.2f" % [spec[0], top, spec[2]])
+	stage.free()
 
 
 func _check_fields() -> void:

@@ -119,7 +119,7 @@ func _check_actions() -> void:
 	var sweep: Node3D = fx.effect_for("veil:1:1000")
 	if not _expect(sweep != null, "A01 starts with its action"):
 		return
-	_expect(_game(sweep, Vector3(1, 0, 0)).distance_to(at + aim * 100) < 5, "A01's +X runs 100 px along the aim (%s)" % _game(sweep, Vector3(1, 0, 0)))
+	_expect(_game(sweep, Vector3(1, 0, 0)).distance_to(at + aim * 72) < 5, "A01's +X runs 72 fit px along the aim (%s)" % _game(sweep, Vector3(1, 0, 0)))
 	for t in range(1, 4):
 		fx.update(none, NONE, _player("air_strike_1", t, at, aim), 1000.0 + t)
 	_expect(is_zero_approx(_life(sweep)), "A01 released on tick 3 (%s)" % _life(sweep))
@@ -192,9 +192,10 @@ func _check_actions() -> void:
 	fx.free()
 
 
-## One phenomena record (stride 14): index, gen 0, def, team 0, pos, prev = pos, extent 0, remaining, age, angle.
+## A phenomena record with the Cyclone and Tempest radii used by the game.
 func _rec(index: int, def: int, pos: Vector2, age: float, remaining: float, angle := 0.0) -> PackedFloat32Array:
-	return PackedFloat32Array([index, 0, def, 0, pos.x, pos.y, pos.x, pos.y, 0, remaining, age, 1, angle, 0])
+	var extent: float = {0: 70.0, 1: 260.0}.get(def, 0.0)
+	return PackedFloat32Array([index, 0, def, 0, pos.x, pos.y, pos.x, pos.y, extent, remaining, age, 1, angle, 0])
 
 
 func _breakup(node: Node3D) -> float:

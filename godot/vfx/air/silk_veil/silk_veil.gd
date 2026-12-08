@@ -35,7 +35,7 @@ func _ready() -> void:
 		m.set_shader_parameter("span", SPAN[shape])
 		m.set_shader_parameter("seed", 3.7 * (i + 1) + 11.0 * shape)
 		m.set_shader_parameter("scale", l[0])
-		m.set_shader_parameter("opacity", l[1])
+		m.set_shader_parameter("opacity", l[1] * 0.75)
 		m.set_shader_parameter("sharp", l[2])
 		m.set_shader_parameter("speed", l[3])
 		var mi := MeshInstance3D.new()

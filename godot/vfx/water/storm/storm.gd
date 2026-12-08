@@ -75,6 +75,7 @@ func _ready() -> void:
 	plane.size = Vector2.ONE * (RADIUS / PX * 2.0 + 3.0)
 	_floor = _material("floor", -8)
 	var ground := MeshInstance3D.new()
+	ground.layers = preload("res://vfx/water/layers.gd").GROUND
 	ground.mesh = plane
 	ground.material_override = _floor
 	ground.position = centre() + Vector3(0, 0.012, 0)

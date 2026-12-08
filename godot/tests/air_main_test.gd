@@ -67,13 +67,20 @@ func _check_strike_and_cyclone() -> void:
 	await _frames(60)
 	await _press("control", Vector2(0, 1), 2)
 	var found := false
+	var fits := false
+	var air_view = main.water_view.air
+	_expect(air_view.air_root.scale.y < air_view.air_root.scale.x, "Air effects use a lower vertical scale")
 	for f in 30:
 		await process_frame
 		var r: PackedFloat32Array = main.feedback.fields
 		for i in r.size() / 14:
 			if main.field_names.get(int(r[i * 14 + 2]), "") == "cyclone":
-				found = found or main.water_view.air.effect_for(Vector2i(int(r[i * 14]), int(r[i * 14 + 1]))) != null
+				var view: Node3D = air_view.effect_for(Vector2i(int(r[i * 14]), int(r[i * 14 + 1])))
+				if view != null:
+					found = true
+					fits = is_equal_approx(view.scale.x * air_view.LAB, r[i * 14 + 8])
 	_expect(found, "Crosswind's cyclone has its effect")
+	_expect(fits, "Cyclone's visual footprint follows the live field radius")
 	await _frames(240)
 
 

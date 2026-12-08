@@ -1,8 +1,6 @@
 extends CanvasLayer
-## Draws the Water 08 lab effect over the 2D game: a transparent SubViewport whose
-## top-down orthographic Camera3D matches the game's Camera2D (64 px per 3D unit, game
-## (x, y) -> 3D (x, 0, y)). Presentation only. Holds the basic combo (at most one effect)
-## and the W04-W06 field effects (water_fields.gd).
+## Renders raised elemental effects above actors and flat water on the arena floor.
+## Both cameras share the same world and orthographic projection (64 px per 3D unit).
 
 const FX := preload("res://vfx/water/water_fx.gd")
 const PX := 64.0
@@ -10,10 +8,17 @@ const FIELDS := preload("res://vfx/water/water_fields.gd")
 const EARTH := preload("res://vfx/earth/earth_fx.gd")
 const AIR := preload("res://vfx/air/air_fx.gd")
 const FIRE := preload("res://vfx/fire/fire_fx.gd")
+const MOTION := preload("res://vfx/water/water_motion.gd")
+const GROUND := preload("res://vfx/water/layers.gd").GROUND
 
 var viewport := SubViewport.new()
 var camera := Camera3D.new()
 var rect := TextureRect.new()
+var ground_viewport: SubViewport
+var ground_camera: Camera3D
+var ground_surface: Node2D
+var ground_rect: TextureRect
+var motion: Node3D
 var fx: Node3D
 var fields: Node3D = FIELDS.new()
 var earth: Node3D # the Earth effects (earth_fx.gd), when enabled
@@ -46,13 +51,39 @@ func _ready() -> void:
 	camera.current = true
 	viewport.add_child(camera)
 	viewport.add_child(fields)
-	rect.texture = viewport.get_texture()
-	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Logical size, not the texture's pixel size (on the iPad the render is ~1.6x larger).
-	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	rect.stretch_mode = TextureRect.STRETCH_SCALE
-	rect.visible = false
+	_setup_rect(rect, viewport)
 	add_child(rect)
+
+
+func mount_ground(world_canvas: Node2D) -> void:
+	camera.cull_mask &= ~GROUND
+	ground_viewport = SubViewport.new()
+	ground_viewport.transparent_bg = true
+	ground_viewport.world_3d = viewport.find_world_3d()
+	ground_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(ground_viewport)
+	ground_camera = Camera3D.new()
+	ground_camera.projection = camera.projection
+	ground_camera.near = camera.near
+	ground_camera.far = camera.far
+	ground_camera.cull_mask = GROUND
+	ground_camera.current = true
+	ground_viewport.add_child(ground_camera)
+	ground_surface = Node2D.new()
+	ground_surface.top_level = true
+	ground_surface.z_index = -2
+	world_canvas.add_child(ground_surface)
+	ground_rect = TextureRect.new()
+	_setup_rect(ground_rect, ground_viewport)
+	ground_surface.add_child(ground_rect)
+
+
+func _setup_rect(surface: TextureRect, render_view: SubViewport) -> void:
+	surface.texture = render_view.get_texture()
+	surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	surface.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	surface.stretch_mode = TextureRect.STRETCH_SCALE
+	surface.hide()
 
 
 ## xform: the transform the game draws the world with (world -> screen: the canvas transform,
@@ -77,6 +108,13 @@ func sync_camera(xform: Transform2D, visible: Vector2, pixels: Vector2i) -> void
 	camera.size = visible.y / k / PX
 	var back := right.cross(up)
 	camera.transform = Transform3D(Basis(right, up, back), Vector3(center.x / PX, 0.0, center.y / PX) + back * 20.0)
+	if ground_viewport != null:
+		if ground_viewport.size != render:
+			ground_viewport.size = render
+		ground_camera.size = camera.size
+		ground_camera.transform = camera.transform
+		ground_surface.transform = get_viewport().get_canvas_transform().affine_inverse()
+		ground_rect.size = visible
 
 
 ## Screen point (logical) of a game point through the 3D camera.
@@ -96,9 +134,22 @@ func breaker_visible() -> bool:
 
 ## Renders only while something is live.
 func _set_live() -> void:
-	var live: bool = fx != null or fields.count() > 0 or (earth != null and earth.count() > 0) or (air != null and air.count() > 0) or (fire != null and fire.count() > 0)
+	var water_live: bool = fx != null or fields.count() > 0
+	var live: bool = water_live or (motion != null and motion.has_airborne()) or (earth != null and earth.count() > 0) or (air != null and air.count() > 0) or (fire != null and fire.count() > 0)
 	rect.visible = live
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if live else SubViewport.UPDATE_DISABLED
+	if ground_viewport != null:
+		var grounded: bool = water_live or (motion != null and motion.has_ground())
+		ground_rect.visible = grounded
+		ground_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if grounded else SubViewport.UPDATE_DISABLED
+
+
+func show_motion(records: PackedFloat32Array, names: Dictionary, player: Dictionary, tick: float, events: PackedInt32Array) -> void:
+	if motion == null:
+		motion = MOTION.new()
+		viewport.add_child(motion)
+	motion.update(records, names, player, tick, events, fields.drawn)
+	_set_live()
 
 
 ## W04-W06 from the phenomena buffer; player: {action, t, pos, aim_point}.
@@ -113,6 +164,9 @@ func reset() -> void:
 		fx.free()
 		fx = null
 	fields.reset()
+	if motion != null:
+		motion.free()
+		motion = null
 	if earth != null:
 		earth.reset()
 	if air != null:

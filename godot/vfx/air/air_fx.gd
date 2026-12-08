@@ -11,6 +11,8 @@ const CURRENT := preload("res://vfx/air/current/living_current.gd")
 const STRIDE := 14 # phenomena record, snapshot-v8.md
 const PX := 64.0
 const LAB := 100.0 # px per unit of the lab's Air effects
+const HEIGHT_SCALE := 0.60 # the lab shapes are too tall over the isometric pawns
+const VEIL_FIT := [0.72, 0.82, 0.65] # sweep, dome, gale in the live arena
 const STRIKES := {"air_strike_1": 0, "air_strike_2": 1, "air_strike_3": 2}
 const WINDUP := [3, 3, 5] # the strikes' first active tick: the veil's release
 const COMMIT := 8 # air_strike_heavy windup: the torrent commits
@@ -19,7 +21,7 @@ const COMMIT := 8 # air_strike_heavy windup: the torrent commits
 # the channel just before (heavy 13, dodge 9).
 const RELEASE := {"breath": 14, "sphere": 10}
 const FIELDS := {"cyclone": 0, "tempest": 2} # living_current move per field
-const TEMPEST_FIT := 260.0 / 420.0 # the tempest's radius over the lab storm's (4.2 units)
+const FIELD_ART_RADIUS := {"cyclone": 100.0, "tempest": 420.0} # lab footprint in px
 # Carry (air_carry, manipulate.rs carry_targets): the pack's mobile on_carry fields within
 # select_range of the caster inside the aim's 90-degree sector, nearest first.
 const CARRYABLE := ["heat_patch", "wake", "fire_wave", "tide_crest", "gale_column", "steam", "ember_patch", "rain_pool", "spit_bolt"]
@@ -36,7 +38,7 @@ var air_root := Node3D.new()
 
 
 func _ready() -> void:
-	air_root.scale = Vector3.ONE * (LAB / PX)
+	air_root.scale = Vector3(1.0, HEIGHT_SCALE, 1.0) * (LAB / PX)
 	add_child(air_root)
 
 
@@ -70,8 +72,8 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 		if e.is_empty():
 			var node: Node3D = CURRENT.new()
 			node.move = FIELDS[name]
-			if name == "tempest":
-				node.scale = Vector3.ONE * TEMPEST_FIT
+			var fit: float = fields[o + 8] / FIELD_ART_RADIUS[name]
+			node.scale = Vector3(fit, 1.0, fit)
 			air_root.add_child(node)
 			e = {"node": node, "kind": "field", "def": def, "last": tick, "ended": -1.0, "t": 0.0, "age": 0.0}
 			effects[key] = e
@@ -141,6 +143,8 @@ func _strike(player: Dictionary, fresh: bool) -> void:
 		return
 	var veil: Node3D = VEIL.new()
 	veil.shape = STRIKES[player.action]
+	var fit: float = VEIL_FIT[veil.shape]
+	veil.scale = Vector3(fit, 1.0, fit)
 	veil.position = _lab(player.pos)
 	veil.rotation.y = -player.aim.angle()
 	air_root.add_child(veil)

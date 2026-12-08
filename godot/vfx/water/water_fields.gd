@@ -10,9 +10,6 @@ const STORM := preload("res://vfx/water/storm/storm.gd")
 const PX := 64.0
 const STRIDE := 14 # phenomena record, snapshot-v8.md
 const DRAWABLE := ["spring_pool", "rain_pool", "flood_water", "wake", "ski_pool"]
-# Small pools with no lab effect of their own (W03 wake, Water dodge): the spring's pool
-# surface, already settled (past its welling mound), from this spring clock.
-const SMALL_POOLS := ["wake", "ski_pool"]
 const SETTLED := 25.0
 const PULSE_END := 46.0 # the empty-Draw pulse has faded (lab: SPAWN + 40)
 
@@ -73,7 +70,7 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 				e.offset = e.node.SPAWN + e.node.FROM.distance_to(local) / e.node.SPEED + frac - tick
 			seen[key] = true
 			e.node.sample(tick + e.offset)
-		elif name == "spring_pool" or name in SMALL_POOLS:
+		elif name == "spring_pool" or name == "wake":
 			var start: float = SPRING.SPAWN if name == "spring_pool" else SETTLED
 			if e.is_empty():
 				var spring: Node3D = SPRING.new()

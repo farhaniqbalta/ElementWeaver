@@ -81,6 +81,7 @@ func _ready() -> void:
 	_floor.shader = load(HERE + "floor.gdshader")
 	_floor.render_priority = -8
 	var ground := MeshInstance3D.new()
+	ground.layers = preload("res://vfx/water/layers.gd").GROUND
 	ground.mesh = plane
 	ground.material_override = _floor
 	ground.position = Vector3(3.5, 0.012, 0)

@@ -11,6 +11,7 @@ const GATHER := [16.0, 18.0, 40.0]        # ticks of forming before release
 const END := [200.0, 62.0, 340.0]         # ticks after release when the body is gone
 const BREAK := [[140.0, 200.0], [24.0, 52.0], [270.0, 340.0]]
 const WIDTH := [0.13, 0.12, 0.17]
+const BODY_OPACITY := 0.55 # keep pawns visible through overlapping wind ribbons
 const STRANDS := [[40, 130], [40, 110], [50, 130]]  # broad veils, fine streamlines
 const STEPS := 56
 
@@ -60,8 +61,8 @@ func sample(t: float, age_ticks: float, at := Vector3.ZERO, trail := PackedVecto
 		if move == 1:
 			material.set_shader_parameter("trail", trail)
 			material.set_shader_parameter("link", 0.0 if trail.is_empty() else smoothstep(-16.0, -6.0, t) * (1.0 - smoothstep(20.0, 34.0, t)))
-	materials[0].set_shader_parameter("opacity", presence * lerpf(0.22, 1.0, gather))
-	materials[1].set_shader_parameter("strength", presence * gather * (1.0 - breakup) * (0.25 if move == 2 else 0.45))
+	materials[0].set_shader_parameter("opacity", BODY_OPACITY * presence * lerpf(0.22, 1.0, gather))
+	materials[1].set_shader_parameter("strength", BODY_OPACITY * presence * gather * (1.0 - breakup) * (0.25 if move == 2 else 0.45))
 	for mote in motes:
 		_sample_mote(mote, t, age_ticks)
 

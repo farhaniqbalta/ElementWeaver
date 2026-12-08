@@ -6,6 +6,8 @@ extends Node2D
 
 # Rotate the arena by 45 degrees and compress depth to a 2:1 ground grid.
 const GROUND_TO_VIEW := Transform2D(Vector2(0.707107, 0.353553), Vector2(-0.707107, 0.353553), Vector2.ZERO)
+const WALL_HEIGHT := 56.0
+const PILLAR_HEIGHT := 72.0
 
 const SAMPLE_FRAMES := 600
 const JOY_RADIUS := 120.0
@@ -80,7 +82,7 @@ var field_names := {} # phenomenon def -> name
 var water_caster := Vector2.ZERO # last known player position, kept when the player is gone
 var crest_hidden := false # tide_crest placeholder hidden while the Water 08 breaker shows
 # Drawn by the W04-W06 effects while they are on (their fields still act).
-const WATER_VFX_FIELDS := ["spring_pool", "rain_pool", "flood_water", "torrent", "wake", "ski_pool"]
+const WATER_VFX_FIELDS := ["spring_pool", "rain_pool", "flood_water", "torrent", "wake", "ski_pool", "water_bolt"]
 const EARTH_VFX_FIELDS := ["stone_bastion", "fault_line", "cataclysm", "crater", "monument", "monument_wall"]
 const FIRE_VFX_FIELDS := ["fire_wave", "heat_patch", "ember_patch", "flame_rampart", "inferno_front"]
 const AIR_VFX_FIELDS := ["cyclone", "tempest", "heaven_breath"] # gale_column keeps its shape: Carry can move it off A03's column
@@ -89,6 +91,8 @@ var water_tick_frac := 0.0
 var feedback := preload("res://feedback.gd").new()
 var camera := Camera2D.new()
 var arena := Node2D.new()
+var cover := Node2D.new()
+var pawn_material := ShaderMaterial.new()
 var key_slots := {} # keycode -> slot index
 var colliders: Array = []
 var spawn_points := {}
@@ -184,9 +188,12 @@ func _ready() -> void:
 	RenderingServer.set_default_clear_color(Color(0.042, 0.055, 0.078))
 	transform = GROUND_TO_VIEW
 	pad.view_to_ground = GROUND_TO_VIEW.affine_inverse()
-	arena.z_index = -1
+	arena.z_index = -3
 	arena.draw.connect(_draw_arena)
 	add_child(arena)
+	cover.z_index = -1
+	cover.draw.connect(_draw_cover)
+	add_child(cover)
 	var colors := PackedColorArray()
 	for i in sim.archetype_count():
 		colors.append(ARCHETYPE_COLORS.get(sim.archetype_name(i), Color.WHITE))
@@ -205,7 +212,7 @@ func _ready() -> void:
 		elif n == "dodge":
 			dodge_action = a
 
-	# Phenomena first so they draw beneath actors (both draw behind this node's _draw).
+	# Ground fields sit between the arena floor and the cover.
 	var fquad := QuadMesh.new()
 	fquad.size = Vector2(1, 1)
 	field_mm.mesh = fquad
@@ -214,7 +221,7 @@ func _ready() -> void:
 	field_mm.use_custom_data = true # pattern kind, fade, drawing (set before instance_count)
 	var fmmi := MultiMeshInstance2D.new()
 	fmmi.multimesh = field_mm
-	fmmi.show_behind_parent = true
+	fmmi.z_index = -2
 	var fmat := ShaderMaterial.new()
 	fmat.shader = preload("res://field.gdshader")
 	fmmi.material = fmat
@@ -228,10 +235,11 @@ func _ready() -> void:
 	mm.use_colors = true # per-archetype colour (set before instance_count)
 	var mmi := MultiMeshInstance2D.new()
 	mmi.multimesh = mm
-	var mat := ShaderMaterial.new()
 	# shortcut: pawns overlap in slot order, sort the draw buffer by projected depth if dense fights need it.
-	mat.shader = preload("res://disc.gdshader")
-	mmi.material = mat
+	pawn_material.shader = preload("res://disc.gdshader")
+	pawn_material.set_shader_parameter("ground_axis", GROUND_TO_VIEW.x)
+	pawn_material.set_shader_parameter("cover_heights", Vector2(WALL_HEIGHT, PILLAR_HEIGHT))
+	mmi.material = pawn_material
 	mmi.show_behind_parent = true # world overlays drawn in _draw stay on top
 	add_child(mmi)
 
@@ -240,6 +248,8 @@ func _ready() -> void:
 	if water_vfx or earth_vfx or air_vfx or fire_vfx:
 		water_view = preload("res://vfx/water/water_view.gd").new()
 		add_child(water_view) # before the UI layer: drawn under the HUD
+		if water_vfx:
+			water_view.mount_ground(self)
 		if earth_vfx:
 			water_view.enable_earth()
 		if air_vfx:
@@ -346,12 +356,13 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 ## Placeholder field styles from phenomenon tags (presentation data, not gameplay):
 ## hot = orange jagged edge, hot + wet = pale puffs, wet = blue ripple.
 ## Feeds the player's current action to the Water 08 driver and draws the effect.
-func _update_water(delta: float) -> void:
+func _update_water(delta: float, events := PackedInt32Array()) -> void:
 	if water_view == null:
 		return
 	# The bridge clock's sub-tick position, mirrored here: smooth water on 120 Hz.
 	water_tick_frac = clampf(water_tick_frac + delta * 60.0 - last_ticks, 0.0, 0.999)
 	var action := ""
+	var phase := 0
 	var t := 0
 	var aim := Vector2.RIGHT
 	var at := Vector2.ZERO
@@ -363,6 +374,7 @@ func _update_water(delta: float) -> void:
 			continue
 		if last_ints[o + 6] >= 0:
 			action = sim.action_name(last_ints[o + 6])
+			phase = last_ints[o + 7]
 			t = last_ints[o + 8]
 		var f := i * FLOAT_STRIDE
 		aim = Vector2(last_floats[f + 8], last_floats[f + 9])
@@ -374,13 +386,14 @@ func _update_water(delta: float) -> void:
 	camera.force_update_scroll() # the camera applies this frame's position only after main's _process
 	water_view.sync_camera(get_viewport().get_canvas_transform() * transform, get_viewport_rect().size, get_window().size) # transform: the isometric view
 	var tick: float = sim.tick() + water_tick_frac
+	var player := {"action": action, "phase": phase, "t": t, "pos": at, "prev": prev, "aim": aim, "aim_point": aim_point}
 	if water_vfx:
 		water_view.show_chain(water_chain.step(action, t, tick, aim), water_caster)
 		if water_view.breaker_visible() != crest_hidden: # the crest still hits after its breaker is gone
 			crest_hidden = not crest_hidden
 			_set_field_styles()
-		water_view.show_fields(feedback.fields, field_names, {"action": action, "t": t, "pos": at, "aim_point": aim_point}, tick)
-	var player := {"action": action, "t": t, "pos": at, "prev": prev, "aim": aim, "aim_point": aim_point}
+		water_view.show_fields(feedback.fields, field_names, player, tick)
+		water_view.show_motion(feedback.fields, field_names, player, tick, events)
 	if earth_vfx:
 		water_view.show_earth(feedback.fields, field_names, player, tick)
 	if air_vfx:
@@ -534,6 +547,7 @@ func _after_world_change() -> void:
 			crest_hidden = false
 			_set_field_styles()
 	colliders = sim.map_colliders()
+	_update_cover_mask()
 	spawn_points = sim.map_spawn_points()
 	var size: Vector2 = sim.world_size()
 	# Buffers are uploaded directly, so the MultiMesh bounds are not recomputed; a field
@@ -551,6 +565,7 @@ func _after_world_change() -> void:
 	var focus: Vector2 = sim.player_position() if sim.player_alive() else size * 0.5
 	camera.position = GROUND_TO_VIEW * focus
 	arena.queue_redraw()
+	cover.queue_redraw()
 	player_key = sim.player_id()
 	run_start_tick = sim.tick()
 	run_over = false
@@ -669,7 +684,7 @@ func _process(delta: float) -> void:
 		_track_run(events, ints)
 	if sim.player_alive():
 		camera.position = GROUND_TO_VIEW * sim.player_position()
-	_update_water(delta)
+	_update_water(delta, events)
 	_bench_tick(delta, events.size() / EVENT_STRIDE)
 	queue_redraw()
 	joy.active = joy_touch != -1
@@ -975,48 +990,63 @@ func _draw_arena() -> void:
 	var corner_x := Vector2(size.x, 0)
 	var corner_y := Vector2(0, size.y)
 	var thickness: Vector2 = pad.view_to_ground * Vector2(0, 36)
-	_draw_face(corner_x, size, thickness, Color("#25364a"))
-	_draw_face(size, corner_y, thickness, Color("#192738"))
+	_draw_face(arena, corner_x, size, thickness, Color("#25364a"))
+	_draw_face(arena, size, corner_y, thickness, Color("#192738"))
 	arena.draw_rect(Rect2(Vector2.ZERO, size), Color("#344555"))
 	for x in range(0, ceili(size.x), 96):
 		arena.draw_line(Vector2(x, 0), Vector2(x, size.y), Color("#3c4e5f"), 1.0, true)
 	for y in range(0, ceili(size.y), 96):
 		arena.draw_line(Vector2(0, y), Vector2(size.x, y), Color("#3c4e5f"), 1.0, true)
 	arena.draw_rect(Rect2(Vector2.ZERO, size), Color("#627988"), false, 3.0)
-	for c in colliders:
-		_draw_obstacle(c)
 
 
-func _draw_face(a: Vector2, b: Vector2, rise: Vector2, color: Color) -> void:
-	arena.draw_colored_polygon(PackedVector2Array([a, b, b + rise, a + rise]), color)
+func _draw_face(item: Node2D, a: Vector2, b: Vector2, rise: Vector2, color: Color) -> void:
+	item.draw_colored_polygon(PackedVector2Array([a, b, b + rise, a + rise]), color)
 
 
-func _draw_obstacle(c: Dictionary) -> void:
-	var rise: Vector2 = pad.view_to_ground * Vector2(0, -24)
+func _draw_cover() -> void:
 	var top := Color("#8192a1")
 	var side := Color("#495b6d")
-	# shortcut: low cover stays below actors in draw order, sort the cover and pawns together if taller scenery is added.
-	if c.shape == "aabb":
-		var rect := Rect2(c.min, c.max - c.min)
+	var wall_rise: Vector2 = pad.view_to_ground * Vector2(0, -WALL_HEIGHT)
+	var pillar_rise: Vector2 = pad.view_to_ground * Vector2(0, -PILLAR_HEIGHT)
+	for c in colliders:
+		if c.shape == "aabb":
+			var rect := Rect2(c.min, c.max - c.min)
+			if not c.enabled:
+				cover.draw_rect(rect, Color(top, 0.2))
+				continue
+			_draw_face(cover, Vector2(c.max.x, c.min.y), c.max, wall_rise, side)
+			_draw_face(cover, c.max, Vector2(c.min.x, c.max.y), wall_rise, side.darkened(0.27))
+			rect.position += wall_rise
+			cover.draw_rect(rect, top)
+			cover.draw_rect(rect, top.lightened(0.22), false, 2.0)
+		else:
+			if not c.enabled:
+				cover.draw_circle(c.center, c.radius, Color(top, 0.2))
+				continue
+			var a: Vector2 = c.center + Vector2.from_angle(-PI / 4) * c.radius
+			for i in range(1, 17):
+				var b: Vector2 = c.center + Vector2.from_angle(-PI / 4 + PI * i / 16) * c.radius
+				_draw_face(cover, a, b, pillar_rise, side.darkened(0.27 * i / 16))
+				a = b
+			cover.draw_circle(c.center + pillar_rise, c.radius, top, true, -1.0, true)
+			cover.draw_arc(c.center + pillar_rise, c.radius, 0, TAU, 32, top.lightened(0.22), 2.0, true)
+
+
+func _update_cover_mask() -> void:
+	# One texel per enabled collider lets the shader keep pawns in a single draw.
+	var bounds := Image.create_empty(maxi(1, colliders.size()), 1, false, Image.FORMAT_RGBAF)
+	var count := 0
+	for c in colliders:
 		if not c.enabled:
-			arena.draw_rect(rect, Color(top, 0.2))
-			return
-		_draw_face(Vector2(c.max.x, c.min.y), c.max, rise, side)
-		_draw_face(c.max, Vector2(c.min.x, c.max.y), rise, side.darkened(0.27))
-		rect.position += rise
-		arena.draw_rect(rect, top)
-		arena.draw_rect(rect, top.lightened(0.22), false, 2.0)
-	else:
-		if not c.enabled:
-			arena.draw_circle(c.center, c.radius, Color(top, 0.2))
-			return
-		var a: Vector2 = c.center + Vector2.from_angle(-PI / 4) * c.radius
-		for i in range(1, 17):
-			var b: Vector2 = c.center + Vector2.from_angle(-PI / 4 + PI * i / 16) * c.radius
-			_draw_face(a, b, rise, side.darkened(0.27 * i / 16))
-			a = b
-		arena.draw_circle(c.center + rise, c.radius, top, true, -1.0, true)
-		arena.draw_arc(c.center + rise, c.radius, 0, TAU, 32, top.lightened(0.22), 2.0, true)
+			continue
+		if c.shape == "aabb":
+			bounds.set_pixel(count, 0, Color(c.min.x, c.min.y, c.max.x, c.max.y))
+		else:
+			bounds.set_pixel(count, 0, Color(c.center.x, c.center.y, c.radius, -1.0))
+		count += 1
+	pawn_material.set_shader_parameter("cover_count", count)
+	pawn_material.set_shader_parameter("cover_bounds", ImageTexture.create_from_image(bounds))
 
 
 func _draw_upright_at(at: Vector2) -> void:

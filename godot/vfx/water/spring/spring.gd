@@ -119,6 +119,7 @@ func _build_common() -> void:
 	_floor.render_priority = -8
 	_floor.set_shader_parameter("cover", -2.0) # no storm footprint
 	var ground := MeshInstance3D.new()
+	ground.layers = preload("res://vfx/water/layers.gd").GROUND
 	ground.mesh = plane
 	ground.material_override = _floor
 	ground.position = Vector3(0, 0.012, 0)

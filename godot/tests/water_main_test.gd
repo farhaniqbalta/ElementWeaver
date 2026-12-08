@@ -20,6 +20,7 @@ func _initialize() -> void:
 	await _check_camera()
 	await _check_combo()
 	await _check_world_change()
+	await _check_motion()
 	print("WATER MAIN %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -109,3 +110,38 @@ func _check_world_change() -> void:
 	main.sim.start_sandbox(main.MAP, 7)
 	main._after_world_change()
 	_expect(main.water_view.effect_count() == 0 and main.water_view.field_count() == 0, "world change clears the water (%d, %d)" % [main.water_view.effect_count(), main.water_view.field_count()])
+
+
+func _check_motion() -> void:
+	main.sim.set_player_elements(PackedStringArray(["water", "air"]))
+	main._stop()
+	main.sim.set_strike_hold(0)
+	await _frames(5)
+	var strike := _slot("strike")
+	main.sim.submit_slot_press(strike, Vector2.RIGHT)
+	await _frames(45)
+	var motion = main.water_view.motion
+	if _expect(motion.raging != null, "held strike starts Raging Current"):
+		_expect(motion.raging._ring_nodes[0].visible and not motion.raging._bolts.is_empty(), "heavy ring and real live bolts")
+		main.sim.submit_slot_aim(strike, Vector2.DOWN)
+		await _frames(15)
+		_expect(motion.raging._aim > 0.2, "ring follows the simulated channel turn")
+	main.sim.submit_slot_release(strike)
+	await _frames(65)
+	if motion.raging != null:
+		_expect(not motion.raging.is_live(), "heavy ring, bolts and droplets clear after release")
+
+	var dodge := _slot("dodge")
+	main.sim.submit_slot_press(dodge, Vector2.RIGHT)
+	main.sim.submit_slot_release(dodge)
+	await _frames(6)
+	if _expect(motion.ski != null and motion.ski._riding, "water dodge rides the sheet"):
+		await _frames(38)
+		var pools: Dictionary = motion.ski._pools
+		if _expect(pools.size() == 1, "dodge leaves one live pool"):
+			var pool: MeshInstance3D = pools.values()[0].node
+			var view = main.water_view
+			_expect((pool.layers & view.ground_camera.cull_mask) != 0 and (pool.layers & view.camera.cull_mask) == 0, "pool draws only in the floor pass")
+			_expect(view.ground_rect.visible and view.ground_surface.z_index < main.cover.z_index, "floor pass sits below cover and pawns")
+	main._stop()
+	_expect(main.water_view.motion == null, "restart clears motion effects")

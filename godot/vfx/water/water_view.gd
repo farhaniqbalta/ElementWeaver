@@ -26,6 +26,7 @@ var stand_ins: Node3D = STAND_INS.new() # pawns and cover, so effects behind the
 var earth: Node3D # the Earth effects (earth_fx.gd), when enabled
 var air: Node3D # the Air effects (air_fx.gd), when enabled
 var fire: Node3D # the Fire effects (fire_fx.gd), when enabled
+var warming := false # warm_up running: both layers render
 
 
 func _ready() -> void:
@@ -135,6 +136,62 @@ func raised_live() -> bool:
 	return rect.visible or (fire != null and fire.flame.layer.visible)
 
 
+## Every effect the drivers create on a cast: warm_up draws each once.
+const WARM_UP := [
+	FX, MOTION.RAGING, MOTION.SKI, FIELDS.SPRING, FIELDS.BLOB, FIELDS.STORM,
+	EARTH.BASTION, EARTH.FAULT, EARTH.CATACLYSM, EARTH.MONUMENT, EARTH.LEAP,
+	preload("res://vfx/earth/stone_fist.gd"), preload("res://vfx/earth/mountain_sweep.gd"), preload("res://vfx/earth/tectonic_overturn.gd"),
+	AIR.VEIL, AIR.BREATH, AIR.SPHERE, AIR.CURRENT] # Fire moves feed the shared flame system: warm_up lights it
+
+
+## Draws one of every effect for a few frames, then frees them, so each shader is compiled and
+## each mesh built before play instead of stalling the first cast (first use measured up to 1.2 s
+## on the Mac). The screen must be covered meanwhile: the effects draw in front of the camera.
+func warm_up(frames := 4) -> void:
+	var nodes: Array[Node3D] = []
+	for script in WARM_UP:
+		var node: Node3D = script.new()
+		viewport.add_child(node)
+		nodes.append(node)
+	for node in nodes:
+		_show_all(node)
+	if fire != null:
+		fire.flame.warm(_focus())
+	warming = true
+	_set_live()
+	for i in frames:
+		for node in nodes: # the game moves the camera meanwhile: keep them in view
+			node.global_position = _focus()
+		if fire != null:
+			fire.flame.draw()
+		await get_tree().process_frame
+	warming = false
+	for node in nodes:
+		node.free()
+	if fire != null:
+		fire.flame.clear()
+		fire.flame.draw()
+	_set_live()
+
+
+## The ground point at the middle of the view.
+func _focus() -> Vector3:
+	return camera.global_position - camera.global_basis.z * 20.0
+
+
+## Every part of an effect drawn at once: hidden parts shown, empty multimeshes given one copy.
+static func _show_all(node: Node) -> void:
+	if node is Node3D:
+		node.visible = true
+	if node is MultiMeshInstance3D and node.multimesh != null and node.multimesh.transform_format == MultiMesh.TRANSFORM_3D:
+		if node.multimesh.instance_count == 0:
+			node.multimesh.instance_count = 1
+			node.multimesh.set_instance_transform(0, Transform3D())
+		node.multimesh.visible_instance_count = -1
+	for child in node.get_children():
+		_show_all(child)
+
+
 ## Screen point (logical) of a game point through the 3D camera.
 func project(p: Vector2) -> Vector2:
 	var px := camera.unproject_position(Vector3(p.x / PX, 0.0, p.y / PX))
@@ -191,7 +248,7 @@ static func _nodes(n: Node) -> int:
 
 ## Renders only while something is live.
 func _set_live() -> void:
-	var water_live: bool = fx != null or fields.count() > 0
+	var water_live: bool = warming or fx != null or fields.count() > 0
 	var live: bool = water_live or (motion != null and motion.has_airborne()) or (earth != null and earth.count() > 0) or (air != null and air.count() > 0) or (fire != null and fire.count() > 0)
 	rect.visible = live
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if live else SubViewport.UPDATE_DISABLED

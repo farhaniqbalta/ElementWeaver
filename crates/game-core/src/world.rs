@@ -82,17 +82,26 @@ pub enum Event {
         action: ActionId,
         slot: SlotId,
         element: Option<ElementId>,
+        /// This instance's identity (`ActionInstance::serial`).
+        serial: u32,
     },
     /// A phenomenon (field) appeared (M5).
+    /// `action`: the action instance (`ActionInstance::serial`) whose outputs or Manipulate
+    /// spawned it directly, if any; `parent`: the field it replaced when settling.
     FieldSpawned {
         field: crate::field::FieldId,
         def: crate::phenomena::PhenomenonId,
+        action: Option<u32>,
+        parent: Option<crate::field::FieldId>,
     },
     /// A field ended: expired, or consumed by a reaction or manipulation.
+    /// `reason` says why (`consumed` is the coarse v5 flag); `pos` is where it was.
     FieldEnded {
         field: crate::field::FieldId,
         def: crate::phenomena::PhenomenonId,
         consumed: bool,
+        reason: crate::field::FieldEnd,
+        pos: Vec2,
     },
     /// A reaction rule fired between two fields; `pos` is the contact midpoint.
     Reaction {
@@ -134,6 +143,7 @@ pub enum Event {
         actor: EntityId,
         action: ActionId,
         interrupted: bool,
+        serial: u32,
     },
 }
 
@@ -221,6 +231,13 @@ pub struct World {
     /// Element orbs in serial order, and the next serial (M6, hashed).
     pub(crate) offers: Vec<crate::offer::Offer>,
     pub(crate) next_offer: u32,
+    /// Next `ActionInstance::serial`. Presentation identity: not gameplay state, not hashed.
+    pub(crate) next_action_serial: u32,
+    /// While an action's outputs or Manipulate spawn fields: its serial, for `FieldSpawned`.
+    /// Presentation provenance only: never read by a rule, not hashed.
+    pub(crate) spawning_action: Option<u32>,
+    /// While a settling field spawns its replacement: the settling field, for `FieldSpawned`.
+    pub(crate) spawning_parent: Option<crate::field::FieldId>,
 }
 
 impl World {
@@ -273,6 +290,9 @@ impl World {
             sources_spawned: false,
             offers: Vec::new(),
             next_offer: 0,
+            next_action_serial: 0,
+            spawning_action: None,
+            spawning_parent: None,
         }
     }
 
@@ -712,7 +732,7 @@ impl World {
             }
         }
         for id in ended {
-            self.end_field(id, false);
+            self.end_field_as(id, crate::field::FieldEnd::Detached);
         }
     }
 
@@ -796,6 +816,7 @@ impl World {
                         actor,
                         action: cur.action,
                         interrupted: false,
+                        serial: cur.serial,
                     });
                 }
             }
@@ -886,6 +907,7 @@ impl World {
                     actor: r.actor,
                     action: old.action,
                     interrupted: true,
+                    serial: old.serial,
                 });
             }
             st.meter = (st.meter - def.meter_cost).max(0.0);
@@ -910,13 +932,17 @@ impl World {
                 attached: Vec::new(),
                 hit: Vec::new(),
                 first_hit_tick: None,
+                serial: self.next_action_serial,
             });
+            let serial = self.next_action_serial;
+            self.next_action_serial = self.next_action_serial.wrapping_add(1);
             e.facing = aim.aim.y.atan2(aim.aim.x);
             events.push(Event::ActionStarted {
                 actor: r.actor,
                 action: r.action,
                 slot: r.slot,
                 element,
+                serial,
             });
         }
 
@@ -933,8 +959,9 @@ impl World {
             f32,
             f32,
             Option<f32>,
+            u32,
         )> = Vec::new();
-        let mut manips: Vec<(EntityId, ActionId, ResolvedAim)> = Vec::new();
+        let mut manips: Vec<(EntityId, ActionId, ResolvedAim, u32)> = Vec::new();
         for idx in 0..self.entities.capacity() as u32 {
             let Some(actor) = self.entities.id_at(idx) else {
                 continue;
@@ -965,6 +992,7 @@ impl World {
                         reach: c.reach,
                         target: c.target,
                     },
+                    c.serial,
                 ));
             }
             let origin = crate::field::Origin {
@@ -988,11 +1016,12 @@ impl World {
                         o.speed,
                         o.turn,
                         o.attach.then_some(o.offset),
+                        c.serial,
                     ));
                 }
             }
         }
-        for (def, from, pos, origin, aim, speed, turn, attach) in spawns {
+        for (def, from, pos, origin, aim, speed, turn, attach, serial) in spawns {
             let angle = aim.y.atan2(aim.x) + turn;
             let pos = if speed > 0.0 {
                 match self.short_of_walls(def, from, pos, angle, origin.owner) {
@@ -1002,7 +1031,10 @@ impl World {
             } else {
                 pos
             };
-            if let Some(id) = self.spawn_field_oriented(def, pos, angle, origin) {
+            self.spawning_action = Some(serial);
+            let spawned = self.spawn_field_oriented(def, pos, angle, origin);
+            self.spawning_action = None;
+            if let Some(id) = spawned {
                 if speed > 0.0 {
                     if let Some(f) = self.fields.get_mut(id) {
                         f.vel = aim * speed;
@@ -1023,8 +1055,10 @@ impl World {
                 }
             }
         }
-        for (actor, action, aim) in manips {
+        for (actor, action, aim, serial) in manips {
+            self.spawning_action = Some(serial);
             self.execute_manipulate(actor, action, aim);
+            self.spawning_action = None;
         }
 
         // D) active hitboxes -> (attacker slot, attacker, team, target, damage).

@@ -1,5 +1,5 @@
 //! Godot integration layer (GDExtension). Thin, batched wrapper over game-core.
-//! Snapshot layout: docs/contracts/snapshot-v8.md. Pack schema: docs/contracts/gameplay-pack-v4.md.
+//! Snapshot layout: docs/contracts/snapshot-v9.md. Pack schema: docs/contracts/gameplay-pack-v4.md.
 
 mod multimesh;
 
@@ -402,7 +402,7 @@ impl Sim {
         self.field_transforms.clone()
     }
 
-    /// Phenomena record per live field (FIELD_STRIDE floats each); see snapshot-v8.md.
+    /// Phenomena record per live field (FIELD_STRIDE floats each); see snapshot-v9.md.
     #[func]
     fn phenomena_buffer(&mut self) -> PackedFloat32Array {
         snapshot::write_fields(&self.world, &mut self.field_floats);
@@ -597,7 +597,7 @@ impl Sim {
         self.submit(self.player, CommandKind::AcceptOffer { serial, replace });
     }
 
-    /// Live element orbs, `OFFER_STRIDE` floats each; see docs/contracts/snapshot-v8.md.
+    /// Live element orbs, `OFFER_STRIDE` floats each; see docs/contracts/snapshot-v9.md.
     #[func]
     fn offers_buffer(&mut self) -> PackedFloat32Array {
         snapshot::write_offers(&self.world, &mut self.offer_floats);
@@ -950,21 +950,21 @@ impl Sim {
         self.transforms.clone()
     }
 
-    /// Int record per entity (12 ints); see docs/contracts/snapshot-v8.md.
+    /// Int record per entity (12 ints); see docs/contracts/snapshot-v9.md.
     #[func]
     fn entity_ints(&mut self) -> PackedInt32Array {
         snapshot::write_entities(&self.world, &mut self.ints, &mut self.floats);
         PackedInt32Array::from(self.ints.as_slice())
     }
 
-    /// Float record per entity (11 floats); see docs/contracts/snapshot-v8.md.
+    /// Float record per entity (11 floats); see docs/contracts/snapshot-v9.md.
     #[func]
     fn entity_floats(&mut self) -> PackedFloat32Array {
         snapshot::write_entities(&self.world, &mut self.ints, &mut self.floats);
         PackedFloat32Array::from(self.floats.as_slice())
     }
 
-    /// Events since the last call: 8 ints per event; see docs/contracts/snapshot-v8.md.
+    /// Events since the last call: 8 ints per event; see docs/contracts/snapshot-v9.md.
     #[func]
     fn drain_events(&mut self) -> PackedInt32Array {
         self.world.drain_events(&mut self.events);

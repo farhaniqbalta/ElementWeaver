@@ -4,9 +4,14 @@ extends Node2D
 ## transform buffer (one MultiMesh upload per frame), and offers fixture selection, quick
 ## repeat and an unpressured end panel. Placeholder visuals only.
 
+# Rotate the arena by 45 degrees and compress depth to a 2:1 ground grid.
+const GROUND_TO_VIEW := Transform2D(Vector2(0.707107, 0.353553), Vector2(-0.707107, 0.353553), Vector2.ZERO)
+const WALL_HEIGHT := 56.0
+const PILLAR_HEIGHT := 72.0
+
 const SAMPLE_FRAMES := 600
 const JOY_RADIUS := 120.0
-# Snapshot strides (docs/contracts/snapshot-v8.md); MultiMesh 2D transform + colour.
+# Snapshot strides (docs/contracts/snapshot-v9.md); MultiMesh 2D transform + colour.
 const INT_STRIDE := 12
 const FLOAT_STRIDE := 11
 const EVENT_STRIDE := 8
@@ -18,6 +23,9 @@ const EV_DESPAWNED := 1
 const EV_DAMAGED := 2
 const EV_DIED := 3
 const EV_ACTION_STARTED := 4
+const EV_FIELD_SPAWNED := 6
+const EV_FIELD_ENDED := 7
+const EV_MANIPULATE := 10
 const EV_OFFER_ENDED := 12
 const TOOLBAR_BOTTOM := 148.0 # two rows of dev buttons
 const OFFER_STRIDE := 5
@@ -63,8 +71,33 @@ var joy := Joy.new()
 
 var label := Label.new()
 var pad := preload("res://action_pad.gd").new()
+# Water 08 lab effect over the player's Water combo (presentation only); off with
+# the user arg --no-water-vfx.
+var water_vfx := not ("--no-water-vfx" in OS.get_cmdline_user_args())
+# Earth lab effects (design 2026-12-05-earth-vfx) on the same overlay; off with --no-earth-vfx.
+var earth_vfx := not ("--no-earth-vfx" in OS.get_cmdline_user_args())
+# Air lab effects (design 2026-12-05-air-vfx) on the same overlay; off with --no-air-vfx.
+var air_vfx := not ("--no-air-vfx" in OS.get_cmdline_user_args())
+# Fire 14-17 lab effects over every Fire move (presentation only); off with --no-fire-vfx.
+var fire_vfx := not ("--no-fire-vfx" in OS.get_cmdline_user_args())
+var water_view: CanvasLayer
+var field_names := {} # phenomenon def -> name
+var water_caster := Vector2.ZERO # last known player position, kept when the player is gone
+var crest_hidden := false # tide_crest placeholder hidden while the Water 08 breaker shows
+# Drawn by the W04-W06 effects while they are on (their fields still act).
+const WATER_VFX_FIELDS := ["spring_pool", "rain_pool", "flood_water", "torrent", "wake", "ski_pool", "water_bolt"]
+const EARTH_VFX_FIELDS := ["stone_bastion", "fault_line", "cataclysm", "crater", "monument", "monument_wall"]
+const FIRE_VFX_FIELDS := ["fire_wave", "heat_patch", "ember_patch", "flame_rampart", "inferno_front"]
+const AIR_VFX_FIELDS := ["cyclone", "tempest", "heaven_breath"] # gale_column keeps its shape: Carry can move it off A03's column
+var water_chain = preload("res://vfx/water/water_chain.gd").new()
+var water_tick_frac := 0.0
+var player_serial := -1 # the player's latest action instance (contract v9), -1 none yet
 var feedback := preload("res://feedback.gd").new()
 var camera := Camera2D.new()
+var arena := Node2D.new()
+var cover := Node2D.new()
+var pawn_buffer := PackedFloat32Array() # this frame's pawn MultiMesh buffer, for the VFX stand-ins
+var pawn_material := ShaderMaterial.new()
 var key_slots := {} # keycode -> slot index
 var colliders: Array = []
 var spawn_points := {}
@@ -157,7 +190,15 @@ func _ready() -> void:
 		set_process(false)
 		return
 	sim = ClassDB.instantiate("Sim")
-	RenderingServer.set_default_clear_color(Color(0.09, 0.1, 0.12))
+	RenderingServer.set_default_clear_color(Color(0.042, 0.055, 0.078))
+	transform = GROUND_TO_VIEW
+	pad.view_to_ground = GROUND_TO_VIEW.affine_inverse()
+	arena.z_index = -3
+	arena.draw.connect(_draw_arena)
+	add_child(arena)
+	cover.z_index = -1
+	cover.draw.connect(_draw_cover)
+	add_child(cover)
 	var colors := PackedColorArray()
 	for i in sim.archetype_count():
 		colors.append(ARCHETYPE_COLORS.get(sim.archetype_name(i), Color.WHITE))
@@ -176,7 +217,7 @@ func _ready() -> void:
 		elif n == "dodge":
 			dodge_action = a
 
-	# Phenomena first so they draw beneath actors (both draw behind this node's _draw).
+	# Ground fields sit between the arena floor and the cover.
 	var fquad := QuadMesh.new()
 	fquad.size = Vector2(1, 1)
 	field_mm.mesh = fquad
@@ -185,7 +226,7 @@ func _ready() -> void:
 	field_mm.use_custom_data = true # pattern kind, fade, drawing (set before instance_count)
 	var fmmi := MultiMeshInstance2D.new()
 	fmmi.multimesh = field_mm
-	fmmi.show_behind_parent = true
+	fmmi.z_index = -2
 	var fmat := ShaderMaterial.new()
 	fmat.shader = preload("res://field.gdshader")
 	fmmi.material = fmat
@@ -199,14 +240,27 @@ func _ready() -> void:
 	mm.use_colors = true # per-archetype colour (set before instance_count)
 	var mmi := MultiMeshInstance2D.new()
 	mmi.multimesh = mm
-	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://disc.gdshader") # disc + facing notch, still one draw call
-	mmi.material = mat
+	# shortcut: pawns overlap in slot order, sort the draw buffer by projected depth if dense fights need it.
+	pawn_material.shader = preload("res://disc.gdshader")
+	pawn_material.set_shader_parameter("ground_axis", GROUND_TO_VIEW.x)
+	pawn_material.set_shader_parameter("cover_heights", Vector2(WALL_HEIGHT, PILLAR_HEIGHT))
+	mmi.material = pawn_material
 	mmi.show_behind_parent = true # world overlays drawn in _draw stay on top
 	add_child(mmi)
 
 	fixtures = sim.encounter_names()
 	pressures = sim.pressure_names()
+	if water_vfx or earth_vfx or air_vfx or fire_vfx:
+		water_view = preload("res://vfx/water/water_view.gd").new()
+		add_child(water_view) # before the UI layer: drawn under the HUD
+		if water_vfx:
+			water_view.mount_ground(self)
+		if earth_vfx:
+			water_view.enable_earth()
+		if air_vfx:
+			water_view.enable_air()
+		if fire_vfx:
+			water_view.enable_fire()
 	_build_ui()
 	var names := PackedStringArray()
 	for i in sim.slot_count():
@@ -221,6 +275,8 @@ func _ready() -> void:
 	pad.offer_chosen.connect(func(serial: int, index: int) -> void: sim.submit_accept_offer(serial, index))
 	$UI.add_child(pad)
 	$UI.add_child(joy)
+	camera.top_level = true
+	camera.zoom = Vector2(1.2, 1.2)
 	add_child(camera)
 	add_child(feedback)
 	feedback.setup(sim, camera, pad)
@@ -239,10 +295,33 @@ func _ready() -> void:
 			if bench_mode == "quick":
 				bench_mode = "horde"
 				bench_quick = true
-	if "--bench" in args:
+	if "--bench" in args and bench_mode == "firstcast":
+		_first_cast_bench()
+	elif "--bench" in args:
 		_start_bench()
 	else:
 		_start_fixture(first)
+	if water_view != null:
+		_warm_up()
+
+
+## Prepares every effect behind a loading cover, the game paused, so no first cast stalls.
+func _warm_up() -> void:
+	var cover := ColorRect.new()
+	cover.color = Color(0.04, 0.04, 0.07)
+	cover.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var text := Label.new()
+	text.text = "Loading…"
+	text.add_theme_font_size_override("font_size", 28)
+	text.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	cover.add_child(text)
+	$UI.add_child(cover)
+	sim.set_paused(true)
+	var started := Time.get_ticks_msec()
+	await water_view.warm_up()
+	bench_lines.append("BENCH warmup ms=%d" % (Time.get_ticks_msec() - started)) # bench results only
+	sim.set_paused(false)
+	cover.free()
 
 
 func _build_ui() -> void:
@@ -304,7 +383,84 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 
 ## Placeholder field styles from phenomenon tags (presentation data, not gameplay):
 ## hot = orange jagged edge, hot + wet = pale puffs, wet = blue ripple.
+## Feeds the player's current action to the Water 08 driver and draws the effect.
+func _update_water(delta: float, events := PackedInt32Array()) -> void:
+	if water_view == null:
+		return
+	# The bridge clock's sub-tick position, mirrored here: smooth water on 120 Hz.
+	water_tick_frac = clampf(water_tick_frac + delta * 60.0 - last_ticks, 0.0, 0.999)
+	var action := ""
+	var phase := 0
+	var t := 0
+	var aim := Vector2.RIGHT
+	var at := Vector2.ZERO
+	var prev := Vector2.ZERO
+	var aim_point := Vector2.ZERO
+	for i in last_ints.size() / INT_STRIDE:
+		var o := i * INT_STRIDE
+		if Vector2i(last_ints[o], last_ints[o + 1]) != player_key:
+			continue
+		if last_ints[o + 6] >= 0:
+			action = sim.action_name(last_ints[o + 6])
+			phase = last_ints[o + 7]
+			t = last_ints[o + 8]
+		var f := i * FLOAT_STRIDE
+		aim = Vector2(last_floats[f + 8], last_floats[f + 9])
+		at = Vector2(last_floats[f], last_floats[f + 1])
+		prev = Vector2(last_floats[f + 2], last_floats[f + 3])
+		water_caster = Vector2(last_floats[f + 2], last_floats[f + 3]).lerp(at, water_tick_frac)
+		aim_point = at + aim.normalized() * last_floats[f + 10] # reach: the point-aim distance
+		break
+	camera.force_update_scroll() # the camera applies this frame's position only after main's _process
+	water_view.sync_camera(get_viewport().get_canvas_transform() * transform, get_viewport_rect().size, get_window().size) # transform: the isometric view
+	var tick: float = sim.tick() + water_tick_frac
+	var player := {"action": action, "phase": phase, "t": t, "pos": at, "prev": prev, "aim": aim, "aim_point": aim_point}
+	_add_decisions(player, events)
+	if water_vfx:
+		water_view.show_chain(water_chain.step(action, t, tick, aim, player.serial), water_caster)
+		if water_view.breaker_visible() != crest_hidden: # the crest still hits after its breaker is gone
+			crest_hidden = not crest_hidden
+			_set_field_styles()
+		water_view.show_fields(feedback.fields, field_names, player, tick)
+		water_view.show_motion(feedback.fields, field_names, player, tick)
+	if earth_vfx:
+		water_view.show_earth(feedback.fields, field_names, player, tick)
+	if air_vfx:
+		water_view.show_air(feedback.fields, field_names, player, tick)
+	if fire_vfx:
+		water_view.show_fire(feedback.fields, field_names, player, tick)
+	if water_view.raised_live():
+		water_view.show_pawns(pawn_buffer, MM_STRIDE)
+
+
+## The core's decisions the VFX drivers follow (contract v9), read once from this frame's
+## events: the player's action instance (serial), its Manipulate results tagged with the
+## instance that made them, and every field's spawn cause and end reason and position.
+func _add_decisions(player: Dictionary, events: PackedInt32Array) -> void:
+	var manips := []
+	var spawned := {}
+	var ended := {}
+	for o in range(0, events.size(), EVENT_STRIDE):
+		var type := events[o]
+		if type == EV_ACTION_STARTED and Vector2i(events[o + 1], events[o + 2]) == player_key:
+			player_serial = events[o + 5]
+		elif type == EV_MANIPULATE and Vector2i(events[o + 1], events[o + 2]) == player_key:
+			manips.append({"serial": player_serial, "verb": events[o + 7],
+				"source": Vector2i(events[o + 3], events[o + 4]), "pos": Vector2(events[o + 5], events[o + 6])})
+		elif type == EV_FIELD_SPAWNED:
+			# mine: an output of the player's instance (its start precedes its outputs in the events)
+			spawned[Vector2i(events[o + 1], events[o + 2])] = {"action": events[o + 5], "parent": Vector2i(events[o + 3], events[o + 4]),
+				"mine": events[o + 5] >= 0 and events[o + 5] == player_serial}
+		elif type == EV_FIELD_ENDED:
+			ended[Vector2i(events[o + 1], events[o + 2])] = {"reason": events[o + 4], "pos": Vector2(events[o + 5], events[o + 6])}
+	player.serial = player_serial if player.action != "" else -1
+	player.manips = manips
+	player.spawned = spawned
+	player.ended = ended
+
+
 func _set_field_styles() -> void:
+	field_names.clear()
 	var colors := PackedColorArray()
 	var kinds := PackedFloat32Array()
 	var def := 0
@@ -312,6 +468,7 @@ func _set_field_styles() -> void:
 		var info: Dictionary = sim.phenomenon_info(def)
 		if info.is_empty():
 			break
+		field_names[def] = info.name
 		var tags: PackedStringArray = info.tags
 		var hot := tags.has("hot")
 		var wet := tags.has("wet")
@@ -326,6 +483,9 @@ func _set_field_styles() -> void:
 			"water_bolt": [Color(0.3, 0.6, 1.0), 1.0], "heaven_breath": [Color(0.85, 1.0, 0.95), 3.0],
 			# EH01: the travelling monument (untagged); monument_wall takes the ground bands.
 			"monument": [Color(0.72, 0.6, 0.45), 3.0]}
+		if water_vfx and crest_hidden:
+			# The Water 08 breaker draws the crest; the field itself still acts.
+			wave["tide_crest"] = [Color(0.25, 0.55, 1.0, 0.0), 3.0]
 		if wave.has(info.get("name", "")):
 			colors.append(wave[info.name][0])
 			kinds.append(wave[info.name][1])
@@ -343,6 +503,8 @@ func _set_field_styles() -> void:
 			# wet = blue ripple; mobile-only / untagged (crosswind, bolts) = pale cyan.
 			colors.append(Color(0.3, 0.6, 1.0) if wet else Color(0.75, 0.95, 1.0))
 			kinds.append(1.0)
+		if (water_vfx and info.name in WATER_VFX_FIELDS) or (earth_vfx and info.name in EARTH_VFX_FIELDS) or (air_vfx and info.name in AIR_VFX_FIELDS) or (fire_vfx and info.name in FIRE_VFX_FIELDS):
+			colors[-1].a = 0.0
 		def += 1
 	sim.set_field_styles(colors, kinds)
 
@@ -435,7 +597,15 @@ func _cycle_pressure() -> void:
 
 
 func _after_world_change() -> void:
+	if water_view != null: # the new world's tick restarts at 0: no effect may carry over
+		water_chain = preload("res://vfx/water/water_chain.gd").new()
+		water_view.reset()
+		player_serial = -1
+		if crest_hidden:
+			crest_hidden = false
+			_set_field_styles()
 	colliders = sim.map_colliders()
+	_update_cover_mask()
 	spawn_points = sim.map_spawn_points()
 	var size: Vector2 = sim.world_size()
 	# Buffers are uploaded directly, so the MultiMesh bounds are not recomputed; a field
@@ -443,10 +613,17 @@ func _after_world_change() -> void:
 	var bounds := AABB(Vector3(-256, -256, -1), Vector3(size.x + 512, size.y + 512, 2))
 	mm.custom_aabb = bounds
 	field_mm.custom_aabb = bounds
-	camera.limit_left = 0
-	camera.limit_top = 0
-	camera.limit_right = int(size.x)
-	camera.limit_bottom = int(size.y)
+	var view_bounds := Rect2().expand(GROUND_TO_VIEW * Vector2(size.x, 0))
+	view_bounds = view_bounds.expand(GROUND_TO_VIEW * Vector2(0, size.y))
+	view_bounds = view_bounds.expand(GROUND_TO_VIEW * size)
+	camera.limit_left = floori(view_bounds.position.x)
+	camera.limit_top = floori(view_bounds.position.y)
+	camera.limit_right = ceili(view_bounds.end.x)
+	camera.limit_bottom = ceili(view_bounds.end.y)
+	var focus: Vector2 = sim.player_position() if sim.player_alive() else size * 0.5
+	camera.position = GROUND_TO_VIEW * focus
+	arena.queue_redraw()
+	cover.queue_redraw()
 	player_key = sim.player_id()
 	run_start_tick = sim.tick()
 	run_over = false
@@ -529,7 +706,7 @@ func _process(delta: float) -> void:
 	if input == Vector2.ZERO:
 		input = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 	if mode != "bench":
-		sim.submit_move(input)
+		sim.submit_move(pad.ground_vector(input))
 	last_ticks = sim.advance(delta)
 	sim_usec = sim.last_step_usec()
 	var events: PackedInt32Array = sim.drain_events()
@@ -546,6 +723,7 @@ func _process(delta: float) -> void:
 	if mm.instance_count != buf.size() / MM_STRIDE:
 		mm.instance_count = buf.size() / MM_STRIDE # reallocates; only on population change
 	mm.buffer = buf
+	pawn_buffer = buf
 	var fbuf: PackedFloat32Array = sim.field_transform_buffer()
 	if field_mm.instance_count != fbuf.size() / 16:
 		field_mm.instance_count = fbuf.size() / 16
@@ -564,7 +742,8 @@ func _process(delta: float) -> void:
 	if mode == "encounter":
 		_track_run(events, ints)
 	if sim.player_alive():
-		camera.position = sim.player_position()
+		camera.position = GROUND_TO_VIEW * sim.player_position()
+	_update_water(delta, events)
 	_bench_tick(delta, events.size() / EVENT_STRIDE)
 	queue_redraw()
 	joy.active = joy_touch != -1
@@ -591,6 +770,11 @@ func _update_label() -> void:
 		enc, el, sim.manipulate_select() + 1, HOLD_NAMES[sim.strike_hold()], rx.fields, rx.executed, Engine.get_frames_per_second(), p50, p99, sim_usec, bridge_usec, snapshot_usec,
 		feedback.update_usec + feedback.draw_usec, d.nav_rebuilds, d.nav_rebuild_us_last, d.nav_rebuild_us_max,
 		pr.x, pr.y, event_count, touches.size(), touch_peak, _latency_text()]
+	if water_view != null and sim.has_method("debug_pulse"): # dev builds: VFX lifecycle diagnostics
+		var v: Dictionary = water_view.diagnostics()
+		label.text += "\nvfx live %d dissipating %d | flames %d (hazard %d, refused %d, starved %d) | overlay nodes %d passes %d | peak live %d flames %d nodes %d" % [
+			v.live, v.dissipating, v.get("flames", 0), v.get("hazard_flames", 0), v.get("flames_refused", 0), v.get("hazards_starved", 0), v.nodes, v.passes,
+			v.peak.live, v.peak.get("flames", 0), v.peak.nodes]
 
 
 ## Telemetry for the playtest record and the run outcome.
@@ -717,6 +901,60 @@ func _next_bench_phase() -> void:
 		bouncer_count = bench_phases[bench_i]
 		sim.set_bouncer_count(bouncer_count)
 	bench_t = 0.0
+
+
+## First-use stalls: each element's moves cast twice in one launch, two dummies ahead (dev builds
+## only), worst frame in the second after each press. Round 1 is first use, round 2 the usual cost.
+## Ultimates need a full meter: dev builds fill it with the debug pulse on the dummies.
+func _first_cast_bench() -> void:
+	var v := Engine.get_version_info()
+	bench_lines.append("BENCH-HEADER run_id=%s mode=firstcast model=%s os=%s godot=%s build=%s contract=v%d renderer=%s screen_hz=%.0f debug_commands=%s" % [
+		bench_run_id, OS.get_model_name(), OS.get_name(), v.string, "debug" if OS.is_debug_build() else "release", sim.CONTRACT_VERSION,
+		ProjectSettings.get_setting("rendering/renderer/rendering_method"), DisplayServer.screen_get_refresh_rate(), sim.has_debug_commands()])
+	var slots := {}
+	for i in sim.slot_count():
+		slots[sim.slot_name(i)] = i
+	# [label, slot, taps, frames held]
+	var moves := [["combo", "strike", 3, 2], ["heavy", "strike", 1, 60], ["control", "control", 1, 2], ["manipulate", "manipulate", 1, 2], ["dodge", "dodge", 1, 2], ["ultimate", "ultimate", 1, 2]]
+	for round in 2:
+		for e in ["fire", "water", "earth", "air"]:
+			sim.set_player_elements(PackedStringArray([e, "water" if e == "fire" else "fire"]))
+			_stop()
+			if sim.has_debug_commands():
+				for off in [Vector2(70, -20), Vector2(90, 30)]:
+					sim.debug_spawn("dummy", sim.player_position() + off)
+			await _probe_frames(20)
+			for m in moves:
+				if m[0] == "ultimate":
+					if not sim.has_debug_commands():
+						continue
+					sim.debug_spawn("dummy", sim.player_position() + Vector2(60, 0))
+					for i in 3:
+						sim.debug_pulse(120.0, 50)
+						await _probe_frames(2)
+				var worst := 0.0
+				for tap in m[2]:
+					sim.submit_slot_press(slots[m[1]], Vector2.RIGHT)
+					worst = maxf(worst, await _probe_frames(m[3]))
+					sim.submit_slot_release(slots[m[1]])
+					worst = maxf(worst, await _probe_frames(20))
+				worst = maxf(worst, await _probe_frames(100))
+				bench_lines.append("BENCH firstcast round=%d element=%s move=%s worst_frame_ms=%.2f" % [round + 1, e, m[0], worst])
+				print(bench_lines[-1])
+	bench_lines.append("BENCH done run_id=%s" % bench_run_id)
+	var f := FileAccess.open("user://bench.txt", FileAccess.WRITE)
+	f.store_string("\n".join(bench_lines) + "\n")
+	get_tree().quit()
+
+
+## Waits n frames; the longest of them in ms.
+func _probe_frames(n: int) -> float:
+	var worst := 0.0
+	for i in n:
+		var t0 := Time.get_ticks_usec()
+		await get_tree().process_frame
+		worst = maxf(worst, (Time.get_ticks_usec() - t0) / 1000.0)
+	return worst
 
 
 func _bench_tick(delta: float, n_events: int) -> void:
@@ -865,23 +1103,88 @@ func _input(event: InputEvent) -> void:
 
 # --- world-space drawing: arena, obstacles, player ring, debug views ---
 
+func _draw_arena() -> void:
+	var size: Vector2 = sim.world_size()
+	var corner_x := Vector2(size.x, 0)
+	var corner_y := Vector2(0, size.y)
+	var thickness: Vector2 = pad.view_to_ground * Vector2(0, 36)
+	_draw_face(arena, corner_x, size, thickness, Color("#25364a"))
+	_draw_face(arena, size, corner_y, thickness, Color("#192738"))
+	arena.draw_rect(Rect2(Vector2.ZERO, size), Color("#344555"))
+	for x in range(0, ceili(size.x), 96):
+		arena.draw_line(Vector2(x, 0), Vector2(x, size.y), Color("#3c4e5f"), 1.0, true)
+	for y in range(0, ceili(size.y), 96):
+		arena.draw_line(Vector2(0, y), Vector2(size.x, y), Color("#3c4e5f"), 1.0, true)
+	arena.draw_rect(Rect2(Vector2.ZERO, size), Color("#627988"), false, 3.0)
+
+
+func _draw_face(item: Node2D, a: Vector2, b: Vector2, rise: Vector2, color: Color) -> void:
+	item.draw_colored_polygon(PackedVector2Array([a, b, b + rise, a + rise]), color)
+
+
+func _draw_cover() -> void:
+	var top := Color("#8192a1")
+	var side := Color("#495b6d")
+	var wall_rise: Vector2 = pad.view_to_ground * Vector2(0, -WALL_HEIGHT)
+	var pillar_rise: Vector2 = pad.view_to_ground * Vector2(0, -PILLAR_HEIGHT)
+	for c in colliders:
+		if c.shape == "aabb":
+			var rect := Rect2(c.min, c.max - c.min)
+			if not c.enabled:
+				cover.draw_rect(rect, Color(top, 0.2))
+				continue
+			_draw_face(cover, Vector2(c.max.x, c.min.y), c.max, wall_rise, side)
+			_draw_face(cover, c.max, Vector2(c.min.x, c.max.y), wall_rise, side.darkened(0.27))
+			rect.position += wall_rise
+			cover.draw_rect(rect, top)
+			cover.draw_rect(rect, top.lightened(0.22), false, 2.0)
+		else:
+			if not c.enabled:
+				cover.draw_circle(c.center, c.radius, Color(top, 0.2))
+				continue
+			var a: Vector2 = c.center + Vector2.from_angle(-PI / 4) * c.radius
+			for i in range(1, 17):
+				var b: Vector2 = c.center + Vector2.from_angle(-PI / 4 + PI * i / 16) * c.radius
+				_draw_face(cover, a, b, pillar_rise, side.darkened(0.27 * i / 16))
+				a = b
+			cover.draw_circle(c.center + pillar_rise, c.radius, top, true, -1.0, true)
+			cover.draw_arc(c.center + pillar_rise, c.radius, 0, TAU, 32, top.lightened(0.22), 2.0, true)
+
+
+func _update_cover_mask() -> void:
+	# One texel per enabled collider lets the shader keep pawns in a single draw.
+	var bounds := Image.create_empty(maxi(1, colliders.size()), 1, false, Image.FORMAT_RGBAF)
+	var count := 0
+	for c in colliders:
+		if not c.enabled:
+			continue
+		if c.shape == "aabb":
+			bounds.set_pixel(count, 0, Color(c.min.x, c.min.y, c.max.x, c.max.y))
+		else:
+			bounds.set_pixel(count, 0, Color(c.center.x, c.center.y, c.radius, -1.0))
+		count += 1
+	pawn_material.set_shader_parameter("cover_count", count)
+	pawn_material.set_shader_parameter("cover_bounds", ImageTexture.create_from_image(bounds))
+	if water_view != null:
+		water_view.set_cover(colliders, WALL_HEIGHT, PILLAR_HEIGHT)
+
+
+func _draw_upright_at(at: Vector2) -> void:
+	draw_set_transform_matrix(Transform2D(pad.view_to_ground.x, pad.view_to_ground.y, at))
+
+
 func _draw() -> void:
-	# Background is the clear colour (set in _ready): a filled rect here would cover the
-	# MultiMesh, which draws behind this node.
-	draw_rect(Rect2(Vector2.ZERO, sim.world_size()), Color(0.4, 0.45, 0.5), false, 4.0)
+	if not sim:
+		return
 	if show_nav:
 		_draw_nav()
-	for c in colliders:
-		var col := Color(0.32, 0.35, 0.4) if c.enabled else Color(0.32, 0.35, 0.4, 0.25)
-		if c.shape == "aabb":
-			draw_rect(Rect2(c.min, c.max - c.min), col)
-		else:
-			draw_circle(c.center, c.radius, col)
 	if show_spawns:
 		var font := ThemeDB.fallback_font
 		for n in spawn_points:
 			draw_arc(spawn_points[n], 26.0, 0, TAU, 24, Color(0.5, 1.0, 0.5, 0.8), 3.0)
-			draw_string(font, spawn_points[n] + Vector2(-24, -32), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.5, 1.0, 0.5))
+			_draw_upright_at(spawn_points[n])
+			draw_string(font, Vector2(-24, -32), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.5, 1.0, 0.5))
+			draw_set_transform_matrix(Transform2D.IDENTITY)
 	_draw_orbs()
 	_draw_carrier_rings()
 	if sim.player_alive():
@@ -899,9 +1202,13 @@ func _draw_orbs() -> void:
 			continue
 		var element: String = sim.element_name(int(orbs[i + 1]))
 		var at := Vector2(orbs[i + 2], orbs[i + 3])
-		draw_circle(at, 12.0, pad.ELEMENT_COLORS.get(element, Color.WHITE))
-		draw_arc(at, 12.0, 0, TAU, 24, Color.WHITE, 2.0)
-		draw_string(font, at + Vector2(-5, 6), element.substr(0, 1).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.BLACK)
+		draw_circle(at, 12.0, Color(0.03, 0.05, 0.07, 0.65))
+		_draw_upright_at(at)
+		var hover := Vector2(0, -13)
+		draw_circle(hover, 10.0, pad.ELEMENT_COLORS.get(element, Color.WHITE), true, -1.0, true)
+		draw_arc(hover, 10.0, 0, TAU, 24, Color.WHITE, 2.0, true)
+		draw_string(font, hover + Vector2(-5, 5), element.substr(0, 1).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.BLACK)
+		draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
 ## Special enemies wear a ring in the colour of the orb they drop.

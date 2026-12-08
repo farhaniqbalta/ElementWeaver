@@ -253,7 +253,7 @@ impl World {
         match t.verb {
             Verb::Vent => {
                 let v = def.on_vent.expect("eligibility checked");
-                self.end_field(src, true);
+                self.end_field_as(src, crate::field::FieldEnd::Consumed);
                 self.radial_effect(f.pos, v.radius, v.damage, v.impulse, None, origin, true);
                 if let Some(r) = v.residue {
                     if let Some(id) = self.spawn_field(r, f.pos, origin) {

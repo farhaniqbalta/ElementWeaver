@@ -1,14 +1,81 @@
-// Placeholder horde instance look (presentation only): a disc with a darker rim and a
-// white notch toward the actor's facing (+x in the instance's rotated local space).
+// Upright pawns anchored to the projected collision plane, one quad per actor.
 shader_type canvas_item;
+render_mode skip_vertex_transform;
+
+uniform sampler2D cover_bounds : filter_nearest, repeat_disable;
+uniform int cover_count;
+uniform vec2 ground_axis;
+uniform vec2 cover_heights;
+
+varying vec2 facing;
+varying vec2 view_position;
+varying flat float pawn_depth;
+
+void vertex() {
+	vec2 ground = MODEL_MATRIX[3].xy;
+	// The ground projection preserves horizontal scale. Read the diameter from its x row.
+	float diameter = length(vec2(MODEL_MATRIX[0].x, MODEL_MATRIX[1].x));
+	facing = normalize(MODEL_MATRIX[0].xy * vec2(1.0, 2.0));
+	VERTEX = ground + vec2((UV.x - 0.5) * 1.24, UV.y * 1.55 - 1.23) * diameter;
+	view_position = VERTEX;
+	pawn_depth = ground.y;
+}
+
+// Intersect this view column with each ground footprint along (+x, +y).
+// Its projected silhouette extends from the back edge minus height to the front edge.
+bool behind_cover(float depth) {
+	float column = view_position.x / ground_axis.x;
+	vec2 ray = vec2(column, -column) * 0.5;
+	float depth_scale = 2.0 * ground_axis.y;
+	for (int i = 0; i < cover_count; i++) {
+		vec4 bounds = texelFetch(cover_bounds, ivec2(i, 0), 0);
+		float back;
+		float front;
+		float height;
+		if (bounds.w < 0.0) {
+			float radius = bounds.z;
+			float lateral = view_position.x - ground_axis.x * (bounds.x - bounds.y);
+			if (abs(lateral) >= radius) {
+				continue;
+			}
+			float center = ground_axis.y * (bounds.x + bounds.y);
+			float half_depth = sqrt(radius * radius - lateral * lateral) * (ground_axis.y / ground_axis.x);
+			back = center - half_depth;
+			front = center + half_depth;
+			height = cover_heights.y;
+		} else {
+			vec2 lo = bounds.xy - ray;
+			vec2 hi = bounds.zw - ray;
+			back = max(lo.x, lo.y) * depth_scale;
+			front = min(hi.x, hi.y) * depth_scale;
+			height = cover_heights.x;
+		}
+		if (back <= front && depth < front && view_position.y >= back - height && view_position.y <= front) {
+			return true;
+		}
+	}
+	return false;
+}
 
 void fragment() {
-	vec2 p = UV - 0.5;
-	float d = length(p);
-	if (d > 0.5) {
+	vec2 p = vec2((UV.x - 0.5) * 1.24, UV.y * 1.55 - 1.23);
+	vec2 footprint = p * vec2(1.0, 2.0);
+	float shadow = 1.0 - smoothstep(0.37, 0.53, length(footprint));
+	float body = length((p - vec2(0.0, -0.34)) / vec2(0.38, 0.43));
+	float head = length((p - vec2(0.0, -0.76)) / vec2(0.265, 0.29));
+	float shape = min(head, body);
+	float pawn = 1.0 - smoothstep(0.94, 1.02, shape);
+	vec3 rgb = COLOR.rgb;
+	vec2 lit_point = head < body ? vec2(-0.09, -0.88) : vec2(-0.12, -0.51);
+	float light = 1.0 - smoothstep(0.0, 0.49, distance(p, lit_point));
+	vec3 painted = mix(rgb * (0.65 + 0.44 * light), vec3(1.0), light * 0.32);
+	painted *= mix(1.0, 0.45, smoothstep(0.85, 1.01, shape));
+	float mark = 1.0 - smoothstep(0.04, 0.12, distance(footprint, facing * 0.43));
+	vec3 base = mix(vec3(0.025, 0.041, 0.058), rgb * 1.2, mark);
+	float alpha = max(pawn, max(shadow * 0.59, mark));
+	float depth = pawn > 0.0 ? pawn_depth : view_position.y;
+	if (alpha <= 0.0 || behind_cover(depth)) {
 		discard;
 	}
-	float notch = step(0.2, p.x) * step(abs(p.y), 0.07);
-	vec3 rgb = COLOR.rgb * mix(0.55, 1.0, smoothstep(0.5, 0.38, d));
-	COLOR = vec4(mix(rgb, vec3(1.0), notch * 0.85), COLOR.a * smoothstep(0.5, 0.45, d));
+	COLOR = vec4(mix(base, painted, pawn), COLOR.a * alpha);
 }

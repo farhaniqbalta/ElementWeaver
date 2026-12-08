@@ -64,9 +64,7 @@ The Godot VFX drivers rebuilt gameplay decisions the core had already made, and 
 - Carry draws one link: the event names the first captured field. Other fields carried in the same cast get no link.
 - The Draw blob's destination is still the player's aim point, which is the point the core draws to; the field's draw destination is not in the contract.
 - The iPad was not touched; the next device bench reports contract v9.
-- PR #30 (`m6.2a-effect-warm-up`) branches from before this. Rebasing it is an API change, not only a text conflict:
-  - it conflicts in `main.gd` and `water_view.gd`, where `show_motion` lost its `events` argument and `water_chain.step` gained `serial`;
-  - its warm-up feeds the drivers made-up player records, which must now carry `serial`, `manips`, `spawned` and `ended`, or the drivers error.
+- PR #30 (`m6.2a-effect-warm-up`) was rebased onto this on 2026-12-09. The text conflicts were in `docs/WORKLOG.md` and `water_view.gd`. The API breakage predicted here did not happen: the warm-up builds the effects directly and never feeds the drivers player records.
 - Two intended visible changes:
   - a heavy bolt's splash appears where the core ended it, and a bolt stopped at a wall fades instead of splashing;
   - a standalone Vent flashes where the core's burst landed, which can differ from the aim point.

@@ -4,6 +4,7 @@ extends SceneTree
 ## Each case renders the same frame with and without an effect and compares pixels:
 ## 1. A pawn in front of a raised effect (solid and see-through boxes: base camera, zoomed in, mid-shake;
 ##    the real Stone Bastion: base camera) stays visible; one behind it is covered.
+##    A lifted pawn (the Earth jump) rises while its shadow stays on the ground.
 ## 2. Fire behind a map wall does not draw over the wall's top face; fire above the wall still shows.
 
 var game
@@ -116,6 +117,7 @@ func _check_pawns() -> void:
 	var buffer: PackedFloat32Array = game.sim.transform_buffer()
 	game.mm.instance_count = buffer.size() / game.MM_STRIDE
 	game.mm.buffer = buffer
+	await _check_lift(g, front)
 	var effects := {"solid": _box.bind(g, true), "see-through": _box.bind(g, false), "Stone Bastion": _bastion.bind(g)}
 	for camera in [[1.2, Vector2.ZERO, "base"], [1.6, Vector2.ZERO, "zoomed"], [1.2, Vector2(9, -6), "shaking"]]:
 		for kind in effects:
@@ -133,6 +135,23 @@ func _check_pawns() -> void:
 				"%s, %s: the pawn in front of the effect stays visible (%s, was %s)" % [camera[2], kind, with.get_pixelv(head_front), plain.get_pixelv(head_front)])
 			_expect(not _same(with.get_pixelv(head_behind), plain.get_pixelv(head_behind)),
 				"%s, %s: the pawn behind the effect is covered" % [camera[2], kind])
+
+
+func _check_lift(g: Vector2, foot: Vector2) -> void:
+	var i := 0
+	while i < game.mm.instance_count - 1 and game.mm.get_instance_transform_2d(i).origin.distance_to(foot) > 2.0:
+		i += 1
+	var d: float = game.mm.get_instance_transform_2d(i).x.length()
+	var plain := await _render(g, 1.6, Vector2.ZERO)
+	game.pawn_material.set_shader_parameter("lifted", i)
+	game.pawn_material.set_shader_parameter("lift", 50.0)
+	var up := await _render(g, 1.6, Vector2.ZERO)
+	game.pawn_material.set_shader_parameter("lifted", -1)
+	_save(up, "lifted")
+	var shadow := _pixel(game.transform * foot + Vector2(0, 0.14 * d), up)
+	var head := _pixel(game.transform * foot + Vector2(0, -0.76 * d - 50.0), up)
+	_expect(_same(up.get_pixelv(shadow), plain.get_pixelv(shadow)), "the lifted pawn's shadow stays on the ground")
+	_expect(not _same(up.get_pixelv(head), plain.get_pixelv(head)), "the lifted pawn's head is 50 px higher")
 
 
 ## The real Stone Bastion, standing (past its rise), running across the screen column through at.

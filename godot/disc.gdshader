@@ -12,16 +12,18 @@ uniform float lift;
 varying vec2 facing;
 varying vec2 view_position;
 varying flat float pawn_depth;
+varying vec2 local; // quad position in pawn diameters, from the feet on the ground
+varying flat float rise; // how far the body is above the ground, in diameters
 
 void vertex() {
 	vec2 ground = MODEL_MATRIX[3].xy;
 	// The ground projection preserves horizontal scale. Read the diameter from its x row.
 	float diameter = length(vec2(MODEL_MATRIX[0].x, MODEL_MATRIX[1].x));
 	facing = normalize(MODEL_MATRIX[0].xy * vec2(1.0, 2.0));
-	VERTEX = ground + vec2((UV.x - 0.5) * 1.24, UV.y * 1.55 - 1.23) * diameter;
-	if (INSTANCE_ID == lifted) {
-		VERTEX.y -= lift;
-	}
+	rise = INSTANCE_ID == lifted ? lift / diameter : 0.0;
+	// Only the top edge moves up: the shadow and facing mark stay on the ground.
+	local = vec2((UV.x - 0.5) * 1.24, UV.y * 1.55 - 1.23 - rise * (1.0 - UV.y));
+	VERTEX = ground + local * diameter;
 	view_position = VERTEX;
 	pawn_depth = ground.y;
 }
@@ -63,8 +65,8 @@ bool behind_cover(float depth) {
 }
 
 void fragment() {
-	vec2 p = vec2((UV.x - 0.5) * 1.24, UV.y * 1.55 - 1.23);
-	vec2 footprint = p * vec2(1.0, 2.0);
+	vec2 footprint = local * vec2(1.0, 2.0);
+	vec2 p = local + vec2(0.0, rise); // the body's own frame
 	float shadow = 1.0 - smoothstep(0.37, 0.53, length(footprint));
 	float body = length((p - vec2(0.0, -0.34)) / vec2(0.38, 0.43));
 	float head = length((p - vec2(0.0, -0.76)) / vec2(0.265, 0.29));

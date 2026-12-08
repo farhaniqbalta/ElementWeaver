@@ -16,7 +16,7 @@ Owner review after playing with effects on ([M61-D16](../design-decisions.md#m61
 
 ## Found and fixed on the way
 
-- **Existing trap on `main`:** a wall close to the arena edge could push a leap outward, and the edge clamp put the body back inside the wall (16–19 of 60 tries with the old jump). The longer jump hit it far more often. Walls now push toward the arena side, and a leap's landing tick repeats the push-out until clear.
+- **Existing trap on `main`:** a wall close to the arena edge could push a leap outward, and the edge clamp put the body back inside the wall (16–19 of 60 tries with the old jump). The longer jump hit it far more often. **Only when a leap lands**, and only beside a wall (not past its ends), the push goes toward the arena side and repeats until clear; walking is unchanged from `main`.
 - **Water Ski effect:** it drew only during the dodge's wind-up, which the held glide no longer has. Caught by screenshot; `water_main_test` now covers a held glide.
 
 ## Final review (one fresh reviewer)
@@ -29,7 +29,9 @@ Fixed, each with a test that failed first:
 - A leap among several walls could still end inside one: it now takes the nearest clear spot.
 - The two new pack keys are in the [pack contract](../contracts/gameplay-pack-v4.md).
 
-Deferred minors: the pawn's ground shadow rises with it; `leaves` validation does not reject a permanent or solid child, a parent with `settle`, or an `emit` child that leaves; the left ground can sit partly outside the arena or against a wall; its spawn event has no parent; no test for a wave broken by a rising wall, blocked, or carried.
+- The pawn's shadow rose with it, so the jump read as standing farther back (graded minor by the reviewer; fixed, rendered check in `depth_composition_test`).
+
+Deferred minors: `leaves` validation does not reject a permanent or solid child, a parent with `settle`, or an `emit` child that leaves; the left ground can sit partly outside the arena or against a wall; its spawn event has no parent; no test for a wave broken by a rising wall, blocked, or carried.
 
 ## Differences from the design
 

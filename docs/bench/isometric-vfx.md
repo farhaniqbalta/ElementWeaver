@@ -1,7 +1,7 @@
 # Isometric view with element VFX: device benchmark
 
 - **Runs:** the effects-on run is `20261208T085435Z-92741F08`. The effects-off run, with `--no-water-vfx --no-earth-vfx --no-air-vfx --no-fire-vfx`, is `20261208T085926Z-3B004D4F`. Both ran back to back on the reference iPad (iPad13,4, 120 Hz) with the same settings:
-  - Build: a release build of `8adfa32`. Its code matches `e610f89` and PR #27.
+  - Build: a release build of `8adfa32`. Its code matches `e610f89` and the M6.2 PR (#29, then #27).
   - Versions: contract v8, workload spec v8.
   - Quick mode: damaged health bars only, a 3 s warm-up and a 20 s window, seed 42, HUD visible.
   - Raw results: [effects on](raw/iso-vfx-on-20261208T085435Z-92741F08.txt) and [effects off](raw/iso-vfx-off-20261208T085926Z-3B004D4F.txt).

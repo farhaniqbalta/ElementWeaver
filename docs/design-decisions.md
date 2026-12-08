@@ -141,7 +141,7 @@ The adopted [companion addendum](requirements-addendum-001-companion.md) governs
 
 | ID | Status and limit of approval |
 | --- | --- |
-| <a id="iso-d01"></a>ISO-D01 | **Owner-approved direction:** "I think i prefer the isometric one", then "I think I will approve this directions". The 2.5D isometric arena view (`experiment/isometric`) replaces the top-down view as the presentation direction, with all four elements' VFX standing up in 3D on the shared overlay. Gameplay stays on the ground plane: collision footprints, ranges and rules are unchanged. **Pending:** owner code review, device performance assessment and device play; the open visual issues in [work/0029](work/0029-isometric-cover.md#open-visual-issues) and [work/0030](work/0030-isometric-water-air-vfx.md). Does not decide production rendering ([R11-D04](#r11-d04)) or any M6.5 gate. |
+| <a id="iso-d01"></a>ISO-D01 | **Owner-approved direction:** "I think i prefer the isometric one", then "I think I will approve this directions". The 2.5D isometric arena view (milestone M6.2, branch `m6.2-isometric`, formerly `experiment/isometric`) replaces the top-down view as the presentation direction, with all four elements' VFX standing up in 3D on the shared overlay. Gameplay stays on the ground plane: collision footprints, ranges and rules are unchanged. **Pending:** owner code review, device performance assessment and device play; the open visual issues in [work/0029](work/0029-isometric-cover.md#open-visual-issues) and [work/0030](work/0030-isometric-water-air-vfx.md). Does not decide production rendering ([R11-D04](#r11-d04)) or any M6.5 gate. |
 
 ## Working decisions and open design
 

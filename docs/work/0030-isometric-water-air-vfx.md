@@ -1,6 +1,6 @@
 # 0030 · Isometric Water and Air VFX
 
-**Date** 2026-12-08 · **Branch** `experiment/isometric-vfx` · **Status** Verified on Mac and installed and launched on iPad.
+**Date** 2026-12-08 · **Branch** `experiment/isometric-vfx` (merged by #26; now M6.2, `m6.2-isometric`) · **Status** Verified on Mac and installed and launched on iPad.
 
 - Integrated Water 13 Raging Current and Water 14 Water Ski from the visual lab. The heavy ring follows the held action and aim. Bolts follow live projectile records, and Water Ski follows the dodge and its deposited pool. The game still owns the projectile paths, collisions, and field lifetimes.
 - Moved flat water surfaces into a ground pass beneath actors and cover. The same orthographic camera framing keeps the ground and raised effects aligned while the camera moves.

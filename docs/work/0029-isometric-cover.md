@@ -1,6 +1,6 @@
 # 0029 · Isometric arena cover and iPad install
 
-**Date** 2026-12-08 · **Branch** `experiment/isometric-vfx` · **Status** Cover fix verified on Mac. Build installed and launched on iPad.
+**Date** 2026-12-08 · **Branch** `experiment/isometric-vfx` (merged by #26; now M6.2, `m6.2-isometric`) · **Status** Cover fix verified on Mac. Build installed and launched on iPad.
 
 The prototype branched from `main` at `d5b0e92`. Commit `a8a7f90` introduced the isometric view, and merge `6e2c77a` brought in Water, Earth, Air and Fire VFX. Walls now rise 56 projected units and pillars 72, up from 24 for both. Cover hides pawns behind it while leaving pawns in front visible. Arena collision footprints and gameplay rules are unchanged.
 

@@ -1,6 +1,6 @@
-# 0032 · Isometric depth composition (PR #27 review)
+# 0032 · Isometric depth composition (M6.2 review)
 
-**Date** 2026-12-08 · **Branch** `experiment/isometric` (PR #27) · **Status** Verified on Mac with rendered tests; not on the iPad.
+**Date** 2026-12-08 · **Branch** `m6.2-isometric` (PR #29; reviewed on #27 before the rename) · **Status** Verified on Mac with rendered tests; not on the iPad.
 
 ## Defects
 

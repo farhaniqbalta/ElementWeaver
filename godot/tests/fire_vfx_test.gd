@@ -122,6 +122,19 @@ func _check_core() -> void:
 	_expect(flame.flames.is_empty(), "the jets leave nothing behind")
 	breath.free()
 	jet.free()
+	# A full pool of decorative flame (a held Dragon's Breath) never starves a live hazard: the
+	# Rampart's curtain still burns, and its patch's mark still licks flame.
+	flame.clear()
+	for i in flame.MAX_FLAME + 50:
+		flame.puff(Vector3.ZERO, Vector3.UP, 1.0, 0.3, 0.5, 1.0, 5.0, 1.0, 1.0, 0.0)
+	var abilities: RefCounted = load(DIR + "abilities.gd").new(flame)
+	var wall: Dictionary = abilities.wall(_frame(Vector3(4, 0, 0), 0.0), 4.0, 0.5, 6.0)
+	var full: int = flame.flames.size()
+	abilities.wall_tick(wall, 1.0 / 60.0)
+	_expect(flame.flames.size() > full and flame.dropped_hazard == 0,
+		"a saturated pool still feeds the Rampart (%d -> %d, %d refused)" % [full, flame.flames.size(), flame.dropped_hazard])
+	_expect(flame.dropped >= 50, "decorative puffs still stop at the cap (%d refused)" % flame.dropped)
+	flame.clear()
 	stage.free()
 
 

@@ -10,6 +10,10 @@ extends Node3D
 ## head, the stage's world, body, poses and timeline are dropped (moves live in fire_fx.gd).
 
 const MAX_FLAME := 3000
+# Live field hazards (Rampart, Inferno front, burning patches) keep MAX_FLAME puffs of their own
+# and may use this much room past MAX_FLAME, so a saturating decorative emitter (a held Dragon's
+# Breath) never starves a hazard's fire; alone, either kind is capped exactly as before.
+const HAZARD_RESERVE := 1200
 const MAX_SMOKE := 320
 const MAX_EMBER := 900
 const FLAME_LAYER := 4 # render layer bit of the flame tongues (the Water storm's cloud uses 2)
@@ -56,7 +60,7 @@ func bind(camera: Camera3D) -> void:
 	fire_light.light_energy = 0.0
 	add_child(fire_light)
 	_mm_smoke = _mm("res://vfx/fire/smoke.gdshader", MAX_SMOKE, 0)
-	_mm_flame = _mm("res://vfx/fire/flame.gdshader", MAX_FLAME, 2)
+	_mm_flame = _mm("res://vfx/fire/flame.gdshader", MAX_FLAME + HAZARD_RESERVE, 2)
 	_build_flame_buffer()
 	_mm_ember = _mm("res://vfx/fire/ember.gdshader", MAX_EMBER, 3)
 
@@ -74,6 +78,9 @@ func simulate(dt: float) -> void:
 
 
 var draws := 0 # frames drawn
+var dropped := 0 # decorative puffs refused at MAX_FLAME (diagnostics)
+var dropped_hazard := 0 # hazard puffs refused because the shared pool was full: starved (diagnostics)
+var hazard_live := 0 # live hazard puffs
 
 
 ## Uploads the particles and keeps the density buffer in step with the scene camera; once per frame.
@@ -98,6 +105,7 @@ func live() -> bool:
 
 func clear() -> void:
 	flames.clear()
+	hazard_live = 0
 	smokes.clear()
 	embers.clear()
 	balls.clear()
@@ -270,7 +278,7 @@ func _update_marks(dt: float) -> void:
 			var a := rng.randf() * TAU
 			var d: float = sqrt(rng.randf()) * m.r * 0.7
 			puff((m.p as Vector3) + Vector3(cos(a) * d, 0.15, sin(a) * d), Vector3(0, rng.randf_range(0.5, 1.2), 0), 1.5, 0.25,
-				rng.randf_range(0.7, 1.1) * (1.0 - 0.4 * d / m.r), 1.0, rng.randf_range(0.4, 0.7), 0.9, 1.0, 0.05, 2.5)
+				rng.randf_range(0.7, 1.1) * (1.0 - 0.4 * d / m.r), 1.0, rng.randf_range(0.4, 0.7), 0.9, 1.0, 0.05, 2.5, true)
 
 
 ## End of a fireball: it slows into a soft round bloom that cools, rises and sheds embers (world).
@@ -287,11 +295,20 @@ func bloom(p: Vector3, v: Vector3, sz: float) -> void:
 
 ## Spawn one billow (world). buoy: upward accel.
 func puff(p: Vector3, v: Vector3, drag: float, s0: float, s1: float, asp: float, life: float,
-		heat: float, op: float, ember_chance: float, buoy := 1.4) -> Dictionary:
-	if flames.size() >= MAX_FLAME:
+		heat: float, op: float, ember_chance: float, buoy := 1.4, hazard := false) -> Dictionary:
+	if hazard and hazard_live >= MAX_FLAME:
+		return {} # a hazard's own cap, as before the reserve
+	if flames.size() >= MAX_FLAME + (HAZARD_RESERVE if hazard else 0):
+		if hazard:
+			dropped_hazard += 1
+		else:
+			dropped += 1
 		return {}
 	var f := {"p": p, "v": v, "drag": drag, "s0": s0, "s1": s1, "asp": asp, "life": life, "age": 0.0,
 		"heat": heat, "seed": rng.randf(), "roll": rng.randf(), "op": op, "buoy": buoy}
+	if hazard:
+		f.hz = true
+		hazard_live += 1
 	flames.append(f)
 	if rng.randf() < ember_chance:
 		ember(p, v * 0.7 + Vector3(0, rng.randf_range(0.5, 2.0), rng.randf_range(-1, 1)), rng.randf_range(0.5, 1.3))
@@ -340,6 +357,8 @@ func _simulate(dt: float) -> void:
 			if rng.randf() < 0.15 and smokes.size() < MAX_SMOKE:
 				smokes.append({"p": f.p + Vector3(0, 0.3, 0), "v": f.v * 0.2 + Vector3(0, 0.7, 0), "life": 1.4, "age": 0.0,
 					"s": f.s1 * 0.9, "seed": rng.randf()})
+			if f.has("hz"):
+				hazard_live -= 1
 			flames.remove_at(i)
 			continue
 		if f.has("crest"):
@@ -418,3 +437,4 @@ func _upload() -> void:
 		_mm_ember.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * 0.07), e.p))
 		_mm_ember.set_instance_color(i, Color(1, 1, 1, (1.0 - u) * flick))
 		_mm_ember.set_instance_custom_data(i, Color(0, 1.0 - u, 0, 0))
+

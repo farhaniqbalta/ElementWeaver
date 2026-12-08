@@ -747,6 +747,11 @@ func _update_label() -> void:
 		enc, el, sim.manipulate_select() + 1, HOLD_NAMES[sim.strike_hold()], rx.fields, rx.executed, Engine.get_frames_per_second(), p50, p99, sim_usec, bridge_usec, snapshot_usec,
 		feedback.update_usec + feedback.draw_usec, d.nav_rebuilds, d.nav_rebuild_us_last, d.nav_rebuild_us_max,
 		pr.x, pr.y, event_count, touches.size(), touch_peak, _latency_text()]
+	if water_view != null and sim.has_method("debug_pulse"): # dev builds: VFX lifecycle diagnostics
+		var v: Dictionary = water_view.diagnostics()
+		label.text += "\nvfx live %d dissipating %d | flames %d (hazard %d, refused %d, starved %d) | overlay nodes %d passes %d | peak live %d flames %d nodes %d" % [
+			v.live, v.dissipating, v.get("flames", 0), v.get("hazard_flames", 0), v.get("flames_refused", 0), v.get("hazards_starved", 0), v.nodes, v.passes,
+			v.peak.live, v.peak.get("flames", 0), v.peak.nodes]
 
 
 ## Telemetry for the playtest record and the run outcome.

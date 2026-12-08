@@ -33,6 +33,7 @@ var effects := {}
 # The player's current action instance: the core's serial (contract v9) names it.
 var _act := {"start": 0.0, "serial": -1}
 var air_root := Node3D.new()
+var _now := -1 # the player's current instance, for dissipating()
 
 
 func _ready() -> void:
@@ -43,6 +44,7 @@ func _ready() -> void:
 ## fields: the phenomena buffer; player: {action, t, pos, prev, aim}; tick: sim tick + fraction.
 func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, tick: float) -> void:
 	var frac := tick - floorf(tick)
+	_now = player.serial
 	var fresh: bool = player.serial >= 0 and player.serial != _act.serial
 	if fresh:
 		_act = {"start": floorf(tick) - player.t, "serial": player.serial}
@@ -220,6 +222,15 @@ func reset() -> void:
 
 func count() -> int:
 	return effects.size()
+
+
+## Effects playing out after their field or action ended (diagnostics).
+func dissipating() -> int:
+	var n := 0
+	for key in effects:
+		var e: Dictionary = effects[key]
+		n += 1 if (key is String and "~" in key) or e.get("ended", -1.0) >= 0.0 or e.get("serial", _now) != _now else 0
+	return n
 
 
 func effect_for(key) -> Node3D:

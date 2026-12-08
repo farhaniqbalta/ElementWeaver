@@ -32,6 +32,7 @@ var effects := {}
 # The player's current action instance: the core's serial (contract v9) names it.
 var _act := {"start": 0.0, "serial": -1}
 var _heavy_serial := -1 # the heavy instance whose monument was raised
+var _now := -1 # the player's current instance, for dissipating()
 var _leap_key := "" # the current dodge's leap, until it lands
 var lab_root := Node3D.new() # lab-unit space for Monument and Leap: 1 unit = 40 px
 
@@ -56,6 +57,7 @@ static func lab_tick(game_t: float, beats: Array) -> float:
 ## fields: the phenomena buffer; player: {action, t, pos, prev, aim}; tick: sim tick + fraction.
 func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, tick: float) -> void:
 	var frac := tick - floorf(tick)
+	_now = player.serial
 	var seen := {}
 	if player.serial >= 0 and player.serial != _act.serial:
 		_act = {"start": floorf(tick) - player.t, "serial": player.serial}
@@ -247,6 +249,14 @@ func reset() -> void:
 
 func count() -> int:
 	return effects.size()
+
+
+## Effects playing out after their field or action ended (diagnostics).
+func dissipating() -> int:
+	var n := 0
+	for e in effects.values():
+		n += 1 if e.ended >= 0.0 or (e.kind == "strike" and e.serial != _now) else 0
+	return n
 
 
 func effect_for(key) -> Node3D:

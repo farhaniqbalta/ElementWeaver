@@ -75,10 +75,10 @@ func wall_tick(w: Dictionary, dt: float) -> bool:
 		var edge := 1.0 - 0.45 * absf(u)
 		var p := wall_point(w, u) + fb * Vector3(rng.randf_range(-0.4, 0.4), 0.2, rng.randf_range(-0.2, 0.2))
 		flame.puff(p, fb * Vector3(rng.randf_range(-0.6, 0.6), rng.randf_range(3.0, 5.0) * hgt * edge * fade, rng.randf_range(-0.3, 0.3)), 1.0, 0.5,
-			rng.randf_range(1.0, 1.5) * edge * (0.6 + 0.4 * fade), 1.6, rng.randf_range(0.65, 1.0) * hgt, 1.0, 0.7, 0.03, 2.6)
+			rng.randf_range(1.0, 1.5) * edge * (0.6 + 0.4 * fade), 1.6, rng.randf_range(0.65, 1.0) * hgt, 1.0, 0.7, 0.03, 2.6, true)
 	if w.age < 0.4: # bright ignition at the running ends
 		for e in [-grow, grow]:
-			flame.puff(wall_point(w, e) + Vector3(0, 0.25, 0), Vector3(0, 2.5, 0), 2.0, 0.3, 0.8, 1.0, 0.3, 1.0, 1.0, 0.3)
+			flame.puff(wall_point(w, e) + Vector3(0, 0.25, 0), Vector3(0, 2.5, 0), 2.0, 0.3, 0.8, 1.0, 0.3, 1.0, 1.0, 0.3, 1.4, true)
 	return true
 
 
@@ -140,10 +140,10 @@ func front_tick(fr: Dictionary, dt: float) -> void:
 		var edge := 1.0 - 0.5 * z * z
 		# launched faster than the front then dragged back while rising: the face rolls over itself
 		flame.puff(f * Vector3(rng.randf_range(-0.3, 0.2), 0.3, z * hw), f.basis * Vector3(spd * rng.randf_range(1.0, 1.5), rng.randf_range(1.2, 6.0) * edge, z * rng.randf_range(0.0, 1.2)),
-			2.4, 0.5, (rng.randf_range(0.9, 1.5) * edge) * ramp + 0.35, 1.6, rng.randf_range(0.45, 0.75), 0.9, 0.7, 0.05, 2.4)
+			2.4, 0.5, (rng.randf_range(0.9, 1.5) * edge) * ramp + 0.35, 1.6, rng.randf_range(0.45, 0.75), 0.9, 0.7, 0.05, 2.4, true)
 	for j in int(14 * flame.intensity * FRONT_COUNT): # hot, grounded base along the leading edge
 		flame.puff(f * Vector3(rng.randf_range(-0.2, 0.3), 0.25, rng.randf_range(-1, 1) * hw * 0.9), f.basis * Vector3(spd * 1.05, 0.4, 0), 1.0, 0.5,
-			rng.randf_range(0.9, 1.3) * ramp + 0.3, 1.8, rng.randf_range(0.25, 0.4), 1.0, 0.9, 0.1, 0.3)
+			rng.randf_range(0.9, 1.3) * ramp + 0.3, 1.8, rng.randf_range(0.25, 0.4), 1.0, 0.9, 0.1, 0.3, true)
 
 
 ## The front's field ended: it sheds embers across its width.

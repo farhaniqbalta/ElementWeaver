@@ -150,6 +150,45 @@ func breaker_visible() -> bool:
 	return fx != null and fx._breaker.visible
 
 
+var _peak := {} # diagnostics peaks since the last world change
+
+
+## Development diagnostics: live and dissipating effects per element, the shared particle
+## pools, the overlay's nodes and the render passes drawing; with peaks since the last
+## world change. Cheap enough for the dev HUD; not called in release play.
+func diagnostics() -> Dictionary:
+	var d := {"live": 0, "dissipating": 0, "nodes": _nodes(self), "passes": int(rect.visible) + (int(ground_rect.visible) if ground_rect != null else 0)}
+	for driver in [earth, air, fire]:
+		if driver != null:
+			var gone: int = driver.dissipating()
+			d.dissipating += gone
+			d.live += driver.count() - gone
+	d.live += fields.count() + effect_count()
+	if fire != null:
+		var flame = fire.flame
+		d.passes += int(flame.layer.visible)
+		d.flames = flame.flames.size()
+		d.hazard_flames = flame.hazard_live
+		d.flames_refused = flame.dropped
+		d.hazards_starved = flame.dropped_hazard
+		d.live -= int(flame.live()) # the flame system is a pool, not an effect
+	if motion != null and motion.raging != null:
+		d.droplets = motion.raging._dp.size()
+	for f in fields.storms():
+		d.passes += 1 # each storm renders its cloud layer
+	for key in d:
+		_peak[key] = maxi(_peak.get(key, 0), d[key])
+	d.peak = _peak
+	return d
+
+
+static func _nodes(n: Node) -> int:
+	var k := 1
+	for child in n.get_children():
+		k += _nodes(child)
+	return k
+
+
 ## Renders only while something is live.
 func _set_live() -> void:
 	var water_live: bool = fx != null or fields.count() > 0
@@ -191,6 +230,7 @@ func reset() -> void:
 		air.reset()
 	if fire != null:
 		fire.reset()
+	_peak.clear()
 	_set_live()
 
 

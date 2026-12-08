@@ -35,6 +35,7 @@ var _act := {"start": 0.0, "serial": -1}
 var _last := -1.0 # the last whole game tick stepped
 var _wave_of := {} # F03 instance serial -> the fire_wave its strike spawned
 var _drawn := {} # last frame's drawn fields: key -> e (a vented source is gone from this one's)
+var _now := -1 # the player's current instance, for dissipating()
 var _n := 0 # serial for released walls and vents
 
 
@@ -53,6 +54,7 @@ func bind(camera: Camera3D) -> void:
 ## fields: the phenomena buffer; player: {action, t, pos, prev, aim, aim_point}; tick: sim tick + fraction.
 func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, tick: float) -> void:
 	var now := floorf(tick)
+	_now = player.serial
 	var ticks := 1 if _last < 0.0 else clampi(int(now - _last), 0, MAX_CATCH_UP) # the first frame is a tick of its own
 	_last = now
 	var fresh: bool = player.serial >= 0 and player.serial != _act.serial
@@ -270,3 +272,11 @@ func reset() -> void:
 
 func count() -> int:
 	return effects.size() + (1 if flame.live() else 0)
+
+
+## Effects playing out after their field or action ended (diagnostics).
+func dissipating() -> int:
+	var n := 0
+	for key in effects:
+		n += 1 if (key is String and (key.begins_with("wall~") or key.begins_with("vent:"))) or effects[key].get("serial", _now) != _now else 0
+	return n

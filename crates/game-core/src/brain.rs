@@ -60,7 +60,8 @@ impl World {
         }
         let (w, h) = (self.cfg.width, self.cfg.height);
         let cell = self.map().map_or(32.0, |m| m.nav_cell);
-        let colliders = self.active_colliders();
+        let fixed = self.map_colliders();
+        let moving = self.solid_colliders();
         let mut goals: Vec<(EntityId, usize)> = Vec::new();
         for (team, class) in needed {
             let slot = match self
@@ -78,7 +79,7 @@ impl World {
             };
             let field = &mut self.nav[slot].2;
             if field.epoch() != self.obstacle_epoch {
-                field.derive_walkable(w, h, &colliders, self.obstacle_epoch);
+                field.derive_walkable_split(w, h, &fixed, &moving, self.obstacle_epoch);
             }
             goals.clear();
             for (id, o) in self.entities.iter() {
@@ -119,10 +120,13 @@ impl World {
         let pack = Arc::clone(&self.pack);
         let pressure = self.active_pressure();
         let tick = self.tick;
-        let colliders = self.active_colliders();
+        // The boundary capsules are tested only for segments that come near the rim: a
+        // 500-strong crowd would otherwise run 180 capsule tests each, every tick.
+        let (colliders, band) = self.colliders_and_band();
         // A wall that stops projectiles (solid phenomenon) does not hold back an attack
         // that launches one: its shots hit the wall instead (M61-D14).
-        let map_colliders = self.map_colliders();
+        let (map_colliders, _) = self.map_colliders_and_band();
+        let map = self.map.map(|mi| &pack.maps()[mi]);
         let mut cmds = std::mem::take(&mut self.ai_cmds);
         cmds.clear();
         let mut requests: Vec<Request> = Vec::new();
@@ -186,9 +190,12 @@ impl World {
                 let dist = d.length();
                 let gap = dist - t.radius() - e.radius();
                 let dir = d.normalize_or(Vec2::from_angle(e.facing));
+                let r = e.radius() * 0.9;
                 let blocked = |cs: &[crate::map::Collider]| {
-                    cs.iter()
-                        .any(|c| c.blocks_segment(e.pos, t.pos, e.radius() * 0.9))
+                    cs.iter().any(|c| c.blocks_segment(e.pos, t.pos, r))
+                        || (!band.is_empty()
+                            && !map.is_some_and(|m| m.chord_far_from_rim(e.pos, t.pos, r))
+                            && band.iter().any(|c| c.blocks_segment(e.pos, t.pos, r)))
                 };
                 let clear = !blocked(&colliders);
                 let shoots = pack

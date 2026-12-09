@@ -31,8 +31,10 @@ const TOOLBAR_BOTTOM := 148.0 # two rows of dev buttons
 const OFFER_STRIDE := 5
 const OFFER_BLINK_TICKS := 300 # an orb blinks during its last 5 s
 const ARENA_VIEW := preload("res://arena/arena_view.gd")
-var ARENA_ON := OS.has_feature("ios") or "--arena" in OS.get_cmdline_user_args()
-var MAP := "meadow" if ARENA_ON else "graybox" # the visual experiment: --arena, or always on iOS
+# M6.3 Arena 04: opt-in with --arena on every platform (iPad: devicectl ... ++ --arena). Without it the
+# game, its first fixture and its map are exactly as before.
+var ARENA_ON := "--arena" in OS.get_cmdline_user_args()
+var MAP := "meadow" if ARENA_ON else "graybox"
 const SLOT_KEYS := {"strike": KEY_J, "control": KEY_K, "manipulate": KEY_L, "dodge": KEY_SPACE, "ultimate": KEY_U}
 # Placeholder visual table (presentation data, not gameplay): archetype name -> colour.
 const ARCHETYPE_COLORS := {
@@ -84,6 +86,7 @@ var air_vfx := not ("--no-air-vfx" in OS.get_cmdline_user_args())
 var fire_vfx := not ("--no-fire-vfx" in OS.get_cmdline_user_args())
 var water_view: CanvasLayer
 var arena_view: Node # the Arena 04 layer, only with --arena
+var pillar_height := PILLAR_HEIGHT # view px; the arena map's ruin columns are taller
 var field_names := {} # phenomenon def -> name
 var water_caster := Vector2.ZERO # last known player position, kept when the player is gone
 var crest_hidden := false # tide_crest placeholder hidden while the Water 08 breaker shows
@@ -167,9 +170,10 @@ const BENCH_SECONDS := 5.0
 const HORDE_WORKLOADS := ["horde300", "horde500", "concentrated300", "dense", "dense_designed", "overlap", "concentrated_force", "horde500_fw", "horde500_ea", "ult500_fw", "ult500_ea"]
 # Quick sweep: only workloads whose content changed since the last device run (the M4
 # workloads are unchanged and already measured), one health-bar mode. ~50 s.
-# Quick mode runs only what changed since the last device run (spec v8: the six moves, plus
-# horde500 as an unchanged regression reference).
-const QUICK_WORKLOADS := ["horde500", "heavy500_fire", "heavy500_water", "heavy500_air", "dodge500_air", "dodge500_earth", "monument500"]
+# Quick mode runs only what changed since the last device run (spec v9: the four meadow
+# workloads, plus horde500 as an unchanged regression reference). Run them with and without
+# --arena, and with --no-water-vfx --no-earth-vfx --no-air-vfx --no-fire-vfx, to compare.
+const QUICK_WORKLOADS := ["horde500", "meadow300", "meadow500", "meadow_walls300", "meadow_walls500"]
 var bench_quick := false
 const HORDE_WARMUP := 3.0
 const HORDE_SECONDS := 20.0
@@ -252,12 +256,14 @@ func _ready() -> void:
 	# shortcut: pawns overlap in slot order, sort the draw buffer by projected depth if dense fights need it.
 	pawn_material.shader = preload("res://disc.gdshader")
 	pawn_material.set_shader_parameter("ground_axis", GROUND_TO_VIEW.x)
-	pawn_material.set_shader_parameter("cover_heights", Vector2(WALL_HEIGHT, PILLAR_HEIGHT))
+	pawn_material.set_shader_parameter("cover_heights", Vector2(WALL_HEIGHT, pillar_height))
 	mmi.material = pawn_material
 	mmi.show_behind_parent = true # world overlays drawn in _draw stay on top
 	add_child(mmi)
 
-	fixtures = sim.encounter_names()
+	fixtures = sim.encounter_names() # bench_* encounters are hidden, so the default list never shows the meadow
+	if ARENA_ON:
+		fixtures.append("bench_meadow_swarm")
 	pressures = sim.pressure_names()
 	if water_vfx or earth_vfx or air_vfx or fire_vfx:
 		water_view = preload("res://vfx/water/water_view.gd").new()
@@ -299,7 +305,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var first := fixtures[0] if not fixtures.is_empty() else ""
 	if arena_view != null:
-		first = "meadow_swarm"
+		first = "bench_meadow_swarm"
 	for arg in args:
 		if arg.begins_with("--fixture="): # playtest/dev convenience: start on a fixture
 			first = arg.trim_prefix("--fixture=")
@@ -351,7 +357,7 @@ func _build_ui() -> void:
 	box.custom_minimum_size.x = get_viewport_rect().size.x - 32.0
 	ui.add_child(box)
 	for f in fixtures:
-		_button(box, f.capitalize(), _start_fixture.bind(f))
+		_button(box, f.trim_prefix("bench_").capitalize(), _start_fixture.bind(f))
 	pressure_button = _button(box, "Pressure: default", _cycle_pressure)
 	_button(box, "Restart", _restart)
 	_button(box, "Sandbox", _stop)
@@ -635,13 +641,11 @@ func _after_world_change() -> void:
 		if crest_hidden:
 			crest_hidden = false
 			_set_field_styles()
+	_set_arena_active(arena_view != null and sim.map_name() == arena_view.MAP_ID)
 	colliders = sim.map_colliders()
 	_update_cover_mask()
 	spawn_points = sim.map_spawn_points()
 	var size: Vector2 = sim.world_size()
-	if arena_view != null:
-		arena_view.set_active(arena_view.is_arena_world(size))
-		arena.visible = not arena_view.is_arena_world(size)
 	# Buffers are uploaded directly, so the MultiMesh bounds are not recomputed; a field
 	# MultiMesh that starts empty was culled forever. Bound both by the world instead.
 	var bounds := AABB(Vector3(-256, -256, -1), Vector3(size.x + 512, size.y + 512, 2))
@@ -778,7 +782,7 @@ func _process(delta: float) -> void:
 	if sim.player_alive():
 		camera.position = GROUND_TO_VIEW * sim.player_position()
 	_update_lift()
-	if arena_view != null:
+	if arena_view != null and arena_view.active:
 		camera.force_update_scroll()
 		arena_view.sync_camera(get_viewport().get_canvas_transform() * transform, get_viewport_rect().size, get_window().size)
 	_update_water(delta, events)
@@ -1164,7 +1168,7 @@ func _draw_cover() -> void:
 	var top := Color("#8192a1")
 	var side := Color("#495b6d")
 	var wall_rise: Vector2 = pad.view_to_ground * Vector2(0, -WALL_HEIGHT)
-	var pillar_rise: Vector2 = pad.view_to_ground * Vector2(0, -PILLAR_HEIGHT)
+	var pillar_rise: Vector2 = pad.view_to_ground * Vector2(0, -pillar_height)
 	for c in colliders:
 		if c.shape == "aabb":
 			var rect := Rect2(c.min, c.max - c.min)
@@ -1189,6 +1193,18 @@ func _draw_cover() -> void:
 			cover.draw_arc(c.center + pillar_rise, c.radius, 0, TAU, 32, top.lightened(0.22), 2.0, true)
 
 
+## The arena layer draws, syncs and animates only while the running map is its own. Its props
+## (ruin columns, the ancient tree) are 3D, so the 2D cover is not drawn for them, but the same
+## colliders still hide pawns and effects behind them (the cover mask and the stand-ins).
+func _set_arena_active(on: bool) -> void:
+	if arena_view != null:
+		arena_view.set_active(on)
+	arena.visible = not on
+	cover.visible = not on
+	pillar_height = arena_view.PILLAR_HEIGHT if on else PILLAR_HEIGHT
+	pawn_material.set_shader_parameter("cover_heights", Vector2(WALL_HEIGHT, pillar_height))
+
+
 func _update_cover_mask() -> void:
 	# One texel per enabled collider lets the shader keep pawns in a single draw.
 	var bounds := Image.create_empty(maxi(1, colliders.size()), 1, false, Image.FORMAT_RGBAF)
@@ -1204,7 +1220,7 @@ func _update_cover_mask() -> void:
 	pawn_material.set_shader_parameter("cover_count", count)
 	pawn_material.set_shader_parameter("cover_bounds", ImageTexture.create_from_image(bounds))
 	if water_view != null:
-		water_view.set_cover(colliders, WALL_HEIGHT, PILLAR_HEIGHT)
+		water_view.set_cover(colliders, WALL_HEIGHT, pillar_height)
 
 
 func _draw_upright_at(at: Vector2) -> void:

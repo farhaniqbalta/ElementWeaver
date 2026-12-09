@@ -388,13 +388,6 @@
     { "id": "harder", "max_attackers": 4, "role_caps": { "rusher": 2 }, "attack_gap_ticks": 12, "retarget_ticks": 30 }
   ],
   "maps": [
-    { "id": "meadow", "width": 7200, "height": 4800, "nav_cell": 32, "player_start": [3600, 2400],
-      "colliders": [],
-      "spawn_points": [
-        { "id": "north", "pos": [3600, 900] }, { "id": "south", "pos": [3600, 3900] },
-        { "id": "east", "pos": [6000, 2400] }, { "id": "west", "pos": [1200, 2400] }
-      ],
-      "sources": [] },
     { "id": "graybox", "width": 2400, "height": 1600, "nav_cell": 32, "player_start": [1200, 1000],
       "colliders": [
         { "shape": "aabb", "min": [300, 500], "max": [900, 560] },
@@ -411,16 +404,31 @@
         { "id": "west_c", "pos": [60, 800] }, { "id": "west_s", "pos": [60, 1320] },
         { "id": "center", "pos": [1200, 1000] }
       ],
-      "sources": [ { "id": "pool_east", "kind": "water", "pos": [2050, 1350] } ] }
+      "sources": [ { "id": "pool_east", "kind": "water", "pos": [2050, 1350] } ] },
+    { "id": "meadow", "width": 7200, "height": 4800, "nav_cell": 32, "player_start": [3600, 2400],
+      "boundary": [[636, 2396], [629, 2327], [617, 2258], [611, 2188], [607, 2117], [604, 2046], [613, 1976], [624, 1905], [637, 1833], [652, 1762], [672, 1690], [705, 1622], [746, 1555], [808, 1494], [906, 1448], [1003, 1404], [1073, 1351], [1123, 1290], [1161, 1223], [1196, 1152], [1234, 1081], [1275, 1010], [1323, 940], [1408, 892], [1526, 870], [1643, 851], [1735, 814], [1802, 756], [1877, 702], [1984, 681], [2094, 666], [2189, 636], [2281, 601], [2376, 571], [2473, 544], [2570, 516], [2675, 503], [2789, 513], [2895, 512], [2993, 490], [3091, 465], [3194, 457], [3300, 475], [3404, 491], [3505, 490], [3606, 488], [3707, 491], [3807, 499], [3906, 512], [4006, 521], [4108, 520], [4207, 531], [4302, 556], [4395, 583], [4484, 615], [4573, 644], [4668, 662], [4771, 671], [4865, 694], [4940, 743], [5006, 798], [5067, 855], [5126, 911], [5197, 953], [5284, 981], [5383, 1001], [5477, 1028], [5542, 1076], [5612, 1121], [5722, 1142], [5832, 1167], [5915, 1209], [5992, 1256], [6086, 1296], [6181, 1339], [6243, 1396], [6274, 1465], [6305, 1532], [6331, 1601], [6350, 1670], [6368, 1738], [6383, 1806], [6397, 1874], [6411, 1941], [6420, 2008], [6420, 2075], [6421, 2142], [6426, 2208], [6426, 2273], [6401, 2339], [6374, 2404], [6370, 2468], [6367, 2532], [6364, 2596], [6358, 2660], [6355, 2725], [6379, 2795], [6410, 2868], [6410, 2937], [6396, 3005], [6380, 3074], [6371, 3145], [6363, 3218], [6321, 3282], [6250, 3337], [6192, 3395], [6142, 3455], [6085, 3514], [5987, 3552], [5852, 3569], [5735, 3590], [5658, 3631], [5595, 3680], [5534, 3730], [5481, 3788], [5416, 3838], [5325, 3867], [5232, 3892], [5151, 3928], [5073, 3966], [4988, 3998], [4898, 4023], [4816, 4058], [4733, 4092], [4636, 4106], [4534, 4108], [4440, 4122], [4354, 4154], [4265, 4179], [4167, 4184], [4069, 4181], [3974, 4190], [3881, 4207], [3786, 4214], [3690, 4210], [3594, 4205], [3499, 4202], [3404, 4195], [3311, 4182], [3219, 4165], [3126, 4156], [3029, 4159], [2932, 4155], [2843, 4132], [2749, 4119], [2638, 4136], [2522, 4153], [2427, 4131], [2346, 4091], [2259, 4059], [2156, 4046], [2038, 4045], [1928, 4032], [1843, 3992], [1777, 3936], [1723, 3873], [1668, 3813], [1612, 3755], [1561, 3696], [1516, 3635], [1471, 3576], [1411, 3526], [1354, 3474], [1306, 3419], [1245, 3368], [1191, 3315], [1151, 3257], [1096, 3203], [1012, 3157], [951, 3103], [903, 3045], [835, 2990], [773, 2932], [728, 2869], [699, 2803], [683, 2736], [665, 2668], [647, 2601], [639, 2533], [637, 2464]],
+      "colliders": [
+        { "shape": "circle", "center": [779, 2468], "radius": 17 },
+        { "shape": "circle", "center": [997, 1430], "radius": 11 },
+        { "shape": "circle", "center": [1536, 938], "radius": 14 },
+        { "shape": "circle", "center": [2980, 595], "radius": 14 },
+        { "shape": "circle", "center": [3340, 628], "radius": 20 },
+        { "shape": "circle", "center": [3474, 669], "radius": 20 },
+        { "shape": "circle", "center": [648, 2290], "radius": 20 },
+        { "shape": "circle", "center": [6107, 1673], "radius": 20 },
+        { "shape": "circle", "center": [6122, 1812], "radius": 20 },
+        { "shape": "circle", "center": [4516, 846], "radius": 23 },
+        { "shape": "circle", "center": [4669, 893], "radius": 23 },
+        { "shape": "circle", "center": [4822, 940], "radius": 23 },
+        { "shape": "circle", "center": [2500, 2100], "radius": 23 },
+        { "shape": "circle", "center": [4500, 1800], "radius": 23 },
+        { "shape": "circle", "center": [4302, 3530], "radius": 23 },
+        { "shape": "circle", "center": [3400, 3300], "radius": 23 }
+      ],
+      "spawn_points": [ { "id": "east", "pos": [5404, 2400] }, { "id": "se", "pos": [4598, 3398] }, { "id": "south", "pos": [3600, 3573] }, { "id": "sw", "pos": [2536, 3463] }, { "id": "west", "pos": [1673, 2400] }, { "id": "nw", "pos": [2493, 1293] }, { "id": "north", "pos": [3599, 1157] }, { "id": "ne", "pos": [4579, 1420] } ],
+      "sources": [] }
   ],
   "encounters": [
-    { "id": "meadow_swarm", "map": "meadow", "live_cap": 80, "max_spawns_per_tick": 12,
-      "groups": [
-        { "archetype": "swarm", "count": 30, "pattern": "front", "points": ["north"], "width": 600, "jitter": 25, "at": 60 },
-        { "archetype": "swarm", "count": 26, "pattern": "front", "points": ["east"], "width": 500, "jitter": 25, "at": 780 },
-        { "archetype": "swarm", "count": 30, "pattern": "front", "points": ["south"], "width": 600, "jitter": 25, "at": 1560 },
-        { "archetype": "swarm", "count": 24, "pattern": "front", "points": ["west"], "width": 500, "jitter": 25, "at": 2400 }
-      ] },
     { "id": "small_swarm", "map": "graybox", "live_cap": 80, "max_spawns_per_tick": 12,
       "groups": [
         { "archetype": "carrier_earth", "count": 1, "pattern": "lanes", "points": ["east"], "at": 480 },
@@ -495,6 +503,23 @@
     { "id": "bench_concentrated", "map": "graybox", "live_cap": 300, "max_spawns_per_tick": 300,
       "groups": [
         { "archetype": "swarm", "count": 300, "pattern": "front", "points": ["center"], "width": 0, "jitter": 140, "every": 60, "times": 0 }
+      ] },
+    { "id": "bench_meadow_swarm", "map": "meadow", "live_cap": 80, "max_spawns_per_tick": 12,
+      "groups": [
+        { "archetype": "swarm", "count": 30, "pattern": "front", "points": ["north"], "width": 600, "jitter": 25, "at": 60 },
+        { "archetype": "swarm", "count": 26, "pattern": "front", "points": ["east"], "width": 500, "jitter": 25, "at": 780 },
+        { "archetype": "swarm", "count": 30, "pattern": "front", "points": ["south"], "width": 600, "jitter": 25, "at": 1560 },
+        { "archetype": "swarm", "count": 24, "pattern": "front", "points": ["west"], "width": 500, "jitter": 25, "at": 2400 }
+      ] },
+    { "id": "bench_meadow_300", "map": "meadow", "live_cap": 300, "max_spawns_per_tick": 30,
+      "groups": [
+        { "archetype": "swarm", "count": 120, "pattern": "lanes", "points": ["north", "south", "east", "west", "ne", "sw"], "jitter": 40, "every": 30, "times": 0 },
+        { "archetype": "rusher", "count": 3, "pattern": "lanes", "points": ["ne", "sw", "east"], "every": 120, "times": 0, "max_alive": 15 }
+      ] },
+    { "id": "bench_meadow_500", "map": "meadow", "live_cap": 500, "max_spawns_per_tick": 40,
+      "groups": [
+        { "archetype": "swarm", "count": 160, "pattern": "lanes", "points": ["north", "south", "east", "west", "ne", "sw"], "jitter": 40, "every": 30, "times": 0 },
+        { "archetype": "rusher", "count": 3, "pattern": "lanes", "points": ["ne", "sw", "east"], "every": 120, "times": 0, "max_alive": 25 }
       ] }
   ]
 }

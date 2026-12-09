@@ -1,18 +1,58 @@
-# 0036 · Arena 04 in the game (visual experiment)
+# 0036 · Arena 04 in the game (M6.3)
 
-Branch `m6.3-arena` (M6.3) (from `m6.1d-moveset-adjustments`). Opt-in with `--arena` (always on in iOS builds); without it the game is unchanged.
+Branch `m6.3-arena`, PR #32 into `main`. Arena 04 (floating island, cumulus sea) from the visual lab, drawn under the isometric 2D world, with the island's rim authoritative in the Rust core.
 
-**What:** the visual lab's Arena 04 (floating island, cumulus sea; `ElementWeaver-Visual-Experiment/lab/spikes/arena-04-cumulus-sea`) drawn as a 3D SubViewport under the 2D world.
-- `godot/arena/`: the lab's shaders, cloud bed and stage, copied. `arena_stage.gd` is the lab stage minus its own viewport, camera sync, args and placeholder player. Only the relief cloud bed is kept.
-- `godot/arena/arena_view.gd`: mounts the stage, syncs an orthographic camera to the game's isometric `Camera2D` (same maths as `water_view.sync_camera`, 100 px per metre, matches the lab's 8.53 m game view).
-- `main.gd`: with `--arena` the sandbox map is `meadow` and the first fixture is `meadow_swarm`. The layer and the 2D floor swap by world size (7200 × 4800), so other fixtures still show the graybox.
-- `pack.json`: map `meadow` (7200 × 4800, no colliders, four spawn points) and encounter `meadow_swarm` (the small-swarm fronts, no carriers).
+## Activation policy
 
-**Run:** `scripts/build-bridge.sh macos` (the pack is embedded), then `godot --path godot -- --arena`.
+Opt-in with `--arena` on every platform. Without it nothing changes: the graybox map, the five fixtures, the same first fixture, no arena node mounted. iPad: `xcrun devicectl device process launch … ++ --arena` (bench runs take it as an app arg, see `scripts/bench-ios.sh`). With `--arena` the sandbox map is `meadow` and the first fixture is `bench_meadow_swarm`, which `--arena` adds to the fixture list (every `bench_*` encounter is hidden from the default list).
 
-**Not done / known limits:**
-- The sim boundary is the full rectangle; the island outline is not a collider, so the player and enemies can walk over the rim into the sky (the island is an ellipse inside the rectangle).
-- Mac only; no iPad build or benchmark. The cumulus march (up to about 48 steps per pixel) is the main cost risk on iPad; the lab notes mitigations.
-- Frame time on the Mac under the movie recorder is not representative; FPS was not measured.
-- The grass and 90k-tuft MultiMesh are built at startup, adding load time.
-- Water/Earth/Air/Fire effect cameras are unchanged; effects and shadows were only glanced at in one frame.
+## What is where
+
+- `godot/arena/`: the lab's shaders, cloud bed and stage (relief bed only). `arena_view.gd` mounts the stage in a SubViewport and syncs its orthographic camera to the game's `Camera2D` (the maths of `water_view.sync_camera`, 100 px per metre). `export_map.gd` + `scripts/apply_meadow_map.py` regenerate the pack's meadow map from the stage.
+- `main.gd`: the layer is active only while `sim.map_name() == "meadow"` (an explicit map id, not a world size). Inactive: the 3D viewport stops rendering, the stage stops animating, the camera is not synced, and the 2D floor and cover come back.
+- `pack.json`: map `meadow` (7200 × 4800, 180-point `boundary`, 16 prop colliders, 8 spawn lanes), encounters `bench_meadow_swarm`, `bench_meadow_300`, `bench_meadow_500`.
+- Workload spec v9: `meadow300`, `meadow500`, `meadow_walls300`, `meadow_walls500` (the last two raise a Stone Bastion across the Earth leap every 40 ticks, 30 leaps per 1000). `QUICK_WORKLOADS` is now those plus `horde500`.
+
+## The authoritative boundary (Rust)
+
+A map's optional `boundary` is a simple polygon in world px. At pack load it becomes one `Capsule` per edge on the outward side (axis offset 400 px, radius 400 px, so the inner face is the edge and round caps close convex corners), appended to `Map::colliders`. Every rule that reads colliders therefore respects it with no special case: steering push-out, knockback (a ballistic body reflects), dodges, the Earth leap's landing (`land_clear`; the band is deeper than the 260 px leap, so a landing inside it always leaves inward), spawn placement, nav walkability, line of sight, solid-wall displacement. Validation: 3 to 1024 finite points strictly inside the map, non-zero area, player start, spawns and sources inside it. The bridge hides capsules from Godot's collider list, so the band is never drawn.
+
+The polygon comes from the stage's rim: each of 180 rim samples, eroded over ±24 samples, averaged over ±8, and taken 1 m inland (the average never passes the rim). Radial, so always simple; smoothed so reflex corners stay under about 22°, because a round cap at a sharp reflex corner would poke into the island (`the_band_does_not_intrude_into_the_island` bounds it at 60 px). `tests/arena_test.gd` checks the boundary lies 1.0 to 1.7 m inside the drawn rim.
+
+Two measured costs came with it, both fixed without changing behaviour (the graybox hashes are unchanged):
+
+| 20 s window, release, Mac, sim only | p50 µs | p99 µs | max µs |
+|---|---|---|---|
+| horde300 / horde500 (graybox, reference) | 115 / 194 | 281 / 365 | 542 / 515 |
+| dodge500_earth (graybox walls, reference) | 234 | 481 | 699 |
+| meadow300 / meadow500, first cut | 1609 / 2524 | 2337 / 3253 | 2601 / 3637 |
+| meadow_walls300 / 500, first cut | 1644 / 2551 | 45314 / 46043 | 46833 / 46469 |
+| **meadow300 / meadow500** | 415 / 515 | 1303 / 1223 | 2337 / 1873 |
+| **meadow_walls300 / meadow_walls500** | 441 / 546 | 1894 / 2293 | 2442 / 3130 |
+
+- Every wall change re-derived walkability for 33,750 cells against 196 colliders (45 ms stalls). Now the map's own colliders are cached (signature of their bits) and a wall re-tests only the cells it can reach.
+- Line of sight ran for every steered body every tick, 180 capsule tests each (a sampled profile put 68 % of the tick in `dist_segment_segment`). A coarse distance-to-rim table (64 px cells, built at load) lets bodies and chords far from the rim skip the band; `the_far_from_rim_shortcut_is_conservative` checks it never skips a touching capsule.
+
+The remaining meadow cost over the bare 7200 × 4800 map (about 0.41 ms p50) is the larger nav field (rebuilds avg 0.3 ms, 10/s) plus the rim loop. Nav rebuild cost is unchanged by the boundary.
+
+## Props: collision and depth
+
+Solids come from the stage itself (`arena_stage.gd solids`), so picture and simulation cannot drift (`arena_test.gd` matches them): the ancient tree trunk, ruin columns of 0.9 m or more (the 1.25 m obstacle columns and the far-side row), each arch's two pillars, and the trunks of the tall rim trees, inside the boundary and 10 cm clear of it: 16 circles. Low stumps, slabs, drums, the ring, shrubs, flowers and grass are walked over. Depth reuses the graybox cover mechanism: the colliders feed the pawn cover mask and the VFX stand-ins; the 2D cover is not drawn on the meadow because the 3D prop is already there; pillar height is 110 view px (a 1.25 m column). Limit: a pawn is hidden behind a column only up to that height, so the ancient tree's canopy and arch lintels do not hide anyone.
+
+## Ambience
+
+Petals recycle inside a 18 m box around the lab's player spot (wrap in x and z, back to the top in y, constant count); drifting objects sway ±1.5 m about home instead of drifting without end. `arena_test.gd` runs an hour of frames and checks both stay bounded.
+
+## Validation
+
+- `scripts/check.sh`: see the PR for the final run.
+- New Rust tests (`tests/arena_boundary.rs`, 11): data consistency, rejected boundaries, band does not intrude, shortcut is conservative, walking out in 24 bearings, spawns and a chasing crowd (300, 500, walls 500 workloads), nav blocked outside and open inside, knockback into the rim, every element's dodge at the rim from 20, 80 and 200 px, the Earth leap over the rim in 36 bearings, a Stone Bastion across the rim.
+- New Godot test (`tests/arena_test.gd`): default policy, `--arena` activation, map switching and the idle layer, rim vs boundary, prop colliders, camera alignment (worst 0.001 logical px), bounded ambience.
+- `scripts/build-bridge.sh` now removes the old dylib first: copying over a dylib Godot had loaded left a stale signature and macOS killed Godot at launch (exit 137).
+
+## Not done
+
+- **iPad**: the iPad was not reachable (devicectl: unavailable), so no on-device comparison. Run, with the iPad unlocked: `scripts/build-ios.sh <device>` then, for each of the four configurations, `scripts/bench-ios.sh <device> 200 quick` with extra args: none (arena off, effects on), `--arena`, `--no-water-vfx --no-earth-vfx --no-air-vfx --no-fire-vfx`, and `--arena` plus those. The meadow workloads run the same simulation either way (without `--arena` the meadow is drawn by the 2D floor), so on versus off is a like-for-like comparison. Only measure first; the cloud march (up to 48 steps per pixel) is the lab's known risk.
+- Wall placement: Earth walls cast over the rim are not refused; the band is solid, so a wall merging into it displaces nobody off the island (tested).
+- Projectiles and line attacks stop at the rim band (a map collider); nothing is beyond it to hit.
+- The ancient tree's canopy and arch lintels do not occlude pawns (see Props).

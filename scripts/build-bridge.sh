@@ -21,6 +21,7 @@ build() { cargo build -p godot-bridge --release --target "$1" ${FEATURES[@]+"${F
 
 if [[ "$WHAT" == macos || "$WHAT" == all ]]; then
   build aarch64-apple-darwin
+  rm -f "$OUT/libelementweaver.macos.dylib" # a copy over a loaded dylib keeps its cached signature: macOS then kills Godot at launch
   cp "target/aarch64-apple-darwin/release/$LIB" "$OUT/libelementweaver.macos.dylib"
 fi
 

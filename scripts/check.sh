@@ -21,6 +21,7 @@ if [[ -x "$GODOT" ]]; then
   "$GODOT" --headless --path godot -s res://tests/pad_test.gd
   "$GODOT" --headless --path godot -s res://tests/water_vfx_test.gd
   "$GODOT" --headless --path godot --fixed-fps 60 -s res://tests/water_main_test.gd
+  "$GODOT" --headless --path godot --fixed-fps 60 -s res://tests/arena_test.gd
   "$GODOT" --headless --path godot --fixed-fps 60 -s res://tests/warm_up_test.gd
   "$GODOT" --headless --path godot -s res://tests/earth_vfx_test.gd
   "$GODOT" --headless --path godot -s res://tests/air_vfx_test.gd

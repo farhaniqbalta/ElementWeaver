@@ -36,6 +36,7 @@ var cam_target := Vector3.ZERO
 var wet := {}
 var lobes := [] # [pos, radius, color] for every leaf clump, one MultiMesh
 var stones := [] # [pos, radius]
+var solids: Array = [] # props the player cannot walk through: [ground point in m, radius in m, kind]; export_map.gd turns them into the pack's colliders
 var ground_mat: ShaderMaterial
 var cliff_mat: ShaderMaterial
 var cloud_mat: ShaderMaterial
@@ -74,12 +75,29 @@ func _ready() -> void:
 	_petals()
 
 
+const DRIFT_SWAY := 1.5 # m: a drifting object oscillates about its home (0.05 m/s peak), never wanders off
+const DRIFT_RATE := 0.0333 # rad/s
+const PETAL_Y := Vector2(0.3, 2.2) # petals live in a box of PETAL_HALF metres around the player spot and recycle inside it
+const PETAL_HALF := 9.0
+var elapsed := 0.0
+var drift_home: Array[float] = []
+
+
 func _process(delta: float) -> void:
-	for n in drift:
-		n.position.x += delta * 0.05
+	elapsed += delta
+	for i in drift.size():
+		drift[i].position.x = drift_home[i] + DRIFT_SWAY * sin(elapsed * DRIFT_RATE)
 	for i in petals.size():
 		var p := petals[i]
 		p.position += Vector3(0.35, -0.12, 0.12) * delta
+		# Out of the box: re-enter on the opposite side (x, z) or at the top (y), so the count and
+		# density stay constant however long the game runs.
+		if p.position.x > player.x + PETAL_HALF:
+			p.position.x -= 2.0 * PETAL_HALF
+		if p.position.z > player.y + PETAL_HALF:
+			p.position.z -= 2.0 * PETAL_HALF
+		if p.position.y < PETAL_Y.x:
+			p.position.y = PETAL_Y.y
 		p.rotate(Vector3(0.3, 1.0, 0.5).normalized(), delta * (1.0 + i % 3))
 
 
@@ -512,7 +530,10 @@ func _scenery() -> void:
 		if _is_wet(p) or p.distance_to(player) < 3.0:
 			continue
 		if facing < -0.15 and rng.randf() < 0.7:
-			_tree(_v3(p), rng.randf_range(0.9, 1.6), rng.randf_range(0.6, 1.0), _flora_colors())
+			var trunk_h := rng.randf_range(0.9, 1.6)
+			var crown := rng.randf_range(0.6, 1.0)
+			solids.append([p, crown * 0.18, "tree"])
+			_tree(_v3(p), trunk_h, crown, _flora_colors())
 		else:
 			_tree(_v3(p), 0.12, rng.randf_range(0.26, 0.4), [Color("#3F8C8A"), Color("#5AA197"), Color("#8F7CC0")], 5)
 	# Vines and rim stones.
@@ -611,6 +632,7 @@ func _foliage() -> void:
 
 
 func _ancient_tree(at: Vector3) -> void:
+	solids.append([Vector2(at.x, at.z), 0.55, "ancient_tree"])
 	var bark := _toon(Color("#7A6252"))
 	for k in 3: # twisting trunk strands
 		var c := CylinderMesh.new()
@@ -632,6 +654,8 @@ func _ancient_tree(at: Vector3) -> void:
 
 
 func _column(at: Vector3, h: float) -> void:
+	if h >= 0.9: # low stumps and slabs are walked over
+		solids.append([Vector2(at.x, at.z), 0.23, "column"])
 	var stone := _toon(IVORY)
 	var plinth := BoxMesh.new()
 	plinth.size = Vector3(0.46, 0.12, 0.46)
@@ -678,6 +702,8 @@ func _ring(at: Vector3) -> void:
 
 
 func _arch(at: Vector3, dir: Vector3) -> void:
+	for s in [-1.0, 1.0]:
+		solids.append([Vector2(at.x, at.z) + Vector2(dir.x, dir.z) * 0.7 * s, 0.2, "arch"])
 	var stone := _toon(IVORY)
 	var pillar := BoxMesh.new()
 	pillar.size = Vector3(0.32, 1.2, 0.32)
@@ -741,6 +767,7 @@ func _puffs(list: Array, haze_top: float) -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world.add_child(mi)
 	drift.append(mi)
+	drift_home.append(mi.position.x)
 
 
 ## Cloud beds are Inspector-editable nodes in stage.tscn; "puffs" keeps Arena 02's spheres for comparison.

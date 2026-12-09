@@ -4,12 +4,14 @@ extends Node
 
 const STAGE := preload("res://arena/arena_stage.tscn")
 const PX := 100.0
-const WORLD := Vector2(7200, 4800) # the "meadow" map; the island is drawn for this size only
+const MAP_ID := "meadow" # the pack map the island is drawn for (sim.map_name())
+const PILLAR_HEIGHT := 110.0 # view px: a ruin column (1.25 m), as main.gd's PILLAR_HEIGHT is for graybox pillars
 
 var viewport := SubViewport.new()
 var surface := Node2D.new()
 var rect := TextureRect.new()
 var stage: Node3D
+var active := false # drawing and syncing only while the running map is MAP_ID
 
 
 func mount(world_canvas: Node2D) -> void:
@@ -28,17 +30,17 @@ func mount(world_canvas: Node2D) -> void:
 	surface.add_child(rect)
 
 
-func is_arena_world(size: Vector2) -> bool:
-	return size == WORLD
-
-
 func set_active(on: bool) -> void:
+	active = on
 	surface.visible = on
+	stage.set_process(on) # petals and drift
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
 
 
 ## xform, visible, pixels: as water_view.sync_camera.
 func sync_camera(xform: Transform2D, visible: Vector2, pixels: Vector2i) -> void:
+	if not active:
+		return
 	var render := Vector2i(roundi(visible.x * pixels.y / visible.y), pixels.y)
 	if viewport.size != render:
 		viewport.size = render
@@ -53,3 +55,9 @@ func sync_camera(xform: Transform2D, visible: Vector2, pixels: Vector2i) -> void
 	var back := right.cross(up)
 	stage.cam.size = visible.y / k / PX
 	stage.cam.transform = Transform3D(Basis(right, up, back), Vector3(center.x / PX, 0.0, center.y / PX) + back * 80.0)
+
+
+## Screen point (logical) of a ground point through the arena's camera (tests).
+func project(p: Vector2) -> Vector2:
+	var px: Vector2 = stage.cam.unproject_position(Vector3(p.x / PX, 0.0, p.y / PX))
+	return px * rect.size / Vector2(viewport.size)

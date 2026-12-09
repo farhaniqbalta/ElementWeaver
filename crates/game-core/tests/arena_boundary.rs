@@ -578,14 +578,11 @@ fn degenerate_boundaries_are_rejected() {
 /// concave "C", a thin neck and a star, sampled densely.
 #[test]
 fn the_rim_shortcut_is_conservative_for_concave_and_narrow_shapes() {
-    // Wider than the 800 px band wherever the outline folds back on itself.
-    let shapes = [
-        "[[200,200],[2800,200],[2800,1000],[1000,1000],[1000,2200],[2800,2200],[2800,3000],[200,3000]]",
-        "[[200,200],[1000,200],[1000,1500],[1900,1500],[1900,200],[2800,200],[2800,2800],[200,2800]]",
-        "[[2000,200],[2400,1600],[3800,2000],[2400,2400],[2000,3800],[1600,2400],[200,2000],[1600,1600]]",
-    ];
+    // Smooth concave outlines (a reflex corner sharper than about 30 degrees is rejected: its cap
+    // would reach into the island): three lobes, five lobes, and an off-centre ellipse.
+    let shapes = [lobed(3, 500.0), lobed(5, 250.0), ellipse()];
     for (n, s) in shapes.iter().enumerate() {
-        let start = ["[400,400]", "[400,400]", "[2000,2000]"][n];
+        let start = "[2000,2000]";
         let pk = Arc::new(pack_with_start(s, start).unwrap_or_else(|e| panic!("shape {n}: {e}")));
         let m = pk.maps()[0].clone();
         let band = &m.colliders[m.band_start..];
@@ -617,4 +614,46 @@ fn the_rim_shortcut_is_conservative_for_concave_and_narrow_shapes() {
         }
         assert!(skipped > 100, "shape {n} skips nothing ({skipped})");
     }
+}
+
+/// A 200 px slot cut into the island is simple, has no duplicates and keeps the start clear of
+/// the band, yet the 800 px band over the slot would cover the island on both sides of it: only
+/// the intrusion check rejects it (it once ran before the distance table was built and never did).
+#[test]
+fn a_gap_narrower_than_the_band_is_rejected_for_that_reason() {
+    let slot = "[[200,200],[3800,200],[3800,1700],[2100,1700],[2100,2300],[3800,2300],[3800,3800],[200,3800]]";
+    // Start in the island's left part, far from every band.
+    let err = pack_with_start(slot, "[400,2000]").expect_err("a narrow gap must be rejected");
+    assert!(
+        err.contains("narrower than"),
+        "rejected for the wrong reason: {err}"
+    );
+    // A smooth outline with the same kind of concavity, no gap under the band, loads.
+    assert!(pack_with_start(&lobed(3, 500.0), "[2000,2000]").is_ok());
+}
+
+/// 180-point outline `r = 1400 + amp cos(lobes t)` around the middle of the 4000 px map.
+fn lobed(lobes: u32, amp: f32) -> String {
+    let pts: Vec<String> = (0..180)
+        .map(|i| {
+            let t = i as f32 * std::f32::consts::TAU / 180.0;
+            let r = 1400.0 + amp * (lobes as f32 * t).cos();
+            format!("[{:.1},{:.1}]", 2000.0 + r * t.cos(), 2000.0 + r * t.sin())
+        })
+        .collect();
+    format!("[{}]", pts.join(","))
+}
+
+fn ellipse() -> String {
+    let pts: Vec<String> = (0..180)
+        .map(|i| {
+            let t = i as f32 * std::f32::consts::TAU / 180.0;
+            format!(
+                "[{:.1},{:.1}]",
+                2000.0 + 1800.0 * t.cos(),
+                2000.0 + 900.0 * t.sin()
+            )
+        })
+        .collect();
+    format!("[{}]", pts.join(","))
 }

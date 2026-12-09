@@ -600,6 +600,8 @@ pub(crate) fn build_map(m: &RawMap, errors: &mut Vec<String>) -> Map {
     let (mut clear, mut clear_cols) = (Vec::new(), 0);
     if boundary_ok && size_ok {
         colliders.extend(boundary_capsules(&poly, BOUNDARY_BAND));
+        // Built before the checks below, which read it.
+        (clear, clear_cols) = clear_table(&colliders[band_start..], w, h);
         // The band reaches 800 px outward and, at sharp corners or narrow necks, a little into the
         // island: the start, spawns and sources must still be clear of it.
         let band = &colliders[band_start..];
@@ -628,7 +630,6 @@ pub(crate) fn build_map(m: &RawMap, errors: &mut Vec<String>) -> Map {
                 "{at}: player_start, spawn points and sources must be clear of the boundary band"
             ));
         }
-        (clear, clear_cols) = clear_table(&colliders[band_start..], w, h);
     }
     Map {
         name: m.id.clone(),

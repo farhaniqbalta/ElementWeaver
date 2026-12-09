@@ -30,7 +30,9 @@ const EV_OFFER_ENDED := 12
 const TOOLBAR_BOTTOM := 148.0 # two rows of dev buttons
 const OFFER_STRIDE := 5
 const OFFER_BLINK_TICKS := 300 # an orb blinks during its last 5 s
-const MAP := "graybox"
+const ARENA_VIEW := preload("res://arena/arena_view.gd")
+var ARENA_ON := OS.has_feature("ios") or "--arena" in OS.get_cmdline_user_args()
+var MAP := "meadow" if ARENA_ON else "graybox" # the visual experiment: --arena, or always on iOS
 const SLOT_KEYS := {"strike": KEY_J, "control": KEY_K, "manipulate": KEY_L, "dodge": KEY_SPACE, "ultimate": KEY_U}
 # Placeholder visual table (presentation data, not gameplay): archetype name -> colour.
 const ARCHETYPE_COLORS := {
@@ -81,6 +83,7 @@ var air_vfx := not ("--no-air-vfx" in OS.get_cmdline_user_args())
 # Fire 14-17 lab effects over every Fire move (presentation only); off with --no-fire-vfx.
 var fire_vfx := not ("--no-fire-vfx" in OS.get_cmdline_user_args())
 var water_view: CanvasLayer
+var arena_view: Node # the Arena 04 layer, only with --arena
 var field_names := {} # phenomenon def -> name
 var water_caster := Vector2.ZERO # last known player position, kept when the player is gone
 var crest_hidden := false # tide_crest placeholder hidden while the Water 08 breaker shows
@@ -267,6 +270,10 @@ func _ready() -> void:
 			water_view.enable_air()
 		if fire_vfx:
 			water_view.enable_fire()
+	if ARENA_ON:
+		arena_view = ARENA_VIEW.new()
+		add_child(arena_view)
+		arena_view.mount(self)
 	_build_ui()
 	var names := PackedStringArray()
 	for i in sim.slot_count():
@@ -291,6 +298,8 @@ func _ready() -> void:
 
 	var args := OS.get_cmdline_user_args()
 	var first := fixtures[0] if not fixtures.is_empty() else ""
+	if arena_view != null:
+		first = "meadow_swarm"
 	for arg in args:
 		if arg.begins_with("--fixture="): # playtest/dev convenience: start on a fixture
 			first = arg.trim_prefix("--fixture=")
@@ -630,6 +639,9 @@ func _after_world_change() -> void:
 	_update_cover_mask()
 	spawn_points = sim.map_spawn_points()
 	var size: Vector2 = sim.world_size()
+	if arena_view != null:
+		arena_view.set_active(arena_view.is_arena_world(size))
+		arena.visible = not arena_view.is_arena_world(size)
 	# Buffers are uploaded directly, so the MultiMesh bounds are not recomputed; a field
 	# MultiMesh that starts empty was culled forever. Bound both by the world instead.
 	var bounds := AABB(Vector3(-256, -256, -1), Vector3(size.x + 512, size.y + 512, 2))
@@ -766,6 +778,9 @@ func _process(delta: float) -> void:
 	if sim.player_alive():
 		camera.position = GROUND_TO_VIEW * sim.player_position()
 	_update_lift()
+	if arena_view != null:
+		camera.force_update_scroll()
+		arena_view.sync_camera(get_viewport().get_canvas_transform() * transform, get_viewport_rect().size, get_window().size)
 	_update_water(delta, events)
 	_bench_tick(delta, events.size() / EVENT_STRIDE)
 	queue_redraw()

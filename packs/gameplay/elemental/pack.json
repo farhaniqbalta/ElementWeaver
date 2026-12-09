@@ -388,6 +388,13 @@
     { "id": "harder", "max_attackers": 4, "role_caps": { "rusher": 2 }, "attack_gap_ticks": 12, "retarget_ticks": 30 }
   ],
   "maps": [
+    { "id": "meadow", "width": 7200, "height": 4800, "nav_cell": 32, "player_start": [3600, 2400],
+      "colliders": [],
+      "spawn_points": [
+        { "id": "north", "pos": [3600, 900] }, { "id": "south", "pos": [3600, 3900] },
+        { "id": "east", "pos": [6000, 2400] }, { "id": "west", "pos": [1200, 2400] }
+      ],
+      "sources": [] },
     { "id": "graybox", "width": 2400, "height": 1600, "nav_cell": 32, "player_start": [1200, 1000],
       "colliders": [
         { "shape": "aabb", "min": [300, 500], "max": [900, 560] },
@@ -407,6 +414,13 @@
       "sources": [ { "id": "pool_east", "kind": "water", "pos": [2050, 1350] } ] }
   ],
   "encounters": [
+    { "id": "meadow_swarm", "map": "meadow", "live_cap": 80, "max_spawns_per_tick": 12,
+      "groups": [
+        { "archetype": "swarm", "count": 30, "pattern": "front", "points": ["north"], "width": 600, "jitter": 25, "at": 60 },
+        { "archetype": "swarm", "count": 26, "pattern": "front", "points": ["east"], "width": 500, "jitter": 25, "at": 780 },
+        { "archetype": "swarm", "count": 30, "pattern": "front", "points": ["south"], "width": 600, "jitter": 25, "at": 1560 },
+        { "archetype": "swarm", "count": 24, "pattern": "front", "points": ["west"], "width": 500, "jitter": 25, "at": 2400 }
+      ] },
     { "id": "small_swarm", "map": "graybox", "live_cap": 80, "max_spawns_per_tick": 12,
       "groups": [
         { "archetype": "carrier_earth", "count": 1, "pattern": "lanes", "points": ["east"], "at": 480 },

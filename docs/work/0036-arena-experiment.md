@@ -35,6 +35,14 @@ Two measured costs came with it, both fixed without changing behaviour (the gray
 
 The remaining meadow cost over the bare 7200 × 4800 map (about 0.41 ms p50) is the larger nav field (rebuilds avg 0.3 ms, 10/s) plus the rim loop. Nav rebuild cost is unchanged by the boundary.
 
+## Final boundary correctness (review of b8143c8)
+
+- **Playable, not just collidable**: beyond the 400 px band no collider is left, so band-only checks treated the far corners as valid. Now `spawn_actor` places at `Map::nearest_playable` (bisection from the start), encounter spawns are rejected when `!playable`, `land_clear` also requires `playable`, and navigation marks unplayable cells blocked (cached with the map colliders). All are no-ops on maps without a `boundary`.
+- **Geometry validated at load**: a boundary must be a simple polygon: no repeated or closing-duplicate vertices, no edges under 2 px, no crossing or touching non-neighbour edges, no folded edges; a gap in the outline narrower than the 800 px band is rejected (the band would cover the island on the far side); start, spawns and sources must be clear of the band.
+- **Skip tables are geometry-independent**: `far_from_rim` now reads a table of distance to the nearest band capsule's surface (not to the outline), minus the cell half-diagonal, so it holds for any accepted shape; `chord_far_from_rim` samples every 32 px and adds the half-step. Tested on a C, a slotted shape and a star.
+- **Ordinary projectiles**: they did not stop at the rim (a Water bolt flew 210 px past it; they only stopped at the world rectangle). On a map with a `boundary` a projectile now stops (and lives one more tick) when it leaves the playable region, like at the rectangle's edge; graybox has no outline so it is unchanged. Test: `an_ordinary_projectile_stops_at_the_rim` (8 bearings, holds the strike so a bolt really exists).
+- Meadow timings after this (20 s, release): meadow300 p50 392 µs, meadow500 506, meadow_walls500 556 (p99 1.85 ms); graybox horde500 186, dodge500_earth 227. Graybox golden hashes pass in `scripts/check.sh`.
+
 ## Props: collision and depth
 
 Solids come from the stage itself (`arena_stage.gd solids`), so picture and simulation cannot drift (`arena_test.gd` matches them): the ancient tree trunk, ruin columns of 0.9 m or more (the 1.25 m obstacle columns and the far-side row), each arch's two pillars, and the trunks of the tall rim trees, inside the boundary and 10 cm clear of it: 16 circles. Low stumps, slabs, drums, the ring, shrubs, flowers and grass are walked over. Depth reuses the graybox cover mechanism: the colliders feed the pawn cover mask and the VFX stand-ins; the 2D cover is not drawn on the meadow because the 3D prop is already there; pillar height is 110 view px (a 1.25 m column). Limit: a pawn is hidden behind a column only up to that height, so the ancient tree's canopy and arch lintels do not hide anyone.
@@ -46,7 +54,7 @@ Petals recycle inside a 18 m box around the lab's player spot (wrap in x and z, 
 ## Validation
 
 - `scripts/check.sh`: see the PR for the final run.
-- New Rust tests (`tests/arena_boundary.rs`, 11): data consistency, rejected boundaries, band does not intrude, shortcut is conservative, walking out in 24 bearings, spawns and a chasing crowd (300, 500, walls 500 workloads), nav blocked outside and open inside, knockback into the rim, every element's dodge at the rim from 20, 80 and 200 px, the Earth leap over the rim in 36 bearings, a Stone Bastion across the rim.
+- New Rust tests (`tests/arena_boundary.rs`, 15): data consistency, rejected boundaries, band does not intrude, shortcut is conservative, walking out in 24 bearings, spawns and a chasing crowd (300, 500, walls 500 workloads), nav blocked outside and open inside, knockback into the rim, every element's dodge at the rim from 20, 80 and 200 px, the Earth leap over the rim in 36 bearings, a Stone Bastion across the rim, placement/spawns off the island, degenerate boundaries, the skip tables on concave shapes, projectiles at the rim.
 - New Godot test (`tests/arena_test.gd`): default policy, `--arena` activation, map switching and the idle layer, rim vs boundary, prop colliders, camera alignment (worst 0.001 logical px), bounded ambience.
 - `scripts/build-bridge.sh` now removes the old dylib first: copying over a dylib Godot had loaded left a stale signature and macOS killed Godot at launch (exit 137).
 
@@ -54,5 +62,4 @@ Petals recycle inside a 18 m box around the lab's player spot (wrap in x and z, 
 
 - **iPad**: the iPad was not reachable (devicectl: unavailable), so no on-device comparison. Run, with the iPad unlocked: `scripts/build-ios.sh <device>` then, for each of the four configurations, `scripts/bench-ios.sh <device> 200 quick` with extra args: none (arena off, effects on), `--arena`, `--no-water-vfx --no-earth-vfx --no-air-vfx --no-fire-vfx`, and `--arena` plus those. The meadow workloads run the same simulation either way (without `--arena` the meadow is drawn by the 2D floor), so on versus off is a like-for-like comparison. Only measure first; the cloud march (up to 48 steps per pixel) is the lab's known risk.
 - Wall placement: Earth walls cast over the rim are not refused; the band is solid, so a wall merging into it displaces nobody off the island (tested).
-- Projectiles and line attacks stop at the rim band (a map collider); nothing is beyond it to hit.
 - The ancient tree's canopy and arch lintels do not occlude pawns (see Props).

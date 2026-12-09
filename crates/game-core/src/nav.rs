@@ -124,17 +124,20 @@ impl FlowField {
     /// Re-derive walkability: a cell is walkable when an actor of this class's clearance
     /// centred there stays inside the arena and clear of every enabled collider.
     pub fn derive_walkable(&mut self, width: f32, height: f32, colliders: &[Collider], epoch: u64) {
-        self.derive_walkable_split(width, height, colliders, &[], epoch);
+        self.derive_walkable_split(width, height, colliders, &[], &|_| false, epoch);
     }
 
     /// `derive_walkable` for map colliders (`fixed`, cached until they change) plus solid
-    /// fields (`moving`, re-tested only in the cells each one can reach).
+    /// fields (`moving`, re-tested only in the cells each one can reach). `unplayable` marks
+    /// cells outside the map's playable region (also cached with `fixed`: a world's map does
+    /// not change).
     pub fn derive_walkable_split(
         &mut self,
         width: f32,
         height: f32,
         fixed: &[Collider],
         moving: &[Collider],
+        unplayable: &dyn Fn(Vec2) -> bool,
         epoch: u64,
     ) {
         let r = self.clearance;
@@ -147,7 +150,7 @@ impl FlowField {
                         && p.y >= r.min(height / 2.0)
                         && p.x <= width - r.min(width / 2.0)
                         && p.y <= height - r.min(height / 2.0);
-                    inside && !fixed.iter().any(|k| k.overlaps(p, r))
+                    inside && !unplayable(p) && !fixed.iter().any(|k| k.overlaps(p, r))
                 })
                 .collect();
             self.static_sig = sig;

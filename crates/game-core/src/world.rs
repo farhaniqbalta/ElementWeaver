@@ -469,6 +469,9 @@ impl World {
             .pack
             .archetype_def(archetype)
             .expect("archetype id from this pack");
+        // On an island map nobody starts beyond the rim (or past the band, where nothing would
+        // push them back): the nearest playable point stands in.
+        let pos = self.map().map_or(pos, |m| m.nearest_playable(pos));
         let e = Entity::from_archetype(archetype, def, pos);
         self.insert(e)
     }
@@ -672,7 +675,7 @@ impl World {
             keep_in_bounds(e, w, h, true);
             if !passing {
                 if landing {
-                    land_clear(e, &[&colliders[..], &band[..]].concat(), (w, h));
+                    land_clear(e, &[&colliders[..], &band[..]].concat(), (w, h), map);
                 } else {
                     push_out_of(e, &colliders, map, &band, true);
                 }
@@ -1924,10 +1927,16 @@ fn after_stats_change(e: &mut Entity) -> f32 {
 /// A leap lands among whatever it crossed and must not end inside any of it: push out until
 /// clear (walls meeting each other or the edge take several passes), and if that cannot
 /// settle, take the nearest clear spot on widening rings.
-fn land_clear(e: &mut Entity, colliders: &[Collider], (w, h): (f32, f32)) {
+fn land_clear(
+    e: &mut Entity,
+    colliders: &[Collider],
+    (w, h): (f32, f32),
+    map: Option<&crate::map::Map>,
+) {
     let r = e.radius();
     let clear = |p: Vec2| {
-        (r..=w - r).contains(&p.x)
+        map.is_none_or(|m| m.playable(p)) // beyond the band is free of colliders but not playable
+            && (r..=w - r).contains(&p.x)
             && (r..=h - r).contains(&p.y)
             && colliders
                 .iter()

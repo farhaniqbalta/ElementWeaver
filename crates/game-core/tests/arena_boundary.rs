@@ -310,6 +310,17 @@ fn navigation_treats_the_outside_as_blocked() {
         .expect("an enemy flow field");
     let c = Vec2::new(3600.0, 2400.0);
     assert!(f.walkable(f.cell_of(c)), "the island centre is walkable");
+    // Beyond the 400 px band no collider is left, yet it is not playable: also blocked.
+    for far in [
+        Vec2::new(20.0, 20.0),
+        Vec2::new(7180.0, 4780.0),
+        Vec2::new(20.0, 2400.0),
+    ] {
+        assert!(
+            !f.walkable(f.cell_of(far)),
+            "{far:?} beyond the band is blocked"
+        );
+    }
     for v in poly.iter().step_by(9) {
         let out = *v + (*v - c).normalize_or(Vec2::ZERO) * 60.0;
         assert!(
@@ -447,5 +458,163 @@ fn a_stone_bastion_across_the_rim_cannot_push_bodies_off() {
                 );
             }
         }
+    }
+}
+
+/// Fire an ordinary projectile (Water's heavy strike bolt) outward from just inside the rim and
+/// return how far outside the outline any field ever got.
+fn bolt_overshoot(dir: Vec2) -> f32 {
+    let p = pack();
+    let mut w = meadow(&p);
+    let poly = outline(&w);
+    let (_, at) = rim_along(&w, dir, 120.0);
+    let me = player(&mut w, &p, "water", at);
+    // Hold the strike: it upgrades to the heavy, which launches the bolt.
+    let slot = w.pack().slot("strike").unwrap();
+    cmd(
+        &mut w,
+        me,
+        CommandKind::SlotPress {
+            slot,
+            aim_x: dir.x,
+            aim_y: dir.y,
+        },
+    );
+    let (mut worst, mut seen) = (0.0f32, 0);
+    for _ in 0..120 {
+        w.step();
+        for (_, f) in w.fields().iter() {
+            seen += 1;
+            if !polygon_contains(&poly, f.pos) {
+                worst = worst.max(edge_dist(&poly, f.pos));
+            }
+        }
+    }
+    assert!(
+        seen > 0,
+        "the strike launched nothing: the test would prove nothing"
+    );
+    worst
+}
+
+#[test]
+fn an_ordinary_projectile_stops_at_the_rim() {
+    for k in 0..8 {
+        let dir = Vec2::from_angle(k as f32 * std::f32::consts::TAU / 8.0);
+        let over = bolt_overshoot(dir);
+        assert!(
+            over < 12.0,
+            "bearing {k}: a field flew {over:.0} px past the rim"
+        );
+    }
+}
+
+#[test]
+fn placement_and_spawns_never_land_beyond_the_island() {
+    let p = pack();
+    let mut w = meadow(&p);
+    let m = w.map().unwrap().clone();
+    // Far outside, inside the band, and just past the rim: all end on the island.
+    for at in [
+        Vec2::new(5.0, 5.0),
+        Vec2::new(7190.0, 4790.0),
+        m.boundary[0] + (m.boundary[0] - m.player_start).normalize_or(Vec2::ZERO) * 30.0,
+        m.boundary[90] + (m.boundary[90] - m.player_start).normalize_or(Vec2::ZERO) * 300.0,
+    ] {
+        let id = put(&mut w, "swarm", at);
+        let pos = w.entity(id).unwrap().pos;
+        assert!(m.playable(pos), "{at:?} placed at {pos:?}, off the island");
+    }
+    assert!(m.nearest_playable(Vec2::new(5.0, 5.0)).x > 5.0);
+}
+
+/// Pack JSON with a single boundary on a 2000 x 2000 map (start at the centre).
+fn pack_with(boundary: &str) -> Result<Pack, String> {
+    pack_with_start(boundary, "[1000,1000]")
+}
+
+fn pack_with_start(boundary: &str, start: &str) -> Result<Pack, String> {
+    let json = format!(
+        r#"{{ "schema_version": 4, "teams": ["t"], "archetypes": [],
+          "maps": [ {{ "id": "m", "width": 4000, "height": 4000, "nav_cell": 32,
+            "player_start": {start}, "boundary": {boundary} }} ] }}"#
+    );
+    Pack::from_json(&json).map_err(|e| e.to_string())
+}
+
+#[test]
+fn degenerate_boundaries_are_rejected() {
+    let ok = "[[200,200],[1800,200],[1800,1800],[200,1800]]";
+    let _ = ok;
+    assert!(pack_with(ok).is_ok());
+    for (name, b) in [
+        (
+            "duplicate vertex",
+            "[[200,200],[1800,200],[1800,200],[1800,1800],[200,1800]]",
+        ),
+        (
+            "closing duplicate",
+            "[[200,200],[1800,200],[1800,1800],[200,1800],[200,200]]",
+        ),
+        ("bow tie", "[[200,200],[1800,1800],[1800,200],[200,1800]]"),
+        (
+            "touching edge",
+            "[[200,200],[1800,200],[1800,1800],[1000,200],[200,1800]]",
+        ),
+        (
+            "folded edge",
+            "[[200,200],[1800,200],[900,200],[1800,1800],[200,1800]]",
+        ),
+        (
+            "tiny edge",
+            "[[200,200],[1800,200],[1800,201],[1800,1800],[200,1800]]",
+        ),
+    ] {
+        assert!(pack_with(b).is_err(), "{name} should be rejected");
+    }
+}
+
+/// The skip tests must never skip a capsule that touches, on any accepted geometry: a
+/// concave "C", a thin neck and a star, sampled densely.
+#[test]
+fn the_rim_shortcut_is_conservative_for_concave_and_narrow_shapes() {
+    // Wider than the 800 px band wherever the outline folds back on itself.
+    let shapes = [
+        "[[200,200],[2800,200],[2800,1000],[1000,1000],[1000,2200],[2800,2200],[2800,3000],[200,3000]]",
+        "[[200,200],[1000,200],[1000,1500],[1900,1500],[1900,200],[2800,200],[2800,2800],[200,2800]]",
+        "[[2000,200],[2400,1600],[3800,2000],[2400,2400],[2000,3800],[1600,2400],[200,2000],[1600,1600]]",
+    ];
+    for (n, s) in shapes.iter().enumerate() {
+        let start = ["[400,400]", "[400,400]", "[2000,2000]"][n];
+        let pk = Arc::new(pack_with_start(s, start).unwrap_or_else(|e| panic!("shape {n}: {e}")));
+        let m = pk.maps()[0].clone();
+        let band = &m.colliders[m.band_start..];
+        let mut skipped = 0;
+        let mut y = 3.0;
+        while y < 4000.0 {
+            let mut x = 3.0;
+            while x < 4000.0 {
+                let a = Vec2::new(x, y);
+                for r in [5.0, 16.0, 40.0] {
+                    if m.far_from_rim(a, r) {
+                        skipped += 1;
+                        assert!(
+                            !band.iter().any(|c| c.overlaps(a, r)),
+                            "shape {n}: {a:?} r {r}"
+                        );
+                    }
+                    let b = a + Vec2::new(150.0, 90.0);
+                    if m.chord_far_from_rim(a, b, r) {
+                        assert!(
+                            !band.iter().any(|c| c.blocks_segment(a, b, r)),
+                            "shape {n}: chord {a:?} r {r}"
+                        );
+                    }
+                }
+                x += 23.0;
+            }
+            y += 23.0;
+        }
+        assert!(skipped > 100, "shape {n} skips nothing ({skipped})");
     }
 }

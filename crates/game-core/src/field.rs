@@ -723,6 +723,12 @@ impl World {
             .collect();
         // Settling fields also stop in front of map walls (EH01).
         let map_walls = self.map_colliders();
+        // An island map's rim ends a projectile like the rectangle's edge does (graybox maps
+        // have no outline, so nothing changes there).
+        let island = self
+            .map
+            .map(|mi| &pack.maps()[mi])
+            .filter(|m| !m.boundary.is_empty());
         let mut settling: Vec<FieldId> = Vec::new();
         // Attraction wells: (centre, angle, shape, pull, team, own id)
         let mut wells: Vec<(
@@ -830,9 +836,10 @@ impl World {
             // A projectile that reaches a wall stops there; like the arena edge, it lives
             // one more tick so this tick's hits still land.
             if def.projectile.is_some()
-                && solids
-                    .iter()
-                    .any(|(c, a, s)| def.shape.overlaps(f.pos, f.angle, s, *c, *a))
+                && (island.is_some_and(|m| !m.playable(f.pos))
+                    || solids
+                        .iter()
+                        .any(|(c, a, s)| def.shape.overlaps(f.pos, f.angle, s, *c, *a)))
             {
                 f.vel = Vec2::ZERO;
                 f.remaining = f.remaining.min(2);

@@ -60,6 +60,7 @@ impl World {
         }
         let (w, h) = (self.cfg.width, self.cfg.height);
         let cell = self.map().map_or(32.0, |m| m.nav_cell);
+        let map = self.map.map(|mi| &pack.maps()[mi]);
         let fixed = self.map_colliders();
         let moving = self.solid_colliders();
         let mut goals: Vec<(EntityId, usize)> = Vec::new();
@@ -79,7 +80,14 @@ impl World {
             };
             let field = &mut self.nav[slot].2;
             if field.epoch() != self.obstacle_epoch {
-                field.derive_walkable_split(w, h, &fixed, &moving, self.obstacle_epoch);
+                field.derive_walkable_split(
+                    w,
+                    h,
+                    &fixed,
+                    &moving,
+                    &|p| map.is_some_and(|m| !m.playable(p)),
+                    self.obstacle_epoch,
+                );
             }
             goals.clear();
             for (id, o) in self.entities.iter() {

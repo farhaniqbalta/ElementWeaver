@@ -61,6 +61,20 @@ func _initialize() -> void:
 	_expect(v.viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED, "a hidden character renders nothing")
 	await _frames(2)
 	_expect(v.visible and v.viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS, "shown again while the player lives")
+	# The view's visibility changes only when the player appears or goes, not every frame.
+	var changes := [0]
+	v.visibility_changed.connect(func() -> void: changes[0] += 1)
+	await _frames(30)
+	_expect(changes[0] == 0, "a living player's view is not toggled each frame (%d changes in 30 frames)" % changes[0])
+	var key: Vector2i = main.player_key
+	main.player_key = Vector2i(-1, -1) # as if the player's entity were gone
+	await _frames(5)
+	_expect(not v.visible and v.viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED and changes[0] == 1,
+		"without the player the view hides once and stops rendering (%d changes)" % changes[0])
+	main.player_key = key
+	await _frames(5)
+	_expect(v.visible and v.viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS and changes[0] == 2,
+		"with the player back it shows once and renders again (%d changes)" % changes[0])
 	_done()
 
 

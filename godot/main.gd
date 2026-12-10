@@ -436,9 +436,11 @@ func _update_character(events: PackedInt32Array) -> void:
 	pawn_material.set_shader_parameter("hidden_body", -1)
 	character_index = -1
 	if character_view != null:
-		character_view.set_shown(false) # shown again below while the player lives: no render meanwhile
-	if not shown:
-		return
+		character_view.set_shown(shown and _pose_player(events)) # changes only when the player comes or goes
+
+
+## Poses the rig on the player's row; false when the player's entity is not in the snapshot.
+func _pose_player(events: PackedInt32Array) -> bool:
 	for o in range(0, events.size(), EVENT_STRIDE):
 		if events[o] == EV_ACTION_STARTED and Vector2i(events[o + 1], events[o + 2]) == player_key:
 			character_serial = events[o + 5]
@@ -456,7 +458,6 @@ func _update_character(events: PackedInt32Array) -> void:
 			"speed": vel.length(), "dir": anim_logic.dodge_dir(vel, facing), "serial": character_serial,
 			"ct": sim.player_channel_ticks(), "tick": sim.tick() + water_tick_frac})
 		camera.force_update_scroll()
-		character_view.set_shown(true)
 		character_view.sync_camera(get_viewport().get_canvas_transform() * transform, get_viewport_rect().size, get_window().size)
 		var at := Vector2(last_floats[f + 2], last_floats[f + 3]).lerp(Vector2(last_floats[f], last_floats[f + 1]), water_tick_frac)
 		character_view.place(at, facing)
@@ -464,7 +465,8 @@ func _update_character(events: PackedInt32Array) -> void:
 		pawn_material.set_shader_parameter("hidden_body", i)
 		character_index = i
 		character_foot = at
-		return
+		return true
+	return false
 
 
 ## Feeds the player's current action to the Water 08 driver and draws the effect.

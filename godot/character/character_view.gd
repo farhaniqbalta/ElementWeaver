@@ -93,6 +93,8 @@ func set_cover(colliders: Array, wall_height: float, pillar_height: float) -> vo
 
 ## Show or hide the character; hidden, its viewport stops rendering.
 func set_shown(on: bool) -> void:
+	if on == visible and (not available or (viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS) == on):
+		return # unchanged: no visibility or render-mode change
 	visible = on
 	if available:
 		viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED

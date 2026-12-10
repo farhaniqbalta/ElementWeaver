@@ -14,18 +14,16 @@ const LAB := 100.0 # px per unit of the lab's Air effects
 const HEIGHT_SCALE := 0.60 # the lab shapes are too tall over the isometric pawns
 const VEIL_FIT := [0.72, 0.82, 0.65] # sweep, dome, gale in the live arena
 const STRIKES := {"air_strike_1": 0, "air_strike_2": 1, "air_strike_3": 2}
-const WINDUP := [3, 3, 5] # the strikes' first active tick: the veil's release
-const COMMIT := 8 # air_strike_heavy windup: the torrent commits
+const TIMING := preload("res://vfx/action_timing.gd") # windups from the pack
+const STRIKE_NAMES := ["air_strike_1", "air_strike_2", "air_strike_3"]
 # The core's wind stops when Active ends (heaven_breath is attached: sync_attached ends it;
-# the dodge's lunge stops), though the action runs on through recovery. Held, the core pins
-# the channel just before (heavy 13, dodge 9).
-const RELEASE := {"breath": 14, "sphere": 10}
+# the dodge's lunge stops), though the action runs on through recovery. Held, the core keeps
+# the action active on its channel tick: the release is the core's move to recovery (phase 3).
 const FIELDS := {"cyclone": 0, "tempest": 2} # living_current move per field
 const FIELD_ART_RADIUS := {"cyclone": 100.0, "tempest": 420.0} # lab footprint in px
 # Carry: the core's manipulate event (verb 3) names the field it captured (the first of
 # manipulate.rs carry_targets) or, with nothing to carry, where its standalone gust landed.
 const VERB_CARRY := 3
-const CARRY_WINDUP := 4 # its active tick: the capture
 const TRAIL_STEP := 3 # ticks between the link trail's 16 points (the lab's 0.05 s)
 
 ## key -> {node, kind, last (tick), ...}
@@ -87,7 +85,7 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 			"veil":
 				# Its own action's tick while that action runs (held by hitstop), then game time.
 				e.game_t = maxf(e.game_t, player.t + frac) if e.serial == player.serial else e.game_t + dt
-				var w: float = WINDUP[e.node.shape]
+				var w: float = TIMING.windup(STRIKE_NAMES[e.node.shape]) # the veil releases on the strike's first active tick
 				var life: float = lerpf(-e.node.GATHER[e.node.shape], 0.0, e.game_t / w) if e.game_t < w else (e.game_t - w) / 60.0
 				if e.node.done(life):
 					_drop(key)
@@ -108,7 +106,8 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 					e.node.sample(t, e.age)
 			"carry":
 				e.game_t = maxf(e.game_t, player.t + frac) if e.serial == player.serial else e.game_t + dt
-				var t: float = lerpf(-e.node.GATHER[1], 0.0, e.game_t / CARRY_WINDUP) if e.game_t < CARRY_WINDUP else e.game_t - CARRY_WINDUP
+				var cw := float(TIMING.windup("air_carry")) # its active tick: the capture
+				var t: float = lerpf(-e.node.GATHER[1], 0.0, e.game_t / cw) if e.game_t < cw else e.game_t - cw
 				if not e.picked:
 					for m in player.manips:
 						if m.serial == e.serial and m.verb == VERB_CARRY:
@@ -155,7 +154,7 @@ func _strike(player: Dictionary, fresh: bool) -> void:
 ## the action's first tick, fed while it runs, released when it ends.
 func _channel(key: String, action: String, player: Dictionary, fresh: bool) -> void:
 	var e: Dictionary = effects.get(key, {})
-	if not e.is_empty() and (fresh or player.action != action or player.t >= RELEASE[key]):
+	if not e.is_empty() and (fresh or player.action != action or player.phase >= 3):
 		effects.erase(key) # released: it disperses on its own, under a key of its own
 		effects["%s~%d" % [key, _act.serial]] = e
 		if key == "breath":
@@ -179,7 +178,7 @@ func _channel(key: String, action: String, player: Dictionary, fresh: bool) -> v
 		effects[key] = e
 	if key == "breath":
 		e.node.follow(at, player.aim)
-		if player.t >= COMMIT and e.node._state == e.node.GATHER:
+		if player.t >= TIMING.windup(action) and e.node._state == e.node.GATHER:
 			e.node.commit()
 	else:
 		e.node.ride(at, (player.pos - player.prev) / LAB)

@@ -93,7 +93,7 @@ var _ser := 0 # the core's action-instance serial (contract v9); set where an in
 
 
 func _player(action: String, t: int, pos: Vector2, aim: Vector2, prev := Vector2.INF, manips := []) -> Dictionary:
-	return {"action": action, "t": t, "pos": pos, "prev": pos if prev == Vector2.INF else prev, "aim": aim, "aim_point": pos + aim * 200.0,
+	return {"action": action, "t": t, "phase": _phase(action, t), "pos": pos, "prev": pos if prev == Vector2.INF else prev, "aim": aim, "aim_point": pos + aim * 200.0,
 		"serial": _ser if action != "" else -1, "manips": manips, "spawned": {}, "ended": {}}
 
 
@@ -118,40 +118,45 @@ func _check_actions() -> void:
 	var none := PackedFloat32Array()
 	var at := Vector2(800, 600)
 	var aim := Vector2(1, 1).normalized()
-	# A01: at the player along the aim; released on the first active tick (3).
+	# A01: at the player along the aim; released on the first active tick (its windup, from the pack).
+	var timing := preload("res://vfx/action_timing.gd")
+	var w1: int = timing.windup("air_strike_1")
+	var w3: int = timing.windup("air_strike_3")
+	var hw: int = timing.windup("air_strike_heavy")
+	var he: int = timing.active_end("air_strike_heavy")
 	_ser = 1
 	fx.update(none, NONE, _player("air_strike_1", 0, at, aim), 1000.0)
 	var sweep: Node3D = fx.effect_for("veil:1:1000")
 	if not _expect(sweep != null, "A01 starts with its action"):
 		return
 	_expect(_game(sweep, Vector3(1, 0, 0)).distance_to(at + aim * 72) < 5, "A01's +X runs 72 fit px along the aim (%s)" % _game(sweep, Vector3(1, 0, 0)))
-	for t in range(1, 4):
+	for t in range(1, w1 + 1):
 		fx.update(none, NONE, _player("air_strike_1", t, at, aim), 1000.0 + t)
-	_expect(is_zero_approx(_life(sweep)), "A01 released on tick 3 (%s)" % _life(sweep))
+	_expect(is_zero_approx(_life(sweep)), "A01 released on its windup tick %d (%s)" % [w1, _life(sweep)])
 	# Hitstop: the action's tick holds for 2 game ticks.
-	fx.update(none, NONE, _player("air_strike_1", 4, at, aim), 1004.0)
+	fx.update(none, NONE, _player("air_strike_1", w1 + 1, at, aim), 1001.0 + w1)
 	var held := _life(sweep)
-	fx.update(none, NONE, _player("air_strike_1", 4, at, aim), 1005.0)
-	fx.update(none, NONE, _player("air_strike_1", 4, at, aim), 1006.0)
+	fx.update(none, NONE, _player("air_strike_1", w1 + 1, at, aim), 1002.0 + w1)
+	fx.update(none, NONE, _player("air_strike_1", w1 + 1, at, aim), 1003.0 + w1)
 	_expect(_keys(fx, "veil:1:").size() == 1 and is_equal_approx(_life(sweep), held), "hitstop holds the veil (%d, %s)" % [_keys(fx, "veil:1:").size(), _life(sweep)])
 	# Pause: the same tick again and again.
 	for i in 30:
-		fx.update(none, NONE, _player("air_strike_1", 4, at, aim), 1006.0)
+		fx.update(none, NONE, _player("air_strike_1", w1 + 1, at, aim), 1003.0 + w1)
 	_expect(is_equal_approx(_life(sweep), held), "pause holds the veil")
 	# A02 replaces the action; A01 plays out, then is freed.
 	_ser = 2
-	fx.update(none, NONE, _player("air_strike_2", 0, at, aim), 1007.0)
-	_expect(fx.effect_for("veil:1:1000") == sweep and fx.effect_for("veil:2:1007") != null, "A01 keeps playing beside A02")
-	fx.update(none, NONE, _player("", 0, at, aim), 1060.0)
+	fx.update(none, NONE, _player("air_strike_2", 0, at, aim), 1004.0 + w1)
+	_expect(fx.effect_for("veil:1:1000") == sweep and fx.effect_for("veil:2:%d" % (1004 + w1)) != null, "A01 keeps playing beside A02")
+	fx.update(none, NONE, _player("", 0, at, aim), 1060.0 + w1)
 	_expect(fx.effect_for("veil:1:1000") == null, "A01 freed after its span")
 	fx.update(none, NONE, _player("", 0, at, aim), 1200.0)
 	_expect(fx.count() == 0, "all veils freed (%d)" % fx.count())
-	# A03 releases on tick 5.
+	# A03 releases on its windup tick.
 	_ser = 3
 	fx.update(none, NONE, _player("air_strike_3", 0, at, aim), 1300.0)
 	var gale: Node3D = fx.effect_for("veil:3:1300")
-	fx.update(none, NONE, _player("air_strike_3", 5, at, aim), 1305.0)
-	_expect(gale != null and is_zero_approx(_life(gale)), "A03 released on tick 5")
+	fx.update(none, NONE, _player("air_strike_3", w3, at, aim), 1300.0 + w3)
+	_expect(gale != null and is_zero_approx(_life(gale)), "A03 released on its windup tick %d" % w3)
 	# The same strike again inside one multi-tick frame: its tick never went back, but the
 	# core's serial names a new instance, so a second veil plays.
 	_ser = 4
@@ -173,23 +178,23 @@ func _check_actions() -> void:
 	if not _expect(breath != null, "the heavy starts the torrent"):
 		return
 	_expect(_game(breath._root, Vector3.ZERO).distance_to(at) < 5 and _game(breath._root, Vector3(1, 0, 0)).distance_to(at + aim * 100) < 5, "the torrent at the player along the aim")
-	for t in range(1, 9):
+	for t in range(1, hw + 1):
 		fx.update(none, NONE, _player("air_strike_heavy", t, at + Vector2(t * 4, 0), aim), 2000.0 + t)
-	_expect(breath._state == breath.LIVE, "committed at tick 8")
-	_expect(_game(breath._root, Vector3.ZERO).distance_to(at + Vector2(32, 0)) < 5, "it follows the player")
-	# Held, the core pins the channel on tick 13; let go, the field ends as Active does (t 14)
-	# while the action runs on through recovery.
-	for t in range(9, 14):
+	_expect(breath._state == breath.LIVE, "committed at its windup tick %d" % hw)
+	_expect(_game(breath._root, Vector3.ZERO).distance_to(at + Vector2(hw * 4, 0)) < 5, "it follows the player")
+	# Held, the core pins the channel on its last active tick (still active); let go, it moves
+	# to recovery and the field ends as Active does, while the action runs on through recovery.
+	for t in range(hw + 1, he):
 		fx.update(none, NONE, _player("air_strike_heavy", t, at, aim), 2000.0 + t)
-	for i in 20:
-		fx.update(none, NONE, _player("air_strike_heavy", 13, at, aim), 2014.0 + i)
-	_expect(breath._state == breath.LIVE, "held, the torrent streams")
-	fx.update(none, NONE, _player("air_strike_heavy", 14, at, aim), 2034.0)
-	_expect(breath._state == breath.DISPERSE, "disperses when Active ends (t 14)")
-	for t in range(15, 26):
-		fx.update(none, NONE, _player("air_strike_heavy", t, at, aim), 2020.0 + t)
-	fx.update(none, NONE, _player("", 0, at, aim), 2070.0)
-	fx.update(none, NONE, _player("", 0, at, aim), 2071.0)
+	for i in 120:
+		fx.update(none, NONE, _player("air_strike_heavy", he - 1, at, aim), 2000.0 + he + i)
+	_expect(breath._state == breath.LIVE, "held, the torrent streams (2 s past the old release)")
+	fx.update(none, NONE, _player("air_strike_heavy", he, at, aim), 2120.0 + he)
+	_expect(breath._state == breath.DISPERSE, "disperses when Active ends (t %d)" % he)
+	for t in range(he + 1, he + 12):
+		fx.update(none, NONE, _player("air_strike_heavy", t, at, aim), 2120.0 + t)
+	fx.update(none, NONE, _player("", 0, at, aim), 2200.0 + he)
+	fx.update(none, NONE, _player("", 0, at, aim), 2201.0 + he)
 	_expect(fx.effect_for("breath") == null and _keys(fx, "breath").is_empty(), "the dispersed torrent is freed")
 	# Whirling Sphere: forms at the player, rides with the tick's velocity, tears apart after.
 	var p := at
@@ -258,8 +263,9 @@ func _check_fields() -> void:
 	var gales := _rec(3, 2, Vector2(600, 420), 5, 25) # 200 px ahead: the old guess
 	gales.append_array(_rec(4, 2, Vector2(700, 380), 5, 25)) # the core's choice
 	_ser = 8
-	for t in 5:
-		var m := [{"serial": 8, "verb": 3, "source": Vector2i(4, 0), "pos": Vector2(700, 380)}] if t == 4 else []
+	var cw: int = preload("res://vfx/action_timing.gd").windup("air_carry")
+	for t in cw + 1:
+		var m := [{"serial": 8, "verb": 3, "source": Vector2i(4, 0), "pos": Vector2(700, 380)}] if t == cw else []
 		fx.update(gales, NAMES, _player("air_carry", t, Vector2(400, 400), Vector2.RIGHT, Vector2.INF, m), 500.0 + t)
 	var key := "carry:500"
 	var carry: Node3D = fx.effect_for(key)
@@ -268,13 +274,13 @@ func _check_fields() -> void:
 		var trail: PackedVector3Array = fx.effects[key].trail
 		_expect(trail.size() == 16 and _game(carry, trail[15]).distance_to(Vector2(700, 380)) < 3, "the trail ends at the field")
 		_expect(carry.materials[0].get_shader_parameter("link") > 0.0, "linked")
-		fx.update(PackedFloat32Array(), NAMES, idle, 506.0) # the gale is gone mid-carry
-		fx.update(PackedFloat32Array(), NAMES, idle, 580.0)
+		fx.update(PackedFloat32Array(), NAMES, idle, 501.0 + cw) # the gale is gone mid-carry
+		fx.update(PackedFloat32Array(), NAMES, idle, 580.0 + cw)
 		_expect(fx.count() == 0, "carry freed at its end (%d)" % fx.count())
 	# Carry without a target: the ribbon reaches the core's standalone gust (the event's pos).
 	_ser = 9
-	for t in 6:
-		var m := [{"serial": 9, "verb": 3, "source": Vector2i(-1, -1), "pos": Vector2(712, 400)}] if t == 4 else []
+	for t in cw + 2:
+		var m := [{"serial": 9, "verb": 3, "source": Vector2i(-1, -1), "pos": Vector2(712, 400)}] if t == cw else []
 		var caster := _player("air_carry", t, Vector2(400 + t * 3, 400), Vector2.RIGHT, Vector2.INF, m)
 		caster.aim_point = Vector2(550, 400) # a tap: half the point range, not where the gust is
 		fx.update(PackedFloat32Array(), NAMES, caster, 600.0 + t)
@@ -283,3 +289,14 @@ func _check_fields() -> void:
 	_expect(gust.size() == 16 and _game(lone, gust[15]).distance_to(Vector2(712, 400)) < 3 and _game(lone, gust[0]).distance_to(Vector2(712, 400)) < 3,
 		"carry without a target reaches the core's gust (%s)" % (_game(lone, gust[15]) if gust.size() == 16 else Vector2.ZERO))
 	fx.free()
+
+
+## The core's phase at action tick t (1 windup, 2 active, 3 recovery), from the pack; a held channel
+## stays on its last active tick, so a test holding one passes that tick.
+func _phase(action: String, t: int) -> int:
+	if action == "":
+		return 0
+	var timing := preload("res://vfx/action_timing.gd")
+	if t < timing.windup(action):
+		return 1
+	return 2 if t < timing.active_end(action) else 3

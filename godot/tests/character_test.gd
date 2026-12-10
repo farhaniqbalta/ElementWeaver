@@ -73,6 +73,7 @@ func _view_checks() -> void:
 			worst = maxf(worst, px.distance_to(xf * p))
 		_expect(worst < 0.5, "zoom %.1f: foot within 0.5 px of the 2D point (worst %.3f)" % [zoom, worst])
 	view.place(Vector2(100, 100), 0.0)
+	_expect(is_equal_approx(view._rig.transform.basis.get_scale().y, View.MODEL_SCALE), "the rig is drawn at MODEL_SCALE")
 	view.show_pose("f01_flame_fist", 0.2)
 	_expect(view.current_clip == "f01_flame_fist", "show_pose selects the clip")
 	# A missing rig falls back quietly (the disc stays).

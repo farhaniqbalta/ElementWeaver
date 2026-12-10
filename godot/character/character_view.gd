@@ -5,6 +5,7 @@ extends CanvasLayer
 
 const ClipLibrary := preload("res://character/clip_library.gd")
 const PX := 100.0
+const MODEL_SCALE := 0.55 # ~1 m tall on screen (~100 px), 3.5x the 28 px collision disc; presentation only
 
 var rig_path := "res://character/rig/Superhero_Male_FullBody.gltf"
 var available := false # false when the rig or its clips failed to load: the disc stays
@@ -104,7 +105,7 @@ func place(pos: Vector2, facing: float) -> void:
 	if _rig == null:
 		return
 	var dir := Vector2.from_angle(facing)
-	_rig.transform = Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.y)), Vector3(pos.x / PX, 0.0, pos.y / PX)) # the rig faces +Z
+	_rig.transform = Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.y)).scaled(Vector3.ONE * MODEL_SCALE), Vector3(pos.x / PX, 0.0, pos.y / PX)) # the rig faces +Z
 
 
 ## Pose `clip` at `seconds` (clamped to its length; looping clips wrap).

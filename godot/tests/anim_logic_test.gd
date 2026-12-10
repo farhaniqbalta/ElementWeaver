@@ -58,6 +58,13 @@ func _initialize() -> void:
 	# An action with no clip (placeholder, enemy action) never T-poses.
 	c = L.pick(_s("spit", 1, 4, 0, "", 30))
 	_expect(c.clip == "guard", "unmapped action falls back to guard")
+	# Dodge direction against the facing (facing +x on the ground; character-left is -y there).
+	_expect(Logic.dodge_dir(Vector2(5, 0), 0.0) == "forward", "lunge along the facing is forward")
+	_expect(Logic.dodge_dir(Vector2(-5, 0), 0.0) == "back", "lunge against the facing is back")
+	_expect(Logic.dodge_dir(Vector2(0, -5), 0.0) == "left", "lunge to -y with facing +x is left")
+	_expect(Logic.dodge_dir(Vector2(0, 5), 0.0) == "right", "lunge to +y with facing +x is right")
+	_expect(Logic.dodge_dir(Vector2(0, 5), PI / 2.0) == "forward", "facing +y: a +y lunge is forward")
+	_expect(Logic.dodge_dir(Vector2.ZERO, 1.0) == "forward", "no motion defaults to forward")
 	_done()
 
 

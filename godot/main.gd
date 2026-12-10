@@ -82,6 +82,10 @@ var water_vfx := not ("--no-water-vfx" in OS.get_cmdline_user_args())
 var earth_vfx := not ("--no-earth-vfx" in OS.get_cmdline_user_args())
 # Air lab effects (design 2026-12-05-air-vfx) on the same overlay; off with --no-air-vfx.
 var air_vfx := not ("--no-air-vfx" in OS.get_cmdline_user_args())
+var character_model := not ("--no-character" in OS.get_cmdline_user_args()) # the player's 3D character (M6.4a)
+var character_view: CanvasLayer
+var anim_logic := preload("res://character/anim_logic.gd").new()
+var character_serial := -1
 # Fire 14-17 lab effects over every Fire move (presentation only); off with --no-fire-vfx.
 var fire_vfx := not ("--no-fire-vfx" in OS.get_cmdline_user_args())
 var water_view: CanvasLayer
@@ -265,6 +269,9 @@ func _ready() -> void:
 	if ARENA_ON:
 		fixtures.append("bench_meadow_swarm")
 	pressures = sim.pressure_names()
+	if character_model:
+		character_view = preload("res://character/character_view.gd").new()
+		add_child(character_view) # under the effects layer, over the 2D world
 	if water_vfx or earth_vfx or air_vfx or fire_vfx:
 		water_view = preload("res://vfx/water/water_view.gd").new()
 		add_child(water_view) # before the UI layer: drawn under the HUD
@@ -420,12 +427,44 @@ func _update_lift() -> void:
 
 ## Placeholder field styles from phenomenon tags (presentation data, not gameplay):
 ## hot = orange jagged edge, hot + wet = pale puffs, wet = blue ripple.
+## Poses the player's 3D character from the snapshot: the core's action, phase and tick pick the clip
+## (anim_logic.gd); nothing here feeds back into the simulation. Without the rig the disc stays.
+func _update_character(events: PackedInt32Array) -> void:
+	var shown: bool = character_view != null and character_view.available
+	pawn_material.set_shader_parameter("hidden_body", -1)
+	if character_view != null:
+		character_view.visible = false
+	if not shown:
+		return
+	for o in range(0, events.size(), EVENT_STRIDE):
+		if events[o] == EV_ACTION_STARTED and Vector2i(events[o + 1], events[o + 2]) == player_key:
+			character_serial = events[o + 5]
+	for i in last_ints.size() / INT_STRIDE:
+		var o := i * INT_STRIDE
+		if Vector2i(last_ints[o], last_ints[o + 1]) != player_key:
+			continue
+		var f := i * FLOAT_STRIDE
+		var facing := last_floats[f + 6]
+		var vel := Vector2(last_floats[f + 4], last_floats[f + 5])
+		var action := ""
+		if last_ints[o + 6] >= 0:
+			action = sim.action_name(last_ints[o + 6])
+		var pick: Dictionary = anim_logic.pick({"action": action, "phase": last_ints[o + 7], "t": last_ints[o + 8],
+			"speed": vel.length(), "dir": anim_logic.dodge_dir(vel, facing), "serial": character_serial})
+		camera.force_update_scroll()
+		character_view.visible = true
+		character_view.sync_camera(get_viewport().get_canvas_transform() * transform, get_viewport_rect().size, get_window().size)
+		var at := Vector2(last_floats[f + 2], last_floats[f + 3]).lerp(Vector2(last_floats[f], last_floats[f + 1]), water_tick_frac)
+		character_view.place(at, facing)
+		character_view.show_pose(pick.clip, pick.seconds)
+		pawn_material.set_shader_parameter("hidden_body", i)
+		return
+
+
 ## Feeds the player's current action to the Water 08 driver and draws the effect.
 func _update_water(delta: float, events := PackedInt32Array()) -> void:
 	if water_view == null:
 		return
-	# The bridge clock's sub-tick position, mirrored here: smooth water on 120 Hz.
-	water_tick_frac = clampf(water_tick_frac + delta * 60.0 - last_ticks, 0.0, 0.999)
 	var action := ""
 	var phase := 0
 	var t := 0
@@ -785,6 +824,8 @@ func _process(delta: float) -> void:
 	if arena_view != null and arena_view.active:
 		camera.force_update_scroll()
 		arena_view.sync_camera(get_viewport().get_canvas_transform() * transform, get_viewport_rect().size, get_window().size)
+	water_tick_frac = clampf(water_tick_frac + delta * 60.0 - last_ticks, 0.0, 0.999) # the bridge clock's sub-tick position, mirrored
+	_update_character(events)
 	_update_water(delta, events)
 	_bench_tick(delta, events.size() / EVENT_STRIDE)
 	queue_redraw()

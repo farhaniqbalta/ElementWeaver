@@ -39,6 +39,20 @@ var _last_action := ""
 var _last_ended := ""
 
 
+## Which of a dodge's four clips: the lunge's direction against the facing (character-left is
+## (sin f, -cos f) on the ground plane).
+static func dodge_dir(vel: Vector2, facing: float) -> String:
+	if vel.length_squared() < 1.0:
+		return "forward"
+	var fwd := Vector2.from_angle(facing)
+	var c := vel.normalized().dot(fwd)
+	if c >= 0.7071:
+		return "forward"
+	if c <= -0.7071:
+		return "back"
+	return "left" if vel.dot(Vector2(sin(facing), -cos(facing))) > 0.0 else "right"
+
+
 func pick(s: Dictionary) -> Dictionary:
 	var action: String = s.action
 	if action == "":

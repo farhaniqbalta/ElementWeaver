@@ -127,12 +127,22 @@ fn run(case: Case, ticks: u64) -> Tally {
                 }
             }
             Case::EarthMonument => {
-                // A heavy every heavy_cycle ticks (held 20 for the upgrade), aimed around the player.
+                // A heavy every heavy_cycle ticks (held 20 for the upgrade), aimed like a player at
+                // the nearest enemy (M6.4a: the 32-tick windup leaves few casts in a short debug run,
+                // so a turning aim could miss the arriving horde with all of them).
                 if tick % heavy_cycle == 0 {
+                    let me = w.entity(p).unwrap().pos;
+                    let near = w
+                        .entities()
+                        .iter()
+                        .filter(|(id, _)| *id != p)
+                        .map(|(_, e)| e.pos - me)
+                        .min_by(|a, b| a.length().total_cmp(&b.length()));
+                    let dir = near.filter(|d| d.length() > 1.0).map_or(turn, |d| d * (1.0 / d.length()));
                     let aim = CommandKind::SlotPress {
                         slot,
-                        aim_x: turn.x,
-                        aim_y: turn.y,
+                        aim_x: dir.x,
+                        aim_y: dir.y,
                     };
                     send(&mut w, aim);
                 }

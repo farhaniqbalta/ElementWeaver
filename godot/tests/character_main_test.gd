@@ -15,6 +15,10 @@ func _initialize() -> void:
 	main = load("res://main.tscn").instantiate()
 	root.add_child(main)
 	await _frames(3)
+	for i in 1200: # the effects warm-up pauses the sim; uncached shaders (a fresh build) make it long
+		if main.water_view == null or not main.water_view.warming:
+			break
+		await process_frame
 	main.sim.set_player_elements(PackedStringArray(["fire", "water"]))
 	main._stop()
 	await _frames(3)

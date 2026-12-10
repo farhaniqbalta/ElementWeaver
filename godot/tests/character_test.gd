@@ -37,7 +37,41 @@ func _initialize() -> void:
 		var want: float = Lib.length_ticks(n) / 60.0
 		_expect(absf(lib.get_animation(n).length - want) < 1e-3, "%s length %.4f is %d ticks" % [n, lib.get_animation(n).length, Lib.length_ticks(n)])
 	_expect(Lib.names().size() == lib.get_animation_list().size(), "names() lists the whole library")
+	await _view_checks()
 	_done()
+
+
+func _view_checks() -> void:
+	var View = load("res://character/character_view.gd")
+	_expect(View != null, "character_view.gd exists")
+	if View == null:
+		return
+	var view = View.new()
+	root.add_child(view)
+	await process_frame
+	_expect(view.available, "the view loads the rig")
+	# Camera alignment: the model's foot lands where the 2D world draws the same ground point.
+	var visible := Vector2(1280, 720)
+	for zoom in [1.0, 1.2]:
+		var xf := Transform2D(Vector2(zoom, 0.0), Vector2(0.0, zoom * 0.5), Vector2(300, 90)) # the isometric 2:1 view
+		view.sync_camera(xf, visible, Vector2i(2560, 1440))
+		var worst := 0.0
+		for p in [Vector2(0, 0), Vector2(100, 40), Vector2(-250, 120), Vector2(900, -300), Vector2(3600, 2400)]:
+			view.place(p, 0.7)
+			var px: Vector2 = view.foot_screen(p) # in the logical (visible) space
+			worst = maxf(worst, px.distance_to(xf * p))
+		_expect(worst < 0.5, "zoom %.1f: foot within 0.5 px of the 2D point (worst %.3f)" % [zoom, worst])
+	view.place(Vector2(100, 100), 0.0)
+	view.show_pose("f01_flame_fist", 0.2)
+	_expect(view.current_clip == "f01_flame_fist", "show_pose selects the clip")
+	# A missing rig falls back quietly (the disc stays).
+	var bad = View.new()
+	bad.rig_path = "res://character/rig/missing.gltf"
+	root.add_child(bad)
+	await process_frame
+	_expect(not bad.available, "a missing rig is unavailable, not an error")
+	bad.show_pose("f01_flame_fist", 0.1)
+	bad.place(Vector2.ZERO, 0.0)
 
 
 func _skeleton(n: Node) -> Skeleton3D:

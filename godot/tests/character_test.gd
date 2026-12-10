@@ -36,6 +36,17 @@ func _initialize() -> void:
 		_expect(Lib.length_ticks(n) > 0, "%s has a length" % n)
 		var want: float = Lib.length_ticks(n) / 60.0
 		_expect(absf(lib.get_animation(n).length - want) < 1e-3, "%s length %.4f is %d ticks" % [n, lib.get_animation(n).length, Lib.length_ticks(n)])
+	var Logic = load("res://character/anim_logic.gd")
+	for action in Logic.CHANNELS:
+		var c: Array = Logic.CHANNELS[action]
+		_expect(Lib.length_ticks(c[0]) == c[3] and Lib.length_ticks(c[1]) == c[4], "%s channel lengths match the clips" % action)
+	for action in Logic.SINGLE:
+		_expect(lib.has_animation(Logic.SINGLE[action]), "%s -> %s exists" % [action, Logic.SINGLE[action]])
+	for p in Logic.DODGES.values():
+		for d in ["forward", "back", "left", "right"]:
+			_expect(lib.has_animation("%s_%s" % [p, d]), "%s_%s exists" % [p, d])
+	for after in Logic.AFTER_END.values():
+		_expect(lib.has_animation(after[1]), "%s exists" % after[1])
 	_expect(Lib.names().size() == lib.get_animation_list().size(), "names() lists the whole library")
 	await _view_checks()
 	_done()

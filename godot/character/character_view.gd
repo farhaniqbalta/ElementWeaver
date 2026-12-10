@@ -103,6 +103,12 @@ func set_cover(colliders: Array, wall_height: float, pillar_height: float) -> vo
 	stand_ins.set_cover(colliders, wall_height, pillar_height)
 
 
+## Show or hide the player's rig alone (the jellies in the same view are unaffected).
+func set_player_shown(on: bool) -> void:
+	if _rig != null:
+		_rig.visible = on
+
+
 ## Show or hide the character; hidden, its viewport stops rendering.
 func set_shown(on: bool) -> void:
 	if on == visible and (not available or (viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS) == on):

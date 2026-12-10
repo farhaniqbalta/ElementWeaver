@@ -3,12 +3,13 @@ extends Node3D
 ## character layer's SubViewport, so they share the player's camera and light: a body and a contact shadow
 ## per variant (standard, heavy), a pooled dissolve for deaths and starlight motes. Presentation only: it
 ## reads the snapshot rows and events the game already has and never feeds the simulation.
-## Hit recoil is the shader's hit code (custom.z); it stays 0 here until M6.4c (game juice).
+## Hit recoil is the shader's hit code (custom.z); it stays 0 here until M6.4c (game juice), and so does a
+## per-enemy hitstop freeze: a jelly in hitstop keeps hopping (M6.4c freezes the pose with recoil and flash).
 
 const BodyMesh := preload("res://enemy/body_mesh.gd")
 const PX := 100.0
 const STRIDE := 20 # 3D transform 12 + colour 4 + custom (seed, speed, hit code, hit age) 4
-const CAPACITY := 640
+const CAPACITY := 640 # bodies per variant to start with; grows (doubling) when more enemies are live, never shrinks
 const DEATH_POOL := 128
 const MOTES := 12 # per death
 # Type colour is the body colour (no glow); none is an element hue. Unlisted archetypes (the player,
@@ -34,6 +35,8 @@ var _next_mote := 0
 var _last := {} # entity key -> {kind, pos, vel, facing, radius, seed}: the previous frame, for deaths
 var live := 0 # bodies drawn this frame (diagnostics, tests)
 var dissolving := 0 # deaths started since the layer was made
+var _last_death := -INF # clock of the latest dissolve: the layer is busy until its motes are gone
+const BUSY_AFTER_DEATH := 1.4 # seconds: the dissolve (0.9) and the last mote (start 0.29 + life 1.0)
 
 
 func _ready() -> void:
@@ -47,6 +50,8 @@ func _ready() -> void:
 	q.size = Vector2(2, 2)
 	motes.mesh = q
 	motes.instance_count = DEATH_POOL * MOTES
+	for i in motes.instance_count:
+		motes.set_instance_custom_data(i, Color(0, 0, 0, 0))
 	motes.custom_aabb = AABB(Vector3(-5000, -5, -5000), Vector3(10000, 20, 10000))
 	mote_mat.shader = preload("res://enemy/mote.gdshader")
 	var mmi := MultiMeshInstance3D.new()
@@ -107,7 +112,36 @@ func _add_layer(variant: String, mesh: Mesh, params: Dictionary) -> void:
 	var dmm := _multimesh(mesh, DEATH_POOL, mats[2])
 	mm.visible_instance_count = 0
 	smm.visible_instance_count = 0
-	layers[variant] = {"mm": mm, "mat": mats[0], "smm": smm, "smat": mats[1], "dmm": dmm, "dmat": mats[2], "next": 0}
+	layers[variant] = {"mm": mm, "mat": mats[0], "smm": smm, "smat": mats[1], "dmm": dmm, "dmat": mats[2], "next": 0, "cap": CAPACITY}
+	_free_deaths(layers[variant])
+
+
+## Every dissolve slot free (custom.y < 3: the shader collapses it).
+func _free_deaths(L: Dictionary) -> void:
+	for i in DEATH_POOL:
+		L.dmm.set_instance_custom_data(i, Color(0, 0, 0, 0))
+	L.next = 0
+
+
+## Forget the old world (encounter restart, map switch, sandbox): its entities, every dissolve and mote in
+## flight (their start times are on the old world's clock) and the pool cursors.
+func reset() -> void:
+	for v in layers:
+		var L: Dictionary = layers[v]
+		_free_deaths(L)
+		L.mm.visible_instance_count = 0
+		L.smm.visible_instance_count = 0
+	for i in motes.instance_count:
+		motes.set_instance_custom_data(i, Color(0, 0, 0, 0))
+	_next_mote = 0
+	_last.clear()
+	live = 0
+	_last_death = -INF
+
+
+## Nothing to draw: no live jelly and no dissolve or mote still playing at `clock`.
+func idle(clock: float) -> bool:
+	return live == 0 and clock - _last_death > BUSY_AFTER_DEATH
 
 
 static func _xform(pos: Vector2, facing: float, diameter: float) -> Transform3D:
@@ -126,7 +160,7 @@ func update(ints: PackedInt32Array, floats: PackedFloat32Array, int_stride: int,
 	var bufs := {"standard": PackedFloat32Array(), "heavy": PackedFloat32Array()}
 	var counts := {"standard": 0, "heavy": 0}
 	for v in bufs:
-		bufs[v].resize(CAPACITY * STRIDE)
+		bufs[v].resize(layers[v].cap * STRIDE)
 	var now := {}
 	for i in ints.size() / int_stride:
 		var o := i * int_stride
@@ -147,15 +181,16 @@ func update(ints: PackedInt32Array, floats: PackedFloat32Array, int_stride: int,
 			continue
 		var variant := "heavy" if kind == "bulwark" else "standard"
 		var n: int = counts[variant]
-		if n >= CAPACITY:
-			continue
+		if n >= layers[variant].cap: # never drop a body: its 2D disc is hidden, so it would vanish
+			layers[variant].cap *= 2
+			bufs[variant].resize(layers[variant].cap * STRIDE)
 		counts[variant] = n + 1
 		var s: float = info.radius * 2.0 / PX
 		var phi := atan2(cos(info.facing), sin(info.facing))
 		var c := cos(phi) * s
 		var sn := sin(phi) * s
 		var tint: Color = KINDS[kind]
-		var speed: float = vel.length() if ints[o + 11] == 0 else 0.0 # hit-stop holds the pose
+		var speed: float = vel.length()
 		var vals := [c, 0.0, sn, pos.x / PX, 0.0, s, 0.0, 0.0, -sn, 0.0, c, pos.y / PX,
 			tint.r, tint.g, tint.b, 1.0, info.seed, speed, 0.0, 0.0]
 		var b: PackedFloat32Array = bufs[variant]
@@ -170,6 +205,8 @@ func update(ints: PackedInt32Array, floats: PackedFloat32Array, int_stride: int,
 	for v in layers:
 		var L: Dictionary = layers[v]
 		for k in ["mm", "smm"]:
+			if L[k].instance_count != L.cap:
+				L[k].instance_count = L.cap # reallocates: only when the crowd outgrows it
 			L[k].buffer = bufs[v]
 			L[k].visible_instance_count = counts[v]
 		for k in ["mat", "smat"]:
@@ -197,3 +234,4 @@ func _dissolve(info: Dictionary, clock: float) -> void:
 		motes.set_instance_custom_data(_next_mote, Color(info.seed * 13.0 + i, clock + 0.12 + i * 0.015, push, 1.0))
 		_next_mote = (_next_mote + 1) % motes.instance_count
 	dissolving += 1
+	_last_death = clock

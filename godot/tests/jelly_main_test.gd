@@ -13,9 +13,24 @@ func _initialize() -> void:
 	await _frames(2)
 	_expect(off.character_view == null, "--no-enemy-model --no-character mounts no 3D layer")
 	off.free()
+	# The model switches are independent: enemies without the player's rig, and the rig without enemies.
+	for flags in [[false, true], [true, false]]:
+		var one = load("res://main.tscn").instantiate()
+		one.character_model = flags[0]
+		one.enemy_model = flags[1]
+		root.add_child(one)
+		await _frames(2)
+		var cv = one.character_view
+		_expect(cv != null and (cv.enemies != null) == flags[1] and (cv._rig != null) == flags[0],
+			"character %s, enemies %s: only what was asked for mounts" % flags)
+		one.free()
 	main = load("res://main.tscn").instantiate()
 	root.add_child(main)
 	await _frames(3)
+	for i in 1200: # the effects warm-up pauses the sim
+		if main.water_view == null or not main.water_view.warming:
+			break
+		await process_frame
 	main.sim.set_player_elements(PackedStringArray(["fire", "water"]))
 	main._stop()
 	await _frames(3)
@@ -40,6 +55,40 @@ func _initialize() -> void:
 	main.sim.submit_slot_release(_slot("strike"))
 	await _frames(40)
 	_expect(layer.dissolving > before, "a defeated enemy dissolves (%d -> %d)" % [before, layer.dissolving])
+	# Repeated restarts with dissolves in flight: nothing of the old world survives.
+	for round in 3:
+		for k in 8:
+			main.sim.call("debug_spawn", "swarm", main.sim.player_position() + Vector2.from_angle(k * TAU / 8.0) * 90.0)
+		await _frames(3)
+		var started: int = layer.dissolving
+		main.sim.call("debug_pulse", 140.0, 1000) # kills the ring (and maybe the player)
+		await _frames(3)
+		_expect(layer.dissolving >= started + 8, "round %d: the ring dissolves (%d)" % [round, layer.dissolving - started])
+		main._stop()
+		await _frames(1)
+		_expect(layer._last.is_empty() or layer.live == 0, "round %d: restart forgets the old enemies" % round)
+		_expect(layer.layers.standard.next == 0 and layer._next_mote == 0, "round %d: restart frees the death pools" % round)
+		await _frames(2)
+		_expect(layer.live == 0, "round %d: the new world starts without jellies (%d)" % [round, layer.live])
+	# Player death: the rig goes, the enemies stay drawn; a restart brings the rig back.
+	var v = main.character_view
+	await _frames(2)
+	_expect(v._rig.visible and v.visible, "the player's rig shows in a fresh world")
+	for k in 30: # a ring of rushers defeats the standing player (the core has no friendly fire to do it faster)
+		main.sim.call("debug_spawn", "rusher", main.sim.player_position() + Vector2.from_angle(k * TAU / 30.0) * 120.0)
+	var dead := false
+	for f in 3600:
+		await process_frame
+		if not main.sim.player_alive():
+			dead = true
+			break
+	if _expect(dead, "the player can be defeated for the check"):
+		await _frames(2)
+		_expect(not v._rig.visible, "a dead player's rig is hidden")
+		_expect(v.visible and layer.live > 0, "the enemies are still drawn after the player's death (%d)" % layer.live)
+		main._stop()
+		await _frames(3)
+		_expect(v._rig.visible and v.visible, "a restart brings the rig back")
 	_done()
 
 
@@ -55,10 +104,11 @@ func _frames(n: int) -> void:
 		await process_frame
 
 
-func _expect(cond: bool, what: String) -> void:
+func _expect(cond: bool, what: String) -> bool:
 	if not cond:
 		ok = false
 		printerr("JELLY MAIN FAIL: ", what)
+	return cond
 
 
 func _done() -> void:

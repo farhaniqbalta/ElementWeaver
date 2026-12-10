@@ -37,7 +37,7 @@ var ARENA_ON := "--arena" in OS.get_cmdline_user_args()
 var MAP := "meadow" if ARENA_ON else "graybox"
 const SLOT_KEYS := {"strike": KEY_J, "control": KEY_K, "manipulate": KEY_L, "dodge": KEY_SPACE, "ultimate": KEY_U}
 # Placeholder visual table (presentation data, not gameplay): archetype name -> colour.
-const JELLY_KINDS := ["swarm", "rusher", "spitter", "bulwark", "dummy", "carrier_fire", "carrier_water", "carrier_earth", "carrier_air"] # = jelly_layer KINDS
+const JELLY_KINDS: Dictionary = preload("res://enemy/jelly_layer.gd").KINDS # the archetypes the jelly layer draws: only their discs are hidden
 const ARCHETYPE_COLORS := {
 	"player": Color(0.3, 0.8, 1.0), "bench_player": Color(0.3, 0.8, 1.0),
 	"swarm": Color(1.0, 0.58, 0.2), "rusher": Color(0.95, 0.15, 0.4), "bulwark": Color(0.72, 0.5, 0.3), "spitter": Color(0.55, 0.9, 0.35),
@@ -449,16 +449,21 @@ func _update_character(events: PackedInt32Array) -> void:
 	pawn_material.set_shader_parameter("hidden_body", -1)
 	character_index = -1
 	var enemies: Node3D = character_view.enemies
-	character_view.set_shown(shown or enemies != null)
-	if not character_view.visible:
-		return
-	camera.force_update_scroll()
-	character_view.sync_camera(get_viewport().get_canvas_transform() * transform, get_viewport_rect().size, get_window().size)
+	var clock: float = (sim.tick() + water_tick_frac) / 60.0
 	if enemies != null:
-		enemies.update(last_ints, last_floats, INT_STRIDE, FLOAT_STRIDE, water_tick_frac, (sim.tick() + water_tick_frac) / 60.0,
-			events, EVENT_STRIDE, EV_DIED, player_key)
-	if not shown:
-		return
+		enemies.update(last_ints, last_floats, INT_STRIDE, FLOAT_STRIDE, water_tick_frac, clock, events, EVENT_STRIDE, EV_DIED, player_key)
+	var player := shown and _pose_player(events)
+	# The rig shows only while the player's entity is in the snapshot; the shared view renders while the
+	# rig or any jelly (live or dissolving) needs it.
+	character_view.set_player_shown(player)
+	character_view.set_shown(player or (enemies != null and not enemies.idle(clock)))
+	if character_view.visible:
+		camera.force_update_scroll()
+		character_view.sync_camera(get_viewport().get_canvas_transform() * transform, get_viewport_rect().size, get_window().size)
+
+
+## Poses the rig from the player's snapshot row; false when the player's entity is gone (dead, no world).
+func _pose_player(events: PackedInt32Array) -> bool:
 	for o in range(0, events.size(), EVENT_STRIDE):
 		if events[o] == EV_ACTION_STARTED and Vector2i(events[o + 1], events[o + 2]) == player_key:
 			character_serial = events[o + 5]
@@ -481,7 +486,8 @@ func _update_character(events: PackedInt32Array) -> void:
 		pawn_material.set_shader_parameter("hidden_body", i)
 		character_index = i
 		character_foot = at
-		return
+		return true
+	return false
 
 
 ## Feeds the player's current action to the Water 08 driver and draws the effect.
@@ -697,6 +703,8 @@ func _cycle_pressure() -> void:
 
 
 func _after_world_change() -> void:
+	if character_view != null and character_view.enemies != null:
+		character_view.enemies.reset() # the new world's clock restarts: no old dissolve or record may carry over
 	anim_logic.reset() # a new world's serials and ticks restart: no chain or clock carries over
 	character_serial = -1
 	if water_view != null: # the new world's tick restarts at 0: no effect may carry over

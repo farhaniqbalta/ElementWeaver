@@ -26,6 +26,7 @@ if [[ -x "$GODOT" ]]; then
   "$GODOT" --headless --path godot -s res://tests/earth_vfx_test.gd
   "$GODOT" --headless --path godot -s res://tests/air_vfx_test.gd
   "$GODOT" --headless --path godot -s res://tests/fire_vfx_test.gd
+  "$GODOT" --headless --path godot -s res://tests/character_test.gd
   # Leave the dev build in place for local editor use.
   scripts/build-bridge.sh macos --dev >/dev/null
   "$GODOT" --headless --path godot -s res://tests/smoke.gd -- --mode=dev

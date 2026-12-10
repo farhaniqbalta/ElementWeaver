@@ -14,15 +14,11 @@ const STRIDE := 14 # phenomena record, snapshot-v9.md
 const PX := 64.0
 const PXM := 30.0 # px per metre of the lab's fire
 const STRIKES := {"fire_strike_1": 1, "fire_strike_2": 2, "fire_strike_3": 3}
-const COMMIT := 8 # fire_strike_heavy windup: the torrent commits
-const BREATH_END := 16 # its Active ends (windup 8 + active 8): the core's channel stops
-const JET_END := 8 # the dodge's lunge_ticks
+const TIMING := preload("res://vfx/action_timing.gd") # windups and lunges from the pack
 const MAX_CATCH_UP := 10 # ticks stepped in one frame at most
 const MARKS := {"heat_patch": [1.7, 1.0], "ember_patch": [2.27, 0.3]} # mark size (r 56 / 75 px) and flame rate (the wake's is low)
 const VERB_VENT := 0 # the core's manipulate event for fire_vent names the source it ended
 const STANDALONE := 0.35 # the flashover's size with nothing to vent (radius 36 px)
-const PATCH_WINDUP := 6
-const ULT_WINDUP := 20
 
 ## key -> {kind, ...}: "combo:<n>:<start>" {move, serial, game_t, wave}, "breath"/"jet" {node},
 ## field Vector2i(index, gen) {kind mark/wall/front, def, ...}, "vent:<n>"/"wall~<n>" {kind, fx}
@@ -85,8 +81,8 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 	if fresh and STRIKES.has(player.action):
 		var move = COMBO.new(STRIKES[player.action], _frame(player.pos, player.aim), flame, player.t - 1)
 		effects["combo:%d:%d" % [move.n, _act.start]] = {"kind": "combo", "move": move, "serial": _act.serial, "game_t": player.t - 1, "wave": null}
-	_channel("breath", "fire_strike_heavy", BREATH_END, player, fresh)
-	_channel("jet", "dodge", JET_END, player, fresh)
+	_channel("breath", "fire_strike_heavy", player, fresh)
+	_channel("jet", "dodge", player, fresh)
 	for i in ticks:
 		for key in effects.keys():
 			var e: Dictionary = effects[key]
@@ -143,9 +139,11 @@ func _follow_wave(e: Dictionary, waves: Dictionary) -> void:
 
 
 ## Dragon's Breath (the heavy) or Flame Jet (the dodge): started on the action's first tick,
-## fed every tick, cut when its Active (or lunge) ends; the thrown flame burns out by itself.
-func _channel(key: String, action: String, end: int, player: Dictionary, fresh: bool) -> void:
-	if effects.has(key) and (fresh or player.action != action or player.t >= end):
+## fed every tick, cut when its Active ends (the core's phase: a held breath stays active on its
+## channel tick until released) or its lunge ends; the thrown flame burns out by itself.
+func _channel(key: String, action: String, player: Dictionary, fresh: bool) -> void:
+	var over: bool = player.phase >= 3 if key == "breath" else player.t >= TIMING.lunge_ticks(action)
+	if effects.has(key) and (fresh or player.action != action or over):
 		var node: Node = effects[key].node
 		if key == "breath":
 			node.channel_end()
@@ -153,7 +151,7 @@ func _channel(key: String, action: String, end: int, player: Dictionary, fresh: 
 			node.jet_end()
 		node.free()
 		effects.erase(key)
-	if player.action == action and fresh and player.t < end:
+	if player.action == action and fresh and not over:
 		var node: Node = (BREATH if key == "breath" else JET).new()
 		node.flame = flame
 		var dir := Vector3(player.aim.x, 0, player.aim.y)
@@ -163,7 +161,7 @@ func _channel(key: String, action: String, end: int, player: Dictionary, fresh: 
 			var side: Vector2 = player.aim.normalized().orthogonal() * 0.28 * PXM
 			node.jet_start(_m(player.pos + side, 1.0), _m(player.pos - side, 1.0), dir)
 		effects[key] = {"kind": key, "node": node}
-	if key == "breath" and effects.has(key) and player.t >= COMMIT and effects[key].node._state == effects[key].node.GATHER:
+	if key == "breath" and effects.has(key) and player.t >= TIMING.windup(action) and effects[key].node._state == effects[key].node.GATHER:
 		effects[key].node.commit()
 
 
@@ -242,10 +240,11 @@ func _add_vent(v: Dictionary) -> void:
 ## F04 and F06 windups around the player, the stage's lead-ins compressed onto the game's windups.
 func _windup(player: Dictionary) -> void:
 	var frame := _frame(player.pos, player.aim)
-	if player.action == "fire_patch" and player.t < PATCH_WINDUP:
-		abilities.f04_windup(frame, abilities.A04 - 0.35 + 0.35 * player.t / PATCH_WINDUP)
-	elif player.action == "ult_fire" and player.t <= ULT_WINDUP:
-		abilities.f06_windup(frame, abilities.A06 + 1.3 * (player.t - 1) / ULT_WINDUP, abilities.A06 + 1.3 * player.t / ULT_WINDUP)
+	var w := TIMING.windup(player.action)
+	if player.action == "fire_patch" and player.t < w:
+		abilities.f04_windup(frame, abilities.A04 - 0.35 + 0.35 * player.t / w)
+	elif player.action == "ult_fire" and player.t <= w:
+		abilities.f06_windup(frame, abilities.A06 + 1.3 * (player.t - 1) / w, abilities.A06 + 1.3 * player.t / w)
 
 
 ## A game point (px) at a height (m), in fire_root's metres.

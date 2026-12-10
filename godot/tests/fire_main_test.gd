@@ -79,14 +79,14 @@ func _check_combo_and_fields() -> void:
 	main.sim.call("debug_spawn", "dummy", main.sim.player_position() + Vector2(70, 0))
 	await _frames(2)
 	await _press("strike", Vector2(1, 0), 2)
-	await _frames(10)
+	await _frames(20) # strike_1 chain window opens at 22 (M6.4a)
 	_expect(_keys("combo:1:").size() == 1, "a landed strike shows one F01 (%d)" % _keys("combo:1:").size())
 	await _press("strike", Vector2(1, 0), 2)
-	await _frames(10)
+	await _frames(38) # strike_2 chain window opens at 42
 	await _press("strike", Vector2(1, 0), 2)
 	var burning := false
 	var f03 := false
-	for f in 70: # M6.1d: the patch arrives when the F03 wave ends
+	for f in 150: # M6.1d: the patch arrives when the F03 wave ends
 		await process_frame
 		f03 = f03 or _keys("combo:3:").size() == 1
 		burning = burning or _field_has("heat_patch", "mark")
@@ -103,8 +103,16 @@ func _check_combo_and_fields() -> void:
 
 func _check_heavy_and_dodge() -> void:
 	main.sim.submit_slot_press(_slot("strike"), Vector2(0, -1))
-	await _frames(30)
-	_expect(_fire().effects.has("breath") and _fire().effects.breath.node._state == _fire().effects.breath.node.LIVE, "a held heavy streams")
+	# The hold upgrade's lead-in, then the heavy's windup from the pack: it commits on its first active tick.
+	var live := false
+	for f in 90:
+		await process_frame
+		live = _fire().effects.has("breath") and _fire().effects.breath.node._state == _fire().effects.breath.node.LIVE
+		if live:
+			break
+	_expect(live, "a held heavy streams")
+	await _frames(40) # held well past the old fixed cut-off
+	_expect(_fire().effects.has("breath"), "the held torrent keeps streaming")
 	main.sim.submit_slot_release(_slot("strike"))
 	await _frames(40)
 	_expect(not _fire().effects.has("breath"), "the torrent ends")

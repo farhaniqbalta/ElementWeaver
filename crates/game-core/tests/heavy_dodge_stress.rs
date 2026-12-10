@@ -49,6 +49,17 @@ struct Tally {
     tick_us: Vec<f32>,
 }
 
+/// Cadences from the pack (M6.4a: action timing follows the animation): a leap is pressed as soon
+/// as the last one has landed; a heavy is held 20 ticks for the upgrade, then runs its whole length
+/// before the next press. Returns (leap cycle, heavy cycle) in ticks.
+fn cycles(pack: &Pack) -> (u64, u64) {
+    let total = |name: &str| pack.action_def(pack.action(name).unwrap()).unwrap().total() as u64;
+    (
+        total("earth_dodge") + 10,
+        20 + total("earth_strike_heavy") + 8,
+    )
+}
+
 fn run(case: Case, ticks: u64) -> Tally {
     let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
     let wl = Workload {
@@ -80,6 +91,8 @@ fn run(case: Case, ticks: u64) -> Tally {
         .filter(|&i| pack.phenomena()[i].projectile.is_some())
         .map(|i| game_core::phenomena::PhenomenonId(i as u16))
         .collect();
+    let (leap_cycle, heavy_cycle) = cycles(&pack);
+    let leap_total = leap_cycle - 10;
     let mut t = Tally::default();
     let mut events = Vec::new();
     for tick in 0..ticks {
@@ -94,14 +107,14 @@ fn run(case: Case, ticks: u64) -> Tally {
         let turn = Vec2::from_angle(tick as f32 * 0.03);
         match case {
             Case::EarthDodgeWalls => {
-                // A wall across the path every 40 ticks, then a leap at it every 30.
+                // A wall across the path every 40 ticks, then a leap at it every leap_cycle.
                 let ahead = Vec2::from_angle(tick as f32 * 0.01);
                 if tick % 40 == 0 {
                     let at = w.entity(p).unwrap().pos + ahead * 80.0;
                     let angle = ahead.y.atan2(ahead.x) + std::f32::consts::FRAC_PI_2;
                     w.spawn_field_oriented(wall, at, angle, Origin::ENVIRONMENT);
                 }
-                if tick % 30 == 0 {
+                if tick % leap_cycle == 0 {
                     send(
                         &mut w,
                         CommandKind::SlotPress {
@@ -114,18 +127,46 @@ fn run(case: Case, ticks: u64) -> Tally {
                 }
             }
             Case::EarthMonument => {
-                // A heavy every 60 ticks (held 20 for the upgrade), aimed around the player.
-                if tick % 60 == 0 {
+                // A heavy every heavy_cycle ticks (held 20 for the upgrade), aimed like a player at
+                // the nearest enemy (M6.4a: the 32-tick windup leaves few casts in a short debug run,
+                // so a turning aim could miss the arriving horde with all of them).
+                if tick % heavy_cycle == 0 {
+                    let me = w.entity(p).unwrap().pos;
+                    let near = w
+                        .entities()
+                        .iter()
+                        .filter(|(id, _)| *id != p)
+                        .map(|(_, e)| e.pos - me)
+                        .min_by(|a, b| a.length().total_cmp(&b.length()));
+                    let dir = near
+                        .filter(|d| d.length() > 1.0)
+                        .map_or(turn, |d| d * (1.0 / d.length()));
                     let aim = CommandKind::SlotPress {
                         slot,
-                        aim_x: turn.x,
-                        aim_y: turn.y,
+                        aim_x: dir.x,
+                        aim_y: dir.y,
                     };
                     send(&mut w, aim);
                 }
-                if tick % 60 == 20 {
+                if tick % heavy_cycle == 20 {
                     send(&mut w, CommandKind::SlotRelease { slot });
                 }
+                // Like a player, step back toward the middle when the crowd shoves you to an edge
+                // (M6.4a: the longer windup gives the horde time to pin a player who stands still).
+                let to =
+                    Vec2::new(w.config().width, w.config().height) * 0.5 - w.entity(p).unwrap().pos;
+                let step = if to.length() > 300.0 {
+                    to.normalize_or(Vec2::ZERO)
+                } else {
+                    Vec2::ZERO
+                };
+                send(
+                    &mut w,
+                    CommandKind::Move {
+                        x: step.x,
+                        y: step.y,
+                    },
+                );
             }
             _ => {
                 // Hold from the first tick; steer by drag (heavies) or movement (ride).
@@ -180,7 +221,11 @@ fn run(case: Case, ticks: u64) -> Tally {
             .and_then(|a| a.current.as_ref())
             .map(|c| pack.action_def(c.action).unwrap().name.as_str());
         t.in_action += u64::from(cur == Some(expect));
-        if case == Case::EarthDodgeWalls && tick % 30 == 20 && inside_a_wall(&w, p, wall) {
+        // Sampled just after each leap has landed.
+        if case == Case::EarthDodgeWalls
+            && tick % leap_cycle == leap_total + 1
+            && inside_a_wall(&w, p, wall)
+        {
             t.stuck += 1;
         }
         t.wind += u64::from(w.fields().iter().any(|(_, f)| f.def == breath));
@@ -234,6 +279,7 @@ fn inside_a_wall(w: &World, p: EntityId, wall: game_core::phenomena::PhenomenonI
 fn heavies_and_dodges_under_a_500_horde_replay() {
     // Short in debug (check.sh); 3600 ticks (one minute) with --release.
     let ticks = if cfg!(debug_assertions) { 300 } else { 3600 };
+    let (leap_cycle, heavy_cycle) = cycles(&Pack::from_json(SHIPPED).unwrap());
     for case in [
         Case::FireBreath,
         Case::WaterBarrage,
@@ -277,7 +323,7 @@ fn heavies_and_dodges_under_a_500_horde_replay() {
         match case {
             Case::EarthDodgeWalls => {
                 assert!(
-                    t.starts as u64 >= ticks / 30 - 1,
+                    t.starts as u64 >= ticks / leap_cycle - 1,
                     "{case:?}: leaps {}",
                     t.starts
                 );
@@ -285,7 +331,7 @@ fn heavies_and_dodges_under_a_500_horde_replay() {
             }
             Case::EarthMonument => {
                 assert!(
-                    t.starts as u64 >= ticks / 60 - 1,
+                    t.starts as u64 >= ticks / heavy_cycle - 1,
                     "{case:?}: casts {}",
                     t.starts
                 );

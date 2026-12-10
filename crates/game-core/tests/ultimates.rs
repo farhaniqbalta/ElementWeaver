@@ -704,7 +704,7 @@ fn infernal_tide_leaves_24_ember_patches() {
     let (mut w, p, _, _) = shipped(&["fire"], &[]);
     cast(&mut w, p, EAST);
     let mut born_total = 0;
-    for _ in 0..200 {
+    for _ in 0..320 {
         w.step();
         born_total += born(&mut w, "ember_patch").len();
     }
@@ -731,27 +731,27 @@ fn infernal_tide_turns_every_wake_in_its_path_into_steam() {
 fn torrential_dominion_rains_for_12_seconds_with_bounded_water() {
     let (mut w, p, start, _) = shipped(&["water"], &[]);
     cast(&mut w, p, EAST);
-    steps(&mut w, 40);
+    steps(&mut w, 66); // windup 50 (was 24)
     let storm = fields_of(&w, "torrent");
     assert_eq!(storm.len(), 1);
     assert!(
         (storm[0].1 - (start + Vec2::new(360.0, 0.0))).length() < 1.0,
         "at the aim point"
     );
-    for tick in 40..1200u32 {
+    for tick in 66..1230u32 {
         w.step();
         let (rain, flood) = (n(&w, "rain_pool"), n(&w, "flood_water"));
         assert!(
             rain <= 6 && flood <= 3,
             "tick {tick}: rain {rain} flood {flood}"
         );
-        if (100..720).contains(&tick) {
+        if (126..746).contains(&tick) {
             assert!(rain >= 1, "tick {tick}: no rain water");
         }
-        if tick == 700 {
+        if tick == 726 {
             assert_eq!(n(&w, "torrent"), 1);
         }
-        if tick == 765 {
+        if tick == 791 {
             assert_eq!(n(&w, "torrent"), 0, "rain over");
             assert!(rain + flood > 0, "the ground stays wet");
         }
@@ -786,7 +786,7 @@ fn consuming_the_storms_water_does_not_end_the_storm() {
 fn storm_fire_steam_vent_sequence() {
     let (mut w, p, start, _) = shipped(&["water", "fire"], &[]);
     cast(&mut w, p, EAST * 0.5); // storm 180 out, so some pools are within Vent's reach
-    steps(&mut w, 150);
+    steps(&mut w, 176); // windup 50 (was 24)
     cmd(&mut w, p, CommandKind::SelectElement { index: 1 });
     let pool = fields_of(&w, "rain_pool")
         .into_iter()
@@ -802,7 +802,7 @@ fn storm_fire_steam_vent_sequence() {
     let to = at - w.entity(p).unwrap().pos;
     drain(&mut w);
     press(&mut w, p, "manipulate", to * (1.0 / 260.0));
-    steps(&mut w, 15);
+    steps(&mut w, 30); // Vent lands at 18 (was 5)
     let vented = drain(&mut w)
         .iter()
         .any(|e| matches!(e, Event::Manipulate { verb: 0, source: Some(s), .. } if *s == steam));
@@ -867,7 +867,7 @@ fn meter_is_spent_once_and_only_when_the_cast_starts() {
     let (mut w, p, _, _) = shipped(&["fire"], &[]);
     charge(&mut w, p);
     press(&mut w, p, "strike", EAST);
-    steps(&mut w, 14);
+    steps(&mut w, 44); // the strike ends at 42; a press made earlier would expire from the buffer
     assert_eq!(meter(&w, p), 100.0);
     press(&mut w, p, "ultimate", EAST);
     let mut drops = 0;
@@ -894,7 +894,7 @@ fn meter_is_spent_once_and_only_when_the_cast_starts() {
         "no dodge in wind-up"
     );
     cmd(&mut w, p, CommandKind::ClearInput);
-    steps(&mut w, 12);
+    steps(&mut w, 54); // the effect lands at 60 (was 20)
     assert_eq!(n(&w, "inferno_front"), 1);
     press(&mut w, p, "dodge", EAST);
     steps(&mut w, 2);
@@ -926,7 +926,7 @@ fn infernal_tide_and_torrent_are_cast_even_when_the_store_is_full() {
         cast(&mut w, p, EAST);
         steps(&mut w, 15);
         fill_store(&mut w);
-        steps(&mut w, 12);
+        steps(&mut w, 60); // the longest windup is 60
         assert_eq!(
             n(&w, source),
             1,
@@ -939,10 +939,10 @@ fn infernal_tide_and_torrent_are_cast_even_when_the_store_is_full() {
 fn a_second_infernal_tide_replaces_the_first() {
     let (mut w, p, _, _) = shipped(&["fire"], &[]);
     cast(&mut w, p, EAST);
-    steps(&mut w, 40);
+    steps(&mut w, 120); // windup 60, then the 110-tick cast ends
     let first = fields_of(&w, "inferno_front")[0].0;
     cast(&mut w, p, EAST);
-    steps(&mut w, 30);
+    steps(&mut w, 70);
     let fronts = fields_of(&w, "inferno_front");
     assert_eq!(fronts.len(), 1);
     assert_ne!(fronts[0].0, first);
@@ -1300,7 +1300,7 @@ fn all_four_overlap_without_errors_and_replay() {
         for &c in &casters {
             cast(&mut w, c, EAST * 0.7);
         }
-        steps(&mut w, 30);
+        steps(&mut w, 66); // every source is up by the longest windup (60) + 6
         for source in ["inferno_front", "torrent", "cataclysm", "tempest"] {
             assert_eq!(n(&w, source), 1, "{source} is live");
         }
@@ -1363,7 +1363,7 @@ fn infernal_tide_ends_at_the_wall_without_piling_embers() {
     let (mut w, p, _, t) = shipped(&["fire"], &[("dummy", 0.0, 585.0)]);
     cast(&mut w, p, Vec2::new(0.0, 1.0));
     let mut embers: Vec<Vec2> = Vec::new();
-    for _ in 0..140 {
+    for _ in 0..200 {
         w.step();
         embers.extend(born(&mut w, "ember_patch"));
     }
@@ -1393,7 +1393,7 @@ fn a_front_cast_into_a_nearby_wall_still_hits_what_is_between() {
     w.set_loadout(p, &[pack.element("fire").unwrap()]);
     let d = w.spawn_actor(pack.archetype("dummy").unwrap(), Vec2::new(1200.0, 1590.0));
     cast(&mut w, p, Vec2::new(0.0, 1.0));
-    steps(&mut w, 40);
+    steps(&mut w, 100);
     assert!(200 - health(&w, d) >= 60, "{}", health(&w, d));
 }
 

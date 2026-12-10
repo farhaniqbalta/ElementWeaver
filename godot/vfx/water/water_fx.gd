@@ -50,7 +50,7 @@ const KEYS := [
 ]
 ## 1 while the water still wells out of the palm, 0 once it has broken free.
 const HELD := [2.0, 5.5]
-const SPAWN := 34.0 # tide_wave: W03 start + 6 windup
+const SPAWN := 34.0 # tide_wave on the lab clock: W03 start + its lab contact (water_chain.LAB_CONTACT)
 const RELEASE := 40.0 # tide_wave lifetime, ticks
 const ROWS := 56
 const RING := 28

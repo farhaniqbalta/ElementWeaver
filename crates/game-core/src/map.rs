@@ -52,6 +52,81 @@ impl Collider {
         Some(d - d.normalize_or(Vec2::ZERO) * (2.0 * (radius + r)))
     }
 
+    /// For a body held against a `w` x `h` arena edge (its push-out would leave the arena and
+    /// the clamp would put it back): the move along that edge that takes it clear of this
+    /// capsule or circle, round its end. None when it does not overlap, sits in a corner, or
+    /// no clear spot along the edge exists inside the arena. Deterministic.
+    pub fn slide_along_edge(&self, p: Vec2, r: f32, w: f32, h: f32) -> Option<Vec2> {
+        let (a, b, radius) = match *self {
+            Collider::Capsule { a, b, radius } => {
+                (Vec2::new(a[0], a[1]), Vec2::new(b[0], b[1]), radius)
+            }
+            Collider::Circle { center, radius } => {
+                let c = Vec2::new(center[0], center[1]);
+                (c, c, radius)
+            }
+            Collider::Aabb { .. } => return None,
+        };
+        let eps = 0.01;
+        let on_x = p.x <= r + eps || p.x >= w - r - eps; // held on a left/right edge: slide in y
+        let on_y = p.y <= r + eps || p.y >= h - r - eps;
+        if on_x == on_y {
+            return None;
+        }
+        let need = radius + r;
+        let nearest = |p: Vec2| {
+            let ab = b - a;
+            let t = if ab.length_squared() > 1e-12 {
+                ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            a + ab * t
+        };
+        let q = nearest(p);
+        if (p - q).length_squared() >= need * need {
+            return None;
+        }
+        // Along the edge, toward the side the body already leans to; else the other way.
+        let (fixed, free, q_fixed, q_free, hi) = if on_x {
+            (p.x, p.y, q.x, q.y, h)
+        } else {
+            (p.y, p.x, q.y, q.x, w)
+        };
+        let lean = if free >= q_free { 1.0 } else { -1.0 };
+        for dir in [lean, -lean] {
+            // Exact for a fixed nearest point; a few rounds follow it along a slanted segment.
+            let mut v = free;
+            let mut qv = (q_fixed, q_free);
+            for _ in 0..4 {
+                let off = fixed - qv.0;
+                let span = (need * need - off * off).max(0.0).sqrt() + eps;
+                v = qv.1 + dir * span;
+                let probe = if on_x {
+                    Vec2::new(fixed, v)
+                } else {
+                    Vec2::new(v, fixed)
+                };
+                let nq = nearest(probe);
+                qv = if on_x { (nq.x, nq.y) } else { (nq.y, nq.x) };
+                if (probe - nq).length_squared() >= need * need {
+                    break;
+                }
+            }
+            let to = if on_x {
+                Vec2::new(fixed, v)
+            } else {
+                Vec2::new(v, fixed)
+            };
+            if (r..=hi - r).contains(&v)
+                && (to - nearest(to)).length_squared() >= (need - 0.02) * (need - 0.02)
+            {
+                return Some(to - p);
+            }
+        }
+        None
+    }
+
     /// Minimum translation that moves a circle at `p` with radius `r` out of this
     /// collider, or None when they do not overlap. Deterministic for centres inside.
     pub fn push_out(&self, p: Vec2, r: f32) -> Option<Vec2> {

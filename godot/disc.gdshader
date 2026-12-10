@@ -8,12 +8,14 @@ uniform vec2 ground_axis;
 uniform vec2 cover_heights;
 uniform int lifted = -1; // the instance in the air (a jump)
 uniform float lift;
+uniform int hidden_body = -1; // the instance whose body is drawn by the 3D character: only its shadow and facing mark stay
 
 varying vec2 facing;
 varying vec2 view_position;
 varying flat float pawn_depth;
 varying vec2 local; // quad position in pawn diameters, from the feet on the ground
 varying flat float rise; // how far the body is above the ground, in diameters
+varying flat float body_hidden;
 
 void vertex() {
 	vec2 ground = MODEL_MATRIX[3].xy;
@@ -21,6 +23,7 @@ void vertex() {
 	float diameter = length(vec2(MODEL_MATRIX[0].x, MODEL_MATRIX[1].x));
 	facing = normalize(MODEL_MATRIX[0].xy * vec2(1.0, 2.0));
 	rise = INSTANCE_ID == lifted ? lift / diameter : 0.0;
+	body_hidden = INSTANCE_ID == hidden_body ? 1.0 : 0.0;
 	// Only the top edge moves up: the shadow and facing mark stay on the ground.
 	local = vec2((UV.x - 0.5) * 1.24, UV.y * 1.55 - 1.23 - rise * (1.0 - UV.y));
 	VERTEX = ground + local * diameter;
@@ -71,7 +74,7 @@ void fragment() {
 	float body = length((p - vec2(0.0, -0.34)) / vec2(0.38, 0.43));
 	float head = length((p - vec2(0.0, -0.76)) / vec2(0.265, 0.29));
 	float shape = min(head, body);
-	float pawn = 1.0 - smoothstep(0.94, 1.02, shape);
+	float pawn = body_hidden > 0.5 ? 0.0 : 1.0 - smoothstep(0.94, 1.02, shape);
 	vec3 rgb = COLOR.rgb;
 	vec2 lit_point = head < body ? vec2(-0.09, -0.88) : vec2(-0.12, -0.51);
 	float light = 1.0 - smoothstep(0.0, 0.49, distance(p, lit_point));

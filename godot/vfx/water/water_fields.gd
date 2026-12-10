@@ -7,6 +7,7 @@ extends Node3D
 const SPRING := preload("res://vfx/water/spring/spring.gd")
 const BLOB := preload("res://vfx/water/draw/blob.gd")
 const STORM := preload("res://vfx/water/storm/storm.gd")
+const TIMING := preload("res://vfx/action_timing.gd") # windups from the pack
 const PX := 64.0
 const STRIDE := 14 # phenomena record, snapshot-v9.md
 const DRAWABLE := ["spring_pool", "rain_pool", "flood_water", "wake", "ski_pool"]
@@ -98,24 +99,25 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 	if player.action == "ult_water" and player.serial != _ult:
 		_drop("ult") # a new instance gathers its own storm
 		_ult = player.serial
-		if player.t < STORM.SPAWN:
-			_add("ult", STORM.new(), "storm", -1, player.t - tick)
+		if player.t < TIMING.windup("ult_water"):
+			_add("ult", STORM.new(), "storm", -1, _storm_clock(player.t) - tick)
 	if effects.has("ult"):
 		if player.action != "ult_water":
 			_drop("ult")
 		else:
 			seen["ult"] = true
-			effects["ult"].offset = player.t + frac - tick
+			effects["ult"].offset = _storm_clock(player.t + frac) - tick
 			_place_storm(effects["ult"].node, player.aim_point)
 	# A Draw that took no water: the lab's pulse at the aim point.
-	if player.action == "water_draw" and player.t > BLOB.SPAWN and not _cast.drew and not _cast.pulsed:
+	var draw_w := TIMING.windup("water_draw") # the core decides on its first active tick
+	if player.action == "water_draw" and player.t > draw_w and not _cast.drew and not _cast.pulsed:
 		_cast.pulsed = true
 		_drop("pulse")
 		var pulse: Node3D = BLOB.new()
 		pulse.empty = true
 		pulse.position = Vector3(player.aim_point.x / PX, 0.0, player.aim_point.y / PX)
 		pulse.TO = Vector2.ZERO
-		_add("pulse", pulse, "pulse", -1, player.t - tick)
+		_add("pulse", pulse, "pulse", -1, BLOB.SPAWN + player.t - draw_w - tick)
 	for key in effects.keys():
 		var e: Dictionary = effects[key]
 		var clock: float = tick + e.offset
@@ -200,3 +202,9 @@ func _storm_pools(storm: Node3D, pools: Array[Dictionary], clock: float) -> void
 	for p in pools:
 		kids.append({"born": clock - p.age, "at": p.pos - origin, "radius": p.radius, "life": p.life, "flood": p.flood})
 	storm.children = kids
+
+
+## The storm's lab clock during ult_water's windup: the lab's gathering (0 .. STORM.SPAWN)
+## stretched onto the pack's windup, so the storm breaks as the torrent field appears.
+static func _storm_clock(t: float) -> float:
+	return t * STORM.SPAWN / maxf(TIMING.windup("ult_water"), 1.0)

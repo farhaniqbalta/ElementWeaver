@@ -774,6 +774,9 @@ impl Sim {
         d.set("point_range", def.point_range);
         d.set("windup", def.windup as i64);
         d.set("active", def.active as i64);
+        d.set("recovery", def.recovery as i64);
+        d.set("lunge_ticks", def.movement.lunge_ticks as i64);
+        d.set("channel", def.channel.is_some());
         d.set("hitstop", def.on_hit.hitstop as i64);
         d.set("knockback", def.on_hit.knockback);
         // Distance a lunge covers (directional telegraph for committed lunges).
@@ -859,6 +862,18 @@ impl Sim {
         u8::try_from(slot).map_or(0, |s| {
             self.world.slot_cooldown(self.player, SlotId(s)) as i64
         })
+    }
+
+    /// Presentation: ticks the player's current action has spent held on its channel tick
+    /// (the core's `ct`; the action tick stays pinned meanwhile). Frozen by hitstop and pause like
+    /// the action tick; 0 with no action or no channel.
+    #[func]
+    fn player_channel_ticks(&self) -> i64 {
+        self.world
+            .entity(self.player)
+            .and_then(|e| e.actions.as_ref())
+            .and_then(|st| st.current.as_ref())
+            .map_or(0, |c| c.ct as i64)
     }
 
     /// UI: player's ultimate meter fraction (0..1).

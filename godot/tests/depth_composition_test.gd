@@ -6,9 +6,13 @@ extends SceneTree
 ##    the real Stone Bastion: base camera) stays visible; one behind it is covered.
 ##    A lifted pawn (the Earth jump) rises while its shadow stays on the ground.
 ## 2. Fire behind a map wall does not draw over the wall's top face; fire above the wall still shows.
+## 3. The player's 3D character (M6.4a): hidden by a wall or pillar in front of it, only its part above
+##    the cover shows; a raised effect behind it stays behind it, one in front of it covers it.
+## With -- --arena (the meadow map) only the character checks run: cases 1 and 2 are graybox-framed.
 
 var game
 var ok := true
+var _char_at := Vector2(-1, -1) # where _render stands the 3D character; x < 0: not drawn
 
 
 func _initialize() -> void:
@@ -22,8 +26,11 @@ func _initialize() -> void:
 	game._stop()
 	await process_frame
 	game.set_process(false)
-	await _check_pawns()
-	await _check_fire_behind_wall()
+	game.pawn_material.set_shader_parameter("hidden_body", -1) # main's last frame hid the player's disc slot: a spawn may reuse it
+	if not game.ARENA_ON:
+		await _check_pawns()
+		await _check_fire_behind_wall()
+	await _check_character()
 	print("DEPTH %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -68,9 +75,19 @@ func _render(at: Vector2, zoom: float, shake: Vector2) -> Image:
 	var view = game.water_view
 	view.sync_camera(root.get_canvas_transform() * game.transform, root.get_visible_rect().size, root.size)
 	view.show_pawns(game.mm.buffer, game.MM_STRIDE)
+	if game.arena_view != null and game.arena_view.active: # the meadow ground is its own 3D view
+		game.arena_view.sync_camera(root.get_canvas_transform() * game.transform, root.get_visible_rect().size, root.size)
 	view.rect.show()
 	view.viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	view.fire.flame.draw() # its camera follows the overlay's
+	var cv = game.character_view
+	if cv != null:
+		cv.sync_camera(root.get_canvas_transform() * game.transform, root.get_visible_rect().size, root.size)
+		cv.set_shown(_char_at.x >= 0.0)
+		if _char_at.x >= 0.0:
+			cv.place(_char_at, PI / 2.0) # facing the camera (+y)
+			cv.show_pose("guard", 0.0)
+		view.show_character(cv.viewport.get_texture() if _char_at.x >= 0.0 else null, _char_at)
 	await process_frame
 	await RenderingServer.frame_post_draw
 	await process_frame
@@ -112,9 +129,11 @@ func _check_pawns() -> void:
 	var front := g + Vector2(60, 60)
 	var behind := g - Vector2(60, 60)
 	for p in [front, behind]:
-		game.sim.debug_spawn("swarm", p)
+		_expect(game.sim.debug_spawn("swarm", p), "a swarm spawns at %s" % p)
+	game.sim.set_paused(false) # main pauses the sim when the window lacks focus (a background run)
 	game.sim.advance(1.0 / 60.0 + 0.0001)
 	var buffer: PackedFloat32Array = game.sim.transform_buffer()
+	_expect(buffer.size() / game.MM_STRIDE >= 3, "both swarms are in the world (%d pawns)" % (buffer.size() / game.MM_STRIDE))
 	game.mm.instance_count = buffer.size() / game.MM_STRIDE
 	game.mm.buffer = buffer
 	await _check_lift(g, front)
@@ -200,3 +219,107 @@ func _check_fire_behind_wall() -> void:
 	_expect(covered == 0, "fire behind the wall stays off its top face (%d of %d pixels changed)" % [covered, samples])
 	flame.clear()
 	flame.draw()
+
+
+## Pixels (in a box round a ground point) that differ between two renders.
+func _changed(a: Image, b: Image, at: Vector2) -> Array:
+	var out := []
+	var foot := _pixel(game.transform * at, a)
+	var scale: float = float(a.get_height()) / root.get_visible_rect().size.y * game.camera.zoom.y
+	var half := int(70.0 * scale)
+	for y in range(foot.y - int(150.0 * scale), foot.y + int(20.0 * scale), 2):
+		for x in range(foot.x - half, foot.x + half, 2):
+			if x >= 0 and y >= 0 and x < a.get_width() and y < a.get_height() and not _same(a.get_pixel(x, y), b.get_pixel(x, y)):
+				out.append(Vector2i(x, y))
+	return out
+
+
+func _check_character() -> void:
+	if game.character_view == null or not game.character_view.available:
+		_expect(false, "the 3D character loads for the depth check")
+		return
+	# Open ground: the character draws.
+	var g := _open_ground()
+	_char_at = Vector2(-1, -1)
+	var empty := await _render(g, 1.2, Vector2.ZERO)
+	_char_at = g
+	var stood := await _render(g, 1.2, Vector2.ZERO)
+	_save(stood, "character")
+	var body := _changed(empty, stood, g)
+	_expect(body.size() > 50, "the character draws on open ground (%d pixels)" % body.size())
+	# Its interior: the soft edge blends with whatever is behind it, so it is left out.
+	var inside := {}
+	for px in body:
+		inside[px] = true
+	var interior := []
+	for px in body:
+		var all := true
+		for d in [Vector2i(4, 0), Vector2i(-4, 0), Vector2i(0, 4), Vector2i(0, -4)]:
+			all = all and inside.has(px + d)
+		if all:
+			interior.append(px)
+	body = interior
+	# An effect behind it stays behind it; one in front covers it.
+	for side in [["behind", -1.0], ["in front", 1.0]]:
+		var box := _box(g + Vector2(60, 60) * side[1], true)
+		var with := await _render(g, 1.2, Vector2.ZERO)
+		box.free()
+		_save(with, "character-effect-" + side[0].replace(" ", "-"))
+		var hit := 0
+		for px in body:
+			hit += int(not _same(with.get_pixelv(px), stood.get_pixelv(px)))
+		var share := float(hit) / maxf(body.size(), 1.0)
+		if side[1] < 0.0:
+			_expect(share < 0.05, "an effect behind the character stays behind it (%.0f%% of it covered)" % (share * 100.0))
+		else:
+			_expect(share > 0.5, "an effect in front of the character covers it (%.0f%%)" % (share * 100.0))
+	# Behind a long wall (just past its far side): only what rises above the wall's top shows.
+	var wall: Dictionary = {}
+	var pillar: Dictionary = {}
+	for c in game.colliders:
+		if c.enabled and c.shape == "aabb" and c.max.x - c.min.x > 150.0 and wall.is_empty():
+			wall = c
+		elif c.enabled and c.shape != "aabb" and pillar.is_empty():
+			pillar = c
+	_expect(not pillar.is_empty() or not wall.is_empty(), "map cover for the character check")
+	if not wall.is_empty():
+		var at := Vector2((wall.min.x + wall.max.x) / 2.0, wall.min.y - 20.0)
+		var pair := await _with_and_without(at, "character-behind-wall")
+		# The wall's far top edge, a slanted line on screen: through two of its points.
+		var e0 := Vector2(_pixel(game.transform * Vector2(at.x - 100.0, wall.min.y) + Vector2(0, -game.WALL_HEIGHT), pair[1]))
+		var e1 := Vector2(_pixel(game.transform * Vector2(at.x + 100.0, wall.min.y) + Vector2(0, -game.WALL_HEIGHT), pair[1]))
+		var through := 0
+		var seen := _changed(pair[0], pair[1], at)
+		for px in seen:
+			var top := lerpf(e0.y, e1.y, (px.x - e0.x) / (e1.x - e0.x))
+			through += int(px.y > top + 2.0)
+		_expect(through == 0, "a wall in front of the character hides it (%d of %d drawn pixels below the wall's top)" % [through, seen.size()])
+	if not pillar.is_empty():
+		# Just behind a pillar (up-screen of it): nothing of the character inside the pillar's face.
+		var r: float = pillar.radius
+		var at: Vector2 = pillar.center - Vector2(1, 1).normalized() * (r + 14.0)
+		var pair := await _with_and_without(at, "character-behind-pillar")
+		var c := Vector2(_pixel(game.transform * pillar.center, pair[1]))
+		var half := Vector2(_pixel(game.transform * (pillar.center + Vector2(1, -1).normalized() * r), pair[1])).distance_to(c)
+		var top := Vector2(_pixel(game.transform * pillar.center + Vector2(0, -game.pillar_height), pair[1])).y
+		var on_face := 0
+		var seen := _changed(pair[0], pair[1], at)
+		for px in seen:
+			on_face += int(absf(px.x - c.x) < half - 3.0 and px.y > top + half and px.y < c.y)
+		var noise := 4 if game.ARENA_ON else 0 # the meadow's foliage sways between the two renders
+		_expect(on_face <= noise, "a pillar in front of the character hides it (%d of %d drawn pixels on its face)" % [on_face, seen.size()])
+		var front := await _with_and_without(pillar.center + Vector2(1, 1).normalized() * (r + 14.0), "character-before-pillar")
+		_expect(_changed(front[0], front[1], pillar.center + Vector2(1, 1).normalized() * (r + 14.0)).size() > 50, "in front of the pillar, the character shows")
+	game.character_view.set_shown(false)
+	game.water_view.show_character(null, Vector2.ZERO)
+
+
+## Renders the frame round `at` without and with the character standing there: [without, with].
+func _with_and_without(at: Vector2, name: String) -> Array:
+	_char_at = Vector2(-1, -1)
+	var empty := await _render(at, 1.2, Vector2.ZERO)
+	_char_at = at
+	var with := await _render(at, 1.2, Vector2.ZERO)
+	_char_at = Vector2(-1, -1)
+	_save(with, name)
+	return [empty, with]

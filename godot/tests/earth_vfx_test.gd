@@ -266,15 +266,16 @@ func _check_actions() -> void:
 		if key is String and key.begins_with("strike:1:"):
 			strikes += 1
 	_expect(strikes == 1, "hitstop does not start a new strike (%d)" % strikes)
-	for t in range(8, 13):
+	var e1: int = preload("res://vfx/action_timing.gd").active_end("earth_strike_1") # the pack's hit end
+	for t in range(8, e1):
 		fx.update(none, NAMES, _player("earth_strike_1", t, at, aim), 1003.0 + t)
 	_expect(hits[0] == 0, "no contact before the hit ends")
-	fx.update(none, NAMES, _player("earth_strike_1", 13, at, aim), 1016.0)
-	_expect(hits[0] == 1, "contact at the action's tick 13")
+	fx.update(none, NAMES, _player("earth_strike_1", e1, at, aim), 1003.0 + e1)
+	_expect(hits[0] == 1, "contact at the action's tick %d (its active end)" % e1)
 	# Pause: the tick holds, the effect holds.
 	age = fist._age
 	for i in 30:
-		fx.update(none, NAMES, _player("earth_strike_1", 13, at, aim), 1016.0)
+		fx.update(none, NAMES, _player("earth_strike_1", e1, at, aim), 1003.0 + e1)
 	_expect(fist._age == age, "held tick, held effect")
 	# E02 replaces the action; E01 plays out, then is freed.
 	_ser = 2
@@ -284,12 +285,13 @@ func _check_actions() -> void:
 	_expect(fx.effect_for("strike:1:1000") == null, "E01 freed past its end")
 	fx.update(none, NAMES, _player("", 0, at, aim), 1300.0)
 	_expect(fx.count() == 0, "all strikes freed (%d)" % fx.count())
-	# E03 on its beats: the punch (lab 12) on the game's tick 9.
+	# E03 on its beats: the punch (lab 12) on the strike's windup, from the pack.
+	var w3: int = preload("res://vfx/action_timing.gd").windup("earth_strike_3")
 	_ser = 3
 	fx.update(none, NAMES, _player("earth_strike_3", 0, at, aim), 1400.0)
 	var overturn: Node3D = fx.effect_for("strike:3:1400")
-	fx.update(none, NAMES, _player("earth_strike_3", 9, at, aim), 1409.0)
-	_expect(overturn != null and is_equal_approx(overturn._age * 60.0, 12.0), "E03 punch at tick 9")
+	fx.update(none, NAMES, _player("earth_strike_3", w3, at, aim), 1400.0 + w3)
+	_expect(overturn != null and is_equal_approx(overturn._age * 60.0, 12.0), "E03 punch at its windup tick %d" % w3)
 	fx.reset()
 	# The same strike again inside one multi-tick frame (its tick never went back): the
 	# core's serial names a second instance, so a second effect plays.

@@ -14,6 +14,44 @@ fn steps(w: &mut World, n: u32) {
     }
 }
 
+/// Step until the player's current action has ended (M6.4a: action lengths follow the animation,
+/// so tests wait for the action instead of counting ticks).
+fn run_out(w: &mut World, p: EntityId) {
+    w.step(); // the pressed command starts its action on this step
+    for _ in 0..300 {
+        if w.entity(p)
+            .and_then(|e| e.actions.as_ref())
+            .is_none_or(|a| a.current.is_none())
+        {
+            return;
+        }
+        w.step();
+    }
+    panic!("the action never ended");
+}
+
+/// Ticks of a pack action (windup + active + recovery).
+fn ticks_of(w: &World, action: &str) -> u32 {
+    let a = w
+        .pack()
+        .action_def(w.pack().action(action).unwrap())
+        .unwrap();
+    a.windup + a.active + a.recovery
+}
+
+/// The first tick a cancel opens in a pack action.
+/// First tick `action` may cancel into the next strike (the combo chain; dodge may open earlier).
+fn cancel_of(w: &World, action: &str) -> u32 {
+    let a = w
+        .pack()
+        .action_def(w.pack().action(action).unwrap())
+        .unwrap();
+    let strike = w.pack().slot("strike").unwrap();
+    (0..a.total())
+        .find(|&t| a.can_cancel_into(t, strike))
+        .unwrap()
+}
+
 fn spawn(w: &mut World, name: &str, x: f32, y: f32) -> EntityId {
     let a = archetype(w, name);
     w.spawn_actor(a, Vec2::new(x, y))
@@ -1258,15 +1296,16 @@ fn current_action_name(w: &World, p: EntityId) -> Option<String> {
     Some(w.pack().action_def(id)?.name.clone())
 }
 
-/// Stage 1 now; stage 2 pressed inside stage 1's cancel window. Returns the stage-2 name.
-fn two_stage(w: &mut World, p: EntityId, cancel_at: u32) -> Option<String> {
+/// Stage 1 now; stage 2 pressed when stage 1's cancel window opens. Returns the stage-2 name.
+fn two_stage(w: &mut World, p: EntityId, first: &str) -> Option<String> {
     let aim = Vec2::new(1.0, 0.0);
     press(w, p, "strike", aim);
-    steps(w, cancel_at);
+    let at = cancel_of(w, first);
+    steps(w, at + 1);
     press(w, p, "strike", aim); // buffered if early; starts at the cancel window
     steps(w, 8);
     let name = current_action_name(w, p);
-    steps(w, 40);
+    run_out(w, p);
     name
 }
 
@@ -1275,7 +1314,7 @@ fn shipped_earth_strikes_roll_out_then_erupt_remote() {
     // On the axis: 40 px (front only) and 170 px (front 15 + eruption 20).
     let (mut w, p, _, d) = shipped_strike_world("earth", &[(40.0, 0.0), (170.0, 0.0)]);
     let full = hp(&w, d[0]);
-    let stage2 = two_stage(&mut w, p, 14);
+    let stage2 = two_stage(&mut w, p, "earth_strike_1");
     assert_eq!(
         stage2.as_deref(),
         Some("earth_strike_2"),
@@ -1299,7 +1338,7 @@ fn shipped_air_strikes_sweep_wide_then_raise_a_dome() {
     let (mut w, p, _, d) =
         shipped_strike_world("air", &[(50.0, -86.6), (50.0, 86.6), (220.0, 0.0)]);
     let full = hp(&w, d[0]);
-    let stage2 = two_stage(&mut w, p, 8);
+    let stage2 = two_stage(&mut w, p, "air_strike_1");
     assert_eq!(
         stage2.as_deref(),
         Some("air_strike_2"),
@@ -1319,7 +1358,8 @@ fn element_variant_combo_continues_inside_the_base_window_after_recovery() {
     // Variants carry no combo_window of their own; the base's window (10) applies.
     let (mut w, p, _, _) = shipped_strike_world("earth", &[]);
     press(&mut w, p, "strike", Vec2::new(1.0, 0.0));
-    steps(&mut w, 25 + 4); // earth_strike_1 is 25 ticks; no target, so no hitstop
+    let first = ticks_of(&w, "earth_strike_1");
+    steps(&mut w, first + 4); // no target, so no hitstop
     assert_eq!(current_action_name(&w, p), None, "stage 1 finished");
     press(&mut w, p, "strike", Vec2::new(1.0, 0.0));
     steps(&mut w, 1);
@@ -1348,16 +1388,26 @@ fn shipped_loadout_world(
 /// Returns the action names seen, in order.
 fn chain_to_finisher(w: &mut World, p: EntityId) -> Vec<String> {
     let mut seen: Vec<String> = Vec::new();
-    for i in 0..120 {
+    let mut after = 0; // ticks since the finisher ended: its wave and residue play out
+    for i in 0..900 {
         let at_finisher = seen.last().is_some_and(|n| n.ends_with("_3"));
         if !at_finisher && i % 2 == 0 {
             press(w, p, "strike", Vec2::new(1.0, 0.0));
         }
         w.step();
-        if let Some(n) = current_action_name(w, p) {
-            if seen.last() != Some(&n) {
-                seen.push(n);
+        match current_action_name(w, p) {
+            Some(n) => {
+                if seen.last() != Some(&n) {
+                    seen.push(n);
+                }
             }
+            None if at_finisher => {
+                after += 1;
+                if after >= 60 {
+                    break;
+                }
+            }
+            None => {}
         }
     }
     seen
@@ -1396,7 +1446,7 @@ fn shipped_fire_stage_two_sweeps_both_sides() {
         let a = Vec2::from_angle(70f32.to_radians()) * 100.0;
         let (mut w, p, d) = shipped_loadout_world(&[el], &[(a.x, a.y), (a.x, -a.y)]);
         let full = hp(&w, d[0]);
-        let stage2 = two_stage(&mut w, p, 9);
+        let stage2 = two_stage(&mut w, p, "fire_strike_1");
         assert_eq!(stage2, Some(format!("{el}_strike_2")));
         assert_eq!(full - hp(&w, d[0]), 14.0, "{el}: swept one side");
         assert_eq!(full - hp(&w, d[1]), 14.0, "{el}: and the other");
@@ -1546,7 +1596,7 @@ fn m61_control_casts_spawn_the_selected_fields() {
     ] {
         let (mut w, p, start, _) = shipped_strike_world(element, &[]);
         press(&mut w, p, "control", Vec2::new(1.0, 0.0));
-        steps(&mut w, 12);
+        run_out(&mut w, p);
         assert!(
             w.pack().phenomenon(field).is_some(),
             "{element} needs {field}"
@@ -1565,19 +1615,19 @@ fn m61_control_casts_spawn_the_selected_fields() {
 fn m61_rising_spring_draw_moves_the_cast_pool_without_carry() {
     let (mut w, p, _) = shipped_loadout_world(&["water", "air"], &[]);
     press(&mut w, p, "control", Vec2::new(0.5, 0.0));
-    steps(&mut w, 25);
+    run_out(&mut w, p);
     let def = w.pack().phenomenon("spring_pool").unwrap();
     let (id, field) = w.fields().iter().find(|(_, f)| f.def == def).unwrap();
     let original = field.pos;
 
     cmd(&mut w, p, CommandKind::SelectElement { index: 1 });
     press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
-    steps(&mut w, 25);
+    run_out(&mut w, p);
     assert_eq!(w.fields().get(id).unwrap().pos, original);
 
     cmd(&mut w, p, CommandKind::SelectElement { index: 0 });
     press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
-    steps(&mut w, 20);
+    run_out(&mut w, p);
     let drawn = w.fields().get(id).unwrap();
     assert_eq!(drawn.def, def);
     assert_eq!(drawn.credited, p);
@@ -1598,7 +1648,7 @@ fn m61_rising_spring_draw_moves_the_cast_pool_without_carry() {
 fn m61_flame_rampart_vents_and_uses_existing_reactions() {
     let (mut w, p, start, _) = shipped_strike_world("fire", &[]);
     press(&mut w, p, "control", Vec2::new(0.5, 0.0));
-    steps(&mut w, 25);
+    run_out(&mut w, p);
     let pos = start + Vec2::new(120.0, 0.0);
     let rampart = w.pack().phenomenon("flame_rampart").unwrap();
     let (id, field) = w.fields().iter().find(|(_, f)| f.def == rampart).unwrap();
@@ -1615,13 +1665,13 @@ fn m61_flame_rampart_vents_and_uses_existing_reactions() {
     w.end_field(wet, true);
 
     press(&mut w, p, "manipulate", Vec2::new(1.0, 0.0));
-    steps(&mut w, 10);
+    run_out(&mut w, p);
     assert!(w.fields().get(id).is_none(), "Vent consumed the curtain");
 
     let fault = put(&mut w, "fault_line", pos.x, pos.y, Origin::ENVIRONMENT);
     steps(&mut w, 23);
     press(&mut w, p, "control", Vec2::new(0.5, 0.0));
-    steps(&mut w, 10);
+    run_out(&mut w, p);
     assert_eq!(
         w.fields().get(fault).unwrap().def,
         w.pack().phenomenon("magma_seam").unwrap()
@@ -1639,7 +1689,7 @@ fn m61_control_fields_expire_and_respect_the_field_cap() {
         let (mut w, p, _, _) = shipped_strike_world(element, &[]);
         let aim = Vec2::new(1.0, 0.0);
         press(&mut w, p, "control", aim);
-        steps(&mut w, 12);
+        run_out(&mut w, p);
         let def = w.pack().phenomenon(name).unwrap();
         let (id, field) = w.fields().iter().find(|(_, f)| f.def == def).unwrap();
         assert_eq!(field.remaining + field.age, lifetime);
@@ -1651,7 +1701,7 @@ fn m61_control_fields_expire_and_respect_the_field_cap() {
             put(&mut w, "crosswind", 200.0, 200.0, Origin::ENVIRONMENT);
         }
         press(&mut w, p, "control", aim);
-        steps(&mut w, 12);
+        run_out(&mut w, p);
         assert!(fields_named(&w, name).is_empty());
     }
 }
@@ -1661,7 +1711,7 @@ fn m61_control_fields_expire_and_respect_the_field_cap() {
 fn stone_bastion_world() -> (World, EntityId, Vec2) {
     let (mut w, p, start, _) = shipped_strike_world("earth", &[]);
     press(&mut w, p, "control", Vec2::new(1.0, 0.0));
-    steps(&mut w, 12);
+    run_out(&mut w, p);
     assert_eq!(
         fields_named(&w, "stone_bastion"),
         [start + Vec2::new(150.0, 0.0)]
@@ -1793,12 +1843,12 @@ fn solid_phenomena_reject_movement() {
 fn stone_bastion_rises_and_moves_enemies_to_the_far_side() {
     let (mut w, p, start, _) = shipped_strike_world("earth", &[]);
     press(&mut w, p, "control", Vec2::new(1.0, 0.0));
-    steps(&mut w, 8);
+    steps(&mut w, 20); // before the cast lands (contact 28)
     assert!(fields_named(&w, "stone_bastion").is_empty());
     // On the axis, on the caster's side, and on the far side of where the wall will rise.
     let swarms = [(150.0, 0.0), (130.0, 30.0), (170.0, -50.0)]
         .map(|(dx, dy)| spawn(&mut w, "swarm", start.x + dx, start.y + dy));
-    for _ in 0..6 {
+    for _ in 0..20 {
         w.step();
         if !fields_named(&w, "stone_bastion").is_empty() {
             break;
@@ -1840,7 +1890,7 @@ fn own_fire_wave_stops_at_stone_bastion() {
     let (mut w, p, dummies) = shipped_loadout_world(&["earth", "fire"], &[(360.0, 0.0)]);
     let target_hp = hp(&w, dummies[0]);
     press(&mut w, p, "control", Vec2::new(1.0, 0.0));
-    steps(&mut w, 12);
+    run_out(&mut w, p);
     assert_eq!(fields_named(&w, "stone_bastion").len(), 1);
     cmd(&mut w, p, CommandKind::SelectElement { index: 1 });
     let seen = chain_to_finisher(&mut w, p);
@@ -1882,7 +1932,7 @@ fn a_rising_wall_never_moves_enemies_through_a_map_wall() {
     let p = w.spawn_actor(pack.archetype("player").unwrap(), Vec2::new(600.0, 380.0));
     w.set_loadout(p, &[pack.element("earth").unwrap()]);
     press(&mut w, p, "control", Vec2::new(0.0, 1.0));
-    steps(&mut w, 8);
+    run_out(&mut w, p);
     let swarm = spawn(&mut w, "swarm", 640.0, 492.0);
     for _ in 0..6 {
         w.step();
@@ -1929,7 +1979,7 @@ fn at(deg: f32, dist: f32) -> (f32, f32) {
 fn water_strikes_sweep_left_to_right_then_back() {
     // ±60° at 100 px: inside W01's sweep and W02's return; left is -60.
     let (mut w, p, d) = shipped_loadout_world(&["water"], &[at(-60.0, 100.0), at(60.0, 100.0)]);
-    let hits = strike_hit_ticks(&mut w, p, &d, 30);
+    let hits = strike_hit_ticks(&mut w, p, &d, 100);
     let (left, right) = (&hits[0], &hits[1]);
     assert!(
         left.len() >= 2 && right.len() >= 2,
@@ -1954,7 +2004,7 @@ fn water_finisher_breaks_as_a_broad_crest() {
 fn earth_second_strike_slides_a_slab_left_to_right() {
     // (120, ±90): beside the old remote circle at 170, inside the sliding slab.
     let (mut w, p, d) = shipped_loadout_world(&["earth"], &[(120.0, -90.0), (120.0, 90.0)]);
-    let hits = strike_hit_ticks(&mut w, p, &d, 40);
+    let hits = strike_hit_ticks(&mut w, p, &d, 80);
     assert_eq!(
         (hits[0].len(), hits[1].len()),
         (1, 1),
@@ -1983,7 +2033,7 @@ fn air_second_strike_is_a_radial_dome() {
     // Behind the caster: no A01 sweep reaches it; the dome does, once.
     let (mut w, p, d) = shipped_loadout_world(&["air"], &[(-150.0, 0.0)]);
     let full = hp(&w, d[0]);
-    let hits = strike_hit_ticks(&mut w, p, &d, 24);
+    let hits = strike_hit_ticks(&mut w, p, &d, 80);
     assert_eq!(hits[0].len(), 1, "{hits:?}");
     assert_eq!(full - hp(&w, d[0]), 10.0);
 }
@@ -2026,7 +2076,7 @@ fn air_cyclone_travels_along_the_aim_and_carries_enemies() {
     let (mut w, p, start, _) = shipped_strike_world("air", &[]);
     let swarm = spawn(&mut w, "swarm", start.x + 260.0, start.y);
     press(&mut w, p, "control", Vec2::new(1.0, 0.0));
-    steps(&mut w, 8);
+    run_out(&mut w, p);
     let first = fields_named(&w, "cyclone");
     assert_eq!(first.len(), 1, "one cyclone");
     assert!((first[0].y - start.y).abs() < 1e-3 && first[0].x >= start.x + 80.0);
@@ -2097,8 +2147,8 @@ fn point_blank_finishers_never_reach_past_a_wall() {
         raise_wall(&mut w, c, 0.0, None);
         let far_surface = Vec2::new(c.x + 40.0 + 0.5, c.y);
         let mut launched = false;
-        for i in 0..120 {
-            if i % 2 == 0 && i < 60 {
+        for i in 0..140 {
+            if i % 2 == 0 && i < 110 {
                 press(&mut w, p, "strike", Vec2::new(1.0, 0.0));
             }
             w.step();
@@ -2134,8 +2184,8 @@ fn finisher_through_wall(element: &str, aim: Vec2, dist: f32, tilt: f32) -> f32 
     let behind = (40.0 + 18.0 + 1.0) / tilt.cos();
     let dummy = w.spawn_actor(w.pack().archetype("dummy").unwrap(), c + aim * behind);
     let before = hp(&w, dummy);
-    for i in 0..120 {
-        if i % 2 == 0 && i < 60 {
+    for i in 0..140 {
+        if i % 2 == 0 && i < 110 {
             press(&mut w, p, "strike", aim);
         }
         w.step();
@@ -2339,8 +2389,8 @@ fn point_blank_finishers_still_hit_between_caster_and_wall() {
             start + Vec2::new(85.0, 0.0),
         );
         let mut at_launch = None;
-        for i in 0..120 {
-            if i % 2 == 0 && i < 60 {
+        for i in 0..140 {
+            if i % 2 == 0 && i < 110 {
                 press(&mut w, p, "strike", Vec2::new(1.0, 0.0));
             }
             w.step();

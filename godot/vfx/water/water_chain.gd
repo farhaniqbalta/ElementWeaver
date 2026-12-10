@@ -9,6 +9,10 @@ extends RefCounted
 const CHAIN: Array[float] = [0.0, 14.0, 28.0]
 const FINISH: Array[float] = [30.0, 46.0, 118.0]
 const NAMES := ["water_strike_1", "water_strike_2", "water_strike_3"]
+## Each stage's contact in the lab timeline (ticks after its CHAIN start): the lead-in is
+## stretched onto the strike's windup from the pack, so the lab's contact lands on the core's.
+const LAB_CONTACT: Array[float] = [4.0, 4.0, 6.0]
+const TIMING := preload("res://vfx/action_timing.gd")
 
 var _active := false
 var _stage := 0 # 1..3 while a strike of this chain runs; 0 once the chain stopped
@@ -42,7 +46,7 @@ func step(action: String, t: int, tick: float, aim: Vector2, serial: int) -> Dic
 			_aim = aim
 		if aim != Vector2.ZERO:
 			_aim = aim # the core re-aims only during windup, so this follows the hit shapes
-		var target := CHAIN[n - 1] + t + frac
+		var target := CHAIN[n - 1] + lab_time(n, t + frac)
 		if n < 3:
 			target = minf(target, CHAIN[n]) # wait at the next stage's start
 		_clock = maxf(_clock, target) # never back, even through hitstop's repeated tick
@@ -57,3 +61,11 @@ func step(action: String, t: int, tick: float, aim: Vector2, serial: int) -> Dic
 		if _clock >= FINISH[_last - 1]:
 			_active = false
 	return {"active": _active, "clock": _clock, "last": _last, "first": _first, "aim": _aim, "started": started}
+
+
+## Lab ticks into stage n at the strike's action tick `at`: the lead-in scaled onto the pack's
+## windup, then the lab's own pace.
+static func lab_time(n: int, at: float) -> float:
+	var w := float(TIMING.windup(NAMES[n - 1]))
+	var c := LAB_CONTACT[n - 1]
+	return at * c / w if w > 0.0 and at < w else c + at - w

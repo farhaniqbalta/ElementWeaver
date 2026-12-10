@@ -82,6 +82,12 @@ var water_vfx := not ("--no-water-vfx" in OS.get_cmdline_user_args())
 var earth_vfx := not ("--no-earth-vfx" in OS.get_cmdline_user_args())
 # Air lab effects (design 2026-12-05-air-vfx) on the same overlay; off with --no-air-vfx.
 var air_vfx := not ("--no-air-vfx" in OS.get_cmdline_user_args())
+var character_model := not ("--no-character" in OS.get_cmdline_user_args()) # the player's 3D character (M6.4a)
+var character_view: CanvasLayer
+var anim_logic := preload("res://character/anim_logic.gd").new()
+var character_serial := -1
+var character_index := -1 # pawn instance drawn as the 3D character this frame, -1 none
+var character_foot := Vector2.ZERO
 # Fire 14-17 lab effects over every Fire move (presentation only); off with --no-fire-vfx.
 var fire_vfx := not ("--no-fire-vfx" in OS.get_cmdline_user_args())
 var water_view: CanvasLayer
@@ -265,6 +271,9 @@ func _ready() -> void:
 	if ARENA_ON:
 		fixtures.append("bench_meadow_swarm")
 	pressures = sim.pressure_names()
+	if character_model:
+		character_view = preload("res://character/character_view.gd").new()
+		add_child(character_view) # under the effects layer, over the 2D world
 	if water_vfx or earth_vfx or air_vfx or fire_vfx:
 		water_view = preload("res://vfx/water/water_view.gd").new()
 		add_child(water_view) # before the UI layer: drawn under the HUD
@@ -410,9 +419,9 @@ func _update_lift() -> void:
 		if Vector2i(last_ints[o], last_ints[o + 1]) != player_key:
 			continue
 		var t := last_ints[o + 8]
-		if last_ints[o + 6] >= 0 and t < EARTH_FX.LEAP_LAND and sim.action_name(last_ints[o + 6]) == "earth_dodge":
+		if last_ints[o + 6] >= 0 and t < EARTH_FX.leap_land() and sim.action_name(last_ints[o + 6]) == "earth_dodge":
 			lifted = i
-			lift = LEAP.lift((t + 1.0) / EARTH_FX.LEAP_LAND) * LEAP_PEAK
+			lift = LEAP.lift((t + 1.0) / EARTH_FX.leap_land()) * LEAP_PEAK
 		break
 	pawn_material.set_shader_parameter("lifted", lifted)
 	pawn_material.set_shader_parameter("lift", lift)
@@ -420,12 +429,50 @@ func _update_lift() -> void:
 
 ## Placeholder field styles from phenomenon tags (presentation data, not gameplay):
 ## hot = orange jagged edge, hot + wet = pale puffs, wet = blue ripple.
+## Poses the player's 3D character from the snapshot: the core's action, phase and tick pick the clip
+## (anim_logic.gd); nothing here feeds back into the simulation. Without the rig the disc stays.
+func _update_character(events: PackedInt32Array) -> void:
+	var shown: bool = character_view != null and character_view.available
+	pawn_material.set_shader_parameter("hidden_body", -1)
+	character_index = -1
+	if character_view != null:
+		character_view.set_shown(shown and _pose_player(events)) # changes only when the player comes or goes
+
+
+## Poses the rig on the player's row; false when the player's entity is not in the snapshot.
+func _pose_player(events: PackedInt32Array) -> bool:
+	for o in range(0, events.size(), EVENT_STRIDE):
+		if events[o] == EV_ACTION_STARTED and Vector2i(events[o + 1], events[o + 2]) == player_key:
+			character_serial = events[o + 5]
+	for i in last_ints.size() / INT_STRIDE:
+		var o := i * INT_STRIDE
+		if Vector2i(last_ints[o], last_ints[o + 1]) != player_key:
+			continue
+		var f := i * FLOAT_STRIDE
+		var facing := last_floats[f + 6]
+		var vel := Vector2(last_floats[f + 4], last_floats[f + 5])
+		var action := ""
+		if last_ints[o + 6] >= 0:
+			action = sim.action_name(last_ints[o + 6])
+		var pick: Dictionary = anim_logic.pick({"action": action, "phase": last_ints[o + 7], "t": last_ints[o + 8],
+			"speed": vel.length(), "dir": anim_logic.dodge_dir(vel, facing), "serial": character_serial,
+			"ct": sim.player_channel_ticks(), "tick": sim.tick() + water_tick_frac})
+		camera.force_update_scroll()
+		character_view.sync_camera(get_viewport().get_canvas_transform() * transform, get_viewport_rect().size, get_window().size)
+		var at := Vector2(last_floats[f + 2], last_floats[f + 3]).lerp(Vector2(last_floats[f], last_floats[f + 1]), water_tick_frac)
+		character_view.place(at, facing)
+		character_view.show_pose(pick.clip, pick.seconds)
+		pawn_material.set_shader_parameter("hidden_body", i)
+		character_index = i
+		character_foot = at
+		return true
+	return false
+
+
 ## Feeds the player's current action to the Water 08 driver and draws the effect.
 func _update_water(delta: float, events := PackedInt32Array()) -> void:
 	if water_view == null:
 		return
-	# The bridge clock's sub-tick position, mirrored here: smooth water on 120 Hz.
-	water_tick_frac = clampf(water_tick_frac + delta * 60.0 - last_ticks, 0.0, 0.999)
 	var action := ""
 	var phase := 0
 	var t := 0
@@ -467,7 +514,8 @@ func _update_water(delta: float, events := PackedInt32Array()) -> void:
 	if fire_vfx:
 		water_view.show_fire(feedback.fields, field_names, player, tick)
 	if water_view.raised_live():
-		water_view.show_pawns(pawn_buffer, MM_STRIDE, lifted, lift)
+		water_view.show_pawns(pawn_buffer, MM_STRIDE, lifted, lift, character_index)
+		water_view.show_character(character_view.viewport.get_texture() if character_index >= 0 else null, character_foot)
 
 
 ## The core's decisions the VFX drivers follow (contract v9), read once from this frame's
@@ -634,6 +682,8 @@ func _cycle_pressure() -> void:
 
 
 func _after_world_change() -> void:
+	anim_logic.reset() # a new world's serials and ticks restart: no chain or clock carries over
+	character_serial = -1
 	if water_view != null: # the new world's tick restarts at 0: no effect may carry over
 		water_chain = preload("res://vfx/water/water_chain.gd").new()
 		water_view.reset()
@@ -785,6 +835,8 @@ func _process(delta: float) -> void:
 	if arena_view != null and arena_view.active:
 		camera.force_update_scroll()
 		arena_view.sync_camera(get_viewport().get_canvas_transform() * transform, get_viewport_rect().size, get_window().size)
+	water_tick_frac = clampf(water_tick_frac + delta * 60.0 - last_ticks, 0.0, 0.999) # the bridge clock's sub-tick position, mirrored
+	_update_character(events)
 	_update_water(delta, events)
 	_bench_tick(delta, events.size() / EVENT_STRIDE)
 	queue_redraw()
@@ -1221,6 +1273,8 @@ func _update_cover_mask() -> void:
 	pawn_material.set_shader_parameter("cover_bounds", ImageTexture.create_from_image(bounds))
 	if water_view != null:
 		water_view.set_cover(colliders, WALL_HEIGHT, pillar_height)
+	if character_view != null:
+		character_view.set_cover(colliders, WALL_HEIGHT, pillar_height)
 
 
 func _draw_upright_at(at: Vector2) -> void:

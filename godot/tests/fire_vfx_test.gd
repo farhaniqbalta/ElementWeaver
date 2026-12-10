@@ -164,7 +164,7 @@ var _ser := 0 # the core's action-instance serial (contract v9)
 
 
 func _player(action: String, t: int, pos := Vector2(300, 200), aim := Vector2.RIGHT, prev := Vector2.ZERO, manips := [], spawned := {}) -> Dictionary:
-	return {"action": action, "t": t, "pos": pos, "prev": pos if prev == Vector2.ZERO else prev, "aim": aim, "aim_point": pos + aim * 200.0,
+	return {"action": action, "t": t, "phase": _phase(action, t), "pos": pos, "prev": pos if prev == Vector2.ZERO else prev, "aim": aim, "aim_point": pos + aim * 200.0,
 		"serial": _ser if action != "idle" else -1, "manips": manips, "spawned": spawned, "ended": {}}
 
 
@@ -255,20 +255,24 @@ func _check_actions() -> void:
 	_idle(fx, 40, wave)
 	var end := _px(fx.flame.last_bloom)
 	_expect(end.distance_to(Vector2(300 + 130 + 8 * 35, 200)) < 40.0, "F03 blooms where the wave ends (%s)" % end)
-	# Heavy: gathers from tick 0, streams along the aim from 8, ends with Active (16).
+	# Heavy: gathers from tick 0, streams along the aim from its windup, held on its channel tick
+	# while the core keeps it active, ends when the core moves it to recovery (timing from the pack).
+	var timing := preload("res://vfx/action_timing.gd")
+	var hw: int = timing.windup("fire_strike_heavy")
+	var he: int = timing.active_end("fire_strike_heavy")
 	fx.reset()
-	_run(fx, "fire_strike_heavy", 0, 7, Vector2(0, 0), Vector2.UP)
+	_run(fx, "fire_strike_heavy", 0, hw - 1, Vector2(0, 0), Vector2.UP)
 	_expect(fx.effects.has("breath") and fx.effects.breath.node._state == fx.effects.breath.node.GATHER, "the heavy gathers")
-	_run(fx, "fire_strike_heavy", 8, 14, Vector2(0, 0), Vector2.UP)
+	_run(fx, "fire_strike_heavy", hw, he - 2, Vector2(0, 0), Vector2.UP)
 	var ahead := 0
 	for f in fx.flame.flames:
 		ahead += 1 if f.p.z < -0.5 else 0
 	_expect(fx.effects.breath.node._state == fx.effects.breath.node.LIVE and ahead > 50, "the torrent streams along the aim (%d)" % ahead)
-	for i in 20: # held: the core pins t
+	for i in 120: # held: the core pins t on the channel tick, still active
 		_tick += 1.0
-		fx.update(PackedFloat32Array(), NAMES, _player("fire_strike_heavy", 15, Vector2.ZERO, Vector2.UP), _tick)
-	_expect(fx.effects.has("breath"), "a held channel keeps streaming")
-	_run(fx, "fire_strike_heavy", 16, 16, Vector2(0, 0), Vector2.UP)
+		fx.update(PackedFloat32Array(), NAMES, _player("fire_strike_heavy", he - 1, Vector2.ZERO, Vector2.UP), _tick)
+	_expect(fx.effects.has("breath") and fx.effects.breath.node._state == fx.effects.breath.node.LIVE, "a held channel keeps streaming (2 s past the old cut-off)")
+	_run(fx, "fire_strike_heavy", he, he, Vector2(0, 0), Vector2.UP)
 	_expect(not fx.effects.has("breath"), "the torrent ends with Active")
 	# Dodge: jets opposite the travel from tick 0, cut at the lunge's end (8).
 	fx.reset()
@@ -360,7 +364,7 @@ func _check_fields() -> void:
 	# Select S2: the core picks the source near the aim point, far from the player.
 	fx.reset()
 	_ser += 1
-	var far := {"action": "fire_vent", "t": 0, "pos": Vector2(0, 200), "prev": Vector2(0, 200), "aim": Vector2.RIGHT, "aim_point": Vector2(450, 200),
+	var far := {"action": "fire_vent", "t": 0, "phase": 1, "pos": Vector2(0, 200), "prev": Vector2(0, 200), "aim": Vector2.RIGHT, "aim_point": Vector2(450, 200),
 		"serial": _ser, "manips": [], "spawned": {}, "ended": {}}
 	for t in 5:
 		far.t = t
@@ -405,3 +409,14 @@ func _check_fields() -> void:
 		_frame_of(fx, PackedFloat32Array())
 	_expect(not fx.flame.live() and fx.effects.is_empty(), "the front burns out after its field")
 	fx.get_parent().free()
+
+
+## The core's phase at action tick t (1 windup, 2 active, 3 recovery), from the pack; a held channel
+## stays on its last active tick, so a test holding one passes that tick.
+func _phase(action: String, t: int) -> int:
+	if action == "":
+		return 0
+	var timing := preload("res://vfx/action_timing.gd")
+	if t < timing.windup(action):
+		return 1
+	return 2 if t < timing.active_end(action) else 3

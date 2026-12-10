@@ -373,16 +373,6 @@ fn carried_piercing_wave_does_not_rehit_what_it_already_hit() {
         credited: p,
         lineage: 0,
     };
-    let def = pack.phenomenon("fire_wave").unwrap();
-    let wave = w
-        .spawn_field(def, start + Vec2::new(120.0, 0.0), o)
-        .unwrap(); // stationary, on the dummy
-    let full = w.entity(dummy).unwrap().health;
-    for _ in 0..10 {
-        w.step();
-    }
-    let once = full - w.entity(dummy).unwrap().health;
-    assert_eq!(once, 18, "a lingering wave hits once");
     // Carry it along +x while it still overlaps the dummy.
     let slot = pack.slot("manipulate").unwrap();
     let tick = w.tick();
@@ -395,8 +385,21 @@ fn carried_piercing_wave_does_not_rehit_what_it_already_hit() {
             aim_y: 0.0,
         },
     });
+    for _ in 0..16 {
+        w.step(); // the carry lands at tick 28 of its animation (was 4); spawn the wave just before
+    }
+    let def = pack.phenomenon("fire_wave").unwrap();
+    let wave = w
+        .spawn_field(def, start + Vec2::new(120.0, 0.0), o)
+        .unwrap(); // stationary, on the dummy
+    let full = w.entity(dummy).unwrap().health;
+    for _ in 0..10 {
+        w.step();
+    }
+    let once = full - w.entity(dummy).unwrap().health;
+    assert_eq!(once, 18, "a lingering wave hits once");
     let mut carried = false;
-    for _ in 0..12 {
+    for _ in 0..20 {
         w.step();
         carried |= w.fields().get(wave).is_some_and(|f| f.vel.length() > 100.0);
     }

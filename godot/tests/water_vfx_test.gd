@@ -122,6 +122,15 @@ func _check_chain() -> bool:
 	ok = _expect(states[30].last == 3, "full chain keeps last 3") and ok
 	ok = _expect(states[0].started and not states[13].started, "one start per combo") and ok
 	ok = _expect(not states[-1].active, "full chain ends") and ok
+	# Contact: each strike's lab contact lands on its pack windup (W03's wave on the core's spawn).
+	var timing := preload("res://vfx/action_timing.gd")
+	for n in [1, 2, 3]:
+		var w: int = timing.windup("water_strike_%d" % n)
+		c = Chain.new()
+		states = _feed(c, _strike(n, 0, w), 0)
+		var want: float = Chain.CHAIN[n - 1] + Chain.LAB_CONTACT[n - 1]
+		ok = _expect(is_equal_approx(states[-1].clock, want), "W0%d contact on its windup tick %d (%s, want %s)" % [n, w, states[-1].clock, want]) and ok
+	ok = _expect(is_equal_approx(Chain.CHAIN[2] + Chain.LAB_CONTACT[2], load("res://vfx/water/water_fx.gd").SPAWN), "W03 contact is the tide wave's lab spawn") and ok
 	# Stop after strike 1: dissolves through finish(1) = 30.
 	c = Chain.new()
 	states = _feed(c, _strike(1, 0, 17) + _idle(40), 0)
@@ -323,17 +332,18 @@ func _check_fields() -> bool:
 	view.show_fields(PackedFloat32Array(), NAMES, IDLE, float(tick + 1))
 	view.show_fields(PackedFloat32Array(), NAMES, IDLE, float(tick + 100))
 	# Draw with nothing to draw: the pulse at the aim point, then gone.
-	for t in range(0, 70):
-		var none := [{"serial": 43, "verb": 1, "source": Vector2i(-1, -1), "pos": dest}] if t == 6 else []
-		view.show_fields(PackedFloat32Array(), NAMES, _cast("water_draw" if t < 20 else "", t, dest, 43, none), 300.0 + t)
-		if t == 10:
+	var dw: int = preload("res://vfx/action_timing.gd").windup("water_draw") # the core's empty-Draw event tick
+	for t in range(0, dw + 64):
+		var none := [{"serial": 43, "verb": 1, "source": Vector2i(-1, -1), "pos": dest}] if t == dw else []
+		view.show_fields(PackedFloat32Array(), NAMES, _cast("water_draw" if t < dw + 14 else "", t, dest, 43, none), 300.0 + t)
+		if t == dw + 4:
 			ok = _expect(view.field_count() == 1, "empty Draw shows a pulse") and ok
 			var pulse: Node3D = view.field_effect("pulse")
 			ok = _expect(pulse != null and Vector2(pulse.position.x, pulse.position.z).distance_to(dest / 64.0) < 0.02, "pulse at the aim point") and ok
 	ok = _expect(view.field_count() == 0, "pulse ends (%d)" % view.field_count()) and ok
 	# Ult: gathers over the aim point in the windup, then binds the torrent.
 	var aim := Vector2(1400, 900)
-	view.show_fields(PackedFloat32Array(), NAMES, _cast("ult_water", 10, aim, 44), 400.0)
+	view.show_fields(PackedFloat32Array(), NAMES, _cast("ult_water", 10, aim, 44), 300.0 + dw + 64)
 	ok = _expect(view.field_count() == 1, "ult windup gathers") and ok
 	var storms: Array = view.storms()
 	if storms.size() == 1:
@@ -343,7 +353,7 @@ func _check_fields() -> bool:
 	var live := _rec(9, 3, torrent, 200, 521, false, Vector2.INF, 300.0)
 	live.append_array(_rec(10, 1, Vector2(1580, 905), 20, 250, false, Vector2.INF, 70.0))
 	live.append_array(_rec(11, 1, Vector2(1300, 905), 20, 250, true, Vector2(1296, 905), 70.0))
-	view.show_fields(live, NAMES, _cast("ult_water", 26, aim, 44), 401.0)
+	view.show_fields(live, NAMES, _cast("ult_water", preload("res://vfx/action_timing.gd").windup("ult_water"), aim, 44), 301.0 + dw + 64)
 	storms = view.storms()
 	ok = _expect(storms.size() == 1, "one storm after the torrent spawns (%d)" % storms.size()) and ok
 	if storms.size() == 1:

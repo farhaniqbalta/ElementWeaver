@@ -138,7 +138,9 @@ fn run(case: Case, ticks: u64) -> Tally {
                         .filter(|(id, _)| *id != p)
                         .map(|(_, e)| e.pos - me)
                         .min_by(|a, b| a.length().total_cmp(&b.length()));
-                    let dir = near.filter(|d| d.length() > 1.0).map_or(turn, |d| d * (1.0 / d.length()));
+                    let dir = near
+                        .filter(|d| d.length() > 1.0)
+                        .map_or(turn, |d| d * (1.0 / d.length()));
                     let aim = CommandKind::SlotPress {
                         slot,
                         aim_x: dir.x,

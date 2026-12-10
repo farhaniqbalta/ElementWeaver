@@ -1,13 +1,17 @@
 extends RefCounted
 ## Chooses the player's clip and clip time from the snapshot (M6.4a). Pure logic, no nodes.
-## Time is the core's own action tick / 60: the tick holds during hit-stop, so the pose does too.
-## state: {action: String ("" none), phase: 0-3, t: action_tick, speed: px/s, dir: forward|back|left|right
-## (dodges), serial: action instance, element: String (the dodge shared by fire and neutral is "dodge")}.
+## Time is the core's own action tick / 60: the tick holds during hit-stop, so the pose does too. A held
+## channel pins the tick; its time runs on through ct, the core's channel ticks (frozen by hitstop too).
+## Guard and run run on game ticks (the snapshot's tick), so pause holds them.
+## state: {action: String ("" none), phase: 0-3, t: action_tick, ct: channel ticks, speed: px/s,
+## dir: forward|back|left|right (dodges), serial: action instance, tick: game tick (float)}.
 
 const TICK := 1.0 / 60.0
 const GUARD := "guard"
 const LOCOMOTION_CLIP := "run"
 const LOCOMOTION_SPEED_MIN := 25.0 # px/s
+const RUN_SPEED := 220.0 # px/s the run cycle is authored for: faster or slower moves play it faster or slower
+const MAX_STEP := 10.0 # game ticks one frame may advance the idle clocks
 
 ## action name -> clip (single clip played from the action's first tick).
 const SINGLE := {
@@ -37,6 +41,22 @@ var _serial := -1
 var _recovery_from := 0
 var _last_action := ""
 var _last_ended := ""
+var _dir := "" # the current dodge's direction, set by its first motion
+var _tick := -1.0 # the last game tick seen
+var _guard_clock := 0.0
+var _run_clock := 0.0
+
+
+## Forget everything: a new world (encounter restart, map switch, sandbox) starts cold.
+func reset() -> void:
+	_serial = -1
+	_recovery_from = 0
+	_last_action = ""
+	_last_ended = ""
+	_dir = ""
+	_tick = -1.0
+	_guard_clock = 0.0
+	_run_clock = 0.0
 
 
 ## Which of a dodge's four clips: the lunge's direction against the facing (character-left is
@@ -55,16 +75,24 @@ static func dodge_dir(vel: Vector2, facing: float) -> String:
 
 func pick(s: Dictionary) -> Dictionary:
 	var action: String = s.action
+	var tick: float = s.get("tick", 0.0)
+	var dt := 0.0 if _tick < 0.0 else clampf(tick - _tick, 0.0, MAX_STEP) * TICK
+	_tick = tick
 	if action == "":
 		if _last_action != "":
 			_last_ended = _last_action
 			_last_action = ""
 		_serial = -1
-		var moving: bool = s.speed >= LOCOMOTION_SPEED_MIN
-		return {"clip": LOCOMOTION_CLIP if moving else GUARD, "seconds": 0.0}
+		if s.speed >= LOCOMOTION_SPEED_MIN:
+			_run_clock += dt * s.speed / RUN_SPEED
+			return {"clip": LOCOMOTION_CLIP, "seconds": _run_clock}
+		_run_clock = 0.0
+		_guard_clock += dt
+		return {"clip": GUARD, "seconds": _guard_clock}
 	if s.serial != _serial:
 		_serial = s.serial
 		_recovery_from = 0
+		_dir = ""
 		if action != _last_action:
 			_last_ended = _last_action if _last_action != "" else _last_ended
 		_last_action = action
@@ -75,11 +103,14 @@ func pick(s: Dictionary) -> Dictionary:
 			if _recovery_from == 0:
 				_recovery_from = maxi(t, 1)
 			return {"clip": c[2], "seconds": (t - _recovery_from) * TICK}
-		if t < c[3]:
-			return {"clip": c[0], "seconds": t * TICK}
-		return {"clip": c[1], "seconds": fposmod((t - c[3]) * TICK, c[4] * TICK)}
+		var held: int = t + s.get("ct", 0) # the channel's elapsed ticks: t is pinned while it is held
+		if held < c[3]:
+			return {"clip": c[0], "seconds": held * TICK}
+		return {"clip": c[1], "seconds": fposmod((held - c[3]) * TICK, c[4] * TICK)}
 	if DODGES.has(action):
-		return {"clip": "%s_%s" % [DODGES[action], s.dir if s.dir != "" else "forward"], "seconds": t * TICK}
+		if _dir == "" and s.speed >= 1.0:
+			_dir = s.dir # steering mid-dodge never swaps the clip
+		return {"clip": "%s_%s" % [DODGES[action], _dir if _dir != "" else "forward"], "seconds": t * TICK}
 	if AFTER_END.has(action) and _last_ended == AFTER_END[action][0]:
 		return {"clip": AFTER_END[action][1], "seconds": t * TICK}
 	return {"clip": SINGLE.get(action, GUARD), "seconds": t * TICK if SINGLE.has(action) else 0.0}

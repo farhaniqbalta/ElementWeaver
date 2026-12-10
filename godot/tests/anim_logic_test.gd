@@ -37,9 +37,9 @@ func _initialize() -> void:
 	# A cancel (new serial) starts the next clip at its own beginning, not the old action's tick.
 	c = L.pick(_s("dodge", 1, 0, 0, "forward", 6, "fire"))
 	_expect(c.clip == "fd01_forward" and c.seconds == 0.0, "fire dodge plays fd01 in its direction from 0")
-	c = L.pick(_s("earth_dodge", 1, 3, 0, "left", 7))
+	c = L.pick(_s("earth_dodge", 1, 3, 300, "left", 7))
 	_expect(c.clip == "ed01_left", "earth dodge plays ed01 left")
-	c = L.pick(_s("water_dodge", 2, 3, 0, "back", 8))
+	c = L.pick(_s("water_dodge", 2, 3, 300, "back", 8))
 	_expect(c.clip == "wd01_back", "water dodge plays wd01 back")
 	# Strike 1 right after strike 3 uses the chain-end variant where the kit has one.
 	L = Logic.new()
@@ -58,6 +58,45 @@ func _initialize() -> void:
 	# An action with no clip (placeholder, enemy action) never T-poses.
 	c = L.pick(_s("spit", 1, 4, 0, "", 30))
 	_expect(c.clip == "guard", "unmapped action falls back to guard")
+	# Held channel: the core pins t on the channel tick and counts ct; the pose runs on with t + ct,
+	# into the loop, held by hitstop (same ct), and the out clip starts at the release.
+	L = Logic.new()
+	var pin := 14 + 8 - 1 # fire_strike_heavy channel tick (windup + active - 1)
+	c = L.pick(_s("fire_strike_heavy", 2, pin, 0, "", 40, "", 0))
+	_expect(c.clip == "fh01_in" and is_equal_approx(c.seconds, pin / 60.0), "held: in clip up to the pin")
+	c = L.pick(_s("fire_strike_heavy", 2, pin, 0, "", 40, "", 30))
+	_expect(c.clip == "fh01_loop" and is_equal_approx(c.seconds, (pin + 30 - 24) / 60.0), "held: the channel clock carries into the loop (%s %.3f)" % [c.clip, c.seconds])
+	var held: Dictionary = L.pick(_s("fire_strike_heavy", 2, pin, 0, "", 40, "", 30))
+	_expect(held.seconds == c.seconds, "hitstop or pause (same ct) holds the loop")
+	c = L.pick(_s("fire_strike_heavy", 3, pin + 1, 0, "", 40, "", 30))
+	_expect(c.clip == "fh01_out" and is_equal_approx(c.seconds, 0.0), "release starts the out clip")
+	# Idle and run clocks advance on game ticks (the snapshot's tick), so pause holds them.
+	L = Logic.new()
+	var i0: Dictionary = L.pick(_s("", 0, 0, 0, "", 0, "", 0, 100.0))
+	var i1: Dictionary = L.pick(_s("", 0, 0, 0, "", 0, "", 0, 110.0))
+	_expect(is_equal_approx(i1.seconds - i0.seconds, 10.0 / 60.0), "guard breathes with game time (%.3f)" % (i1.seconds - i0.seconds))
+	var i2: Dictionary = L.pick(_s("", 0, 0, 0, "", 0, "", 0, 110.0))
+	_expect(i2.seconds == i1.seconds, "paused: guard holds")
+	var r0: Dictionary = L.pick(_s("", 0, 0, Logic.RUN_SPEED, "", 0, "", 0, 200.0))
+	var r1: Dictionary = L.pick(_s("", 0, 0, Logic.RUN_SPEED, "", 0, "", 0, 210.0))
+	var r2: Dictionary = L.pick(_s("", 0, 0, Logic.RUN_SPEED / 2.0, "", 0, "", 0, 220.0))
+	_expect(r1.clip == "run" and is_equal_approx(r1.seconds - r0.seconds, 10.0 / 60.0), "run cycle advances at its authored speed")
+	_expect(is_equal_approx(r2.seconds - r1.seconds, 5.0 / 60.0), "half speed, half the cycle rate (%.3f)" % (r2.seconds - r1.seconds))
+	# Reset (world restart, map switch, sandbox): no memory of the old world's chain or clocks.
+	L.pick(_s("earth_strike_3", 1, 5, 0, "", 20))
+	L.pick(_s("", 0, 0, 0, "", 0))
+	L.reset()
+	c = L.pick(_s("earth_strike_1", 1, 2, 0, "", 21))
+	_expect(c.clip == "e01_stone_fist", "after reset, e01 starts cold (got %s)" % c.clip)
+	# A dodge keeps the direction it set off in for its whole instance.
+	L = Logic.new()
+	L.pick(_s("earth_dodge", 1, 0, 0, "forward", 50))
+	c = L.pick(_s("earth_dodge", 1, 1, 300, "left", 50))
+	_expect(c.clip == "ed01_left", "the dodge's direction is set by its first motion")
+	c = L.pick(_s("earth_dodge", 1, 6, 300, "right", 50))
+	_expect(c.clip == "ed01_left", "steering mid-dodge keeps the clip (got %s)" % c.clip)
+	c = L.pick(_s("earth_dodge", 1, 1, 300, "back", 51))
+	_expect(c.clip == "ed01_back", "a new dodge takes its own direction")
 	# Dodge direction against the facing (facing +x on the ground; character-left is -y there).
 	_expect(Logic.dodge_dir(Vector2(5, 0), 0.0) == "forward", "lunge along the facing is forward")
 	_expect(Logic.dodge_dir(Vector2(-5, 0), 0.0) == "back", "lunge against the facing is back")
@@ -68,8 +107,8 @@ func _initialize() -> void:
 	_done()
 
 
-func _s(action: String, phase: int, t: int, speed := 0.0, dir := "", serial := 0, element := "") -> Dictionary:
-	return {"action": action, "phase": phase, "t": t, "speed": speed, "dir": dir, "serial": serial, "element": element}
+func _s(action: String, phase: int, t: int, speed := 0.0, dir := "", serial := 0, element := "", ct := 0, tick := 0.0) -> Dictionary:
+	return {"action": action, "phase": phase, "t": t, "speed": speed, "dir": dir, "serial": serial, "element": element, "ct": ct, "tick": tick}
 
 
 func _expect(cond: bool, what: String) -> void:

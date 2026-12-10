@@ -82,6 +82,13 @@ static func _skeleton(n: Node) -> Skeleton3D:
 	return null
 
 
+## Show or hide the character; hidden, its viewport stops rendering.
+func set_shown(on: bool) -> void:
+	visible = on
+	if available:
+		viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+
+
 ## xform: world -> screen as the game draws it (canvas transform times the isometric view);
 ## visible: logical visible size; pixels: window size. Same projection as water_view.sync_camera.
 func sync_camera(xform: Transform2D, visible: Vector2, pixels: Vector2i) -> void:
@@ -108,10 +115,13 @@ func place(pos: Vector2, facing: float) -> void:
 	_rig.transform = Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.y)).scaled(Vector3.ONE * MODEL_SCALE), Vector3(pos.x / PX, 0.0, pos.y / PX)) # the rig faces +Z
 
 
-## Pose `clip` at `seconds` (clamped to its length; looping clips wrap).
+## Pose `clip` at `seconds` (clamped to its length; looping clips wrap). A clip the library lacks
+## plays the guard loop instead of leaving the last pose frozen.
 func show_pose(clip: String, seconds: float) -> void:
-	if _player == null or not _player.has_animation(clip):
+	if _player == null:
 		return
+	if not _player.has_animation(clip):
+		clip = "guard"
 	current_clip = clip
 	if _player.current_animation != clip:
 		_player.play(clip)

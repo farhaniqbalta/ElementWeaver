@@ -433,7 +433,7 @@ func _update_character(events: PackedInt32Array) -> void:
 	var shown: bool = character_view != null and character_view.available
 	pawn_material.set_shader_parameter("hidden_body", -1)
 	if character_view != null:
-		character_view.visible = false
+		character_view.set_shown(false) # shown again below while the player lives: no render meanwhile
 	if not shown:
 		return
 	for o in range(0, events.size(), EVENT_STRIDE):
@@ -450,9 +450,10 @@ func _update_character(events: PackedInt32Array) -> void:
 		if last_ints[o + 6] >= 0:
 			action = sim.action_name(last_ints[o + 6])
 		var pick: Dictionary = anim_logic.pick({"action": action, "phase": last_ints[o + 7], "t": last_ints[o + 8],
-			"speed": vel.length(), "dir": anim_logic.dodge_dir(vel, facing), "serial": character_serial})
+			"speed": vel.length(), "dir": anim_logic.dodge_dir(vel, facing), "serial": character_serial,
+			"ct": sim.player_channel_ticks(), "tick": sim.tick() + water_tick_frac})
 		camera.force_update_scroll()
-		character_view.visible = true
+		character_view.set_shown(true)
 		character_view.sync_camera(get_viewport().get_canvas_transform() * transform, get_viewport_rect().size, get_window().size)
 		var at := Vector2(last_floats[f + 2], last_floats[f + 3]).lerp(Vector2(last_floats[f], last_floats[f + 1]), water_tick_frac)
 		character_view.place(at, facing)
@@ -673,6 +674,8 @@ func _cycle_pressure() -> void:
 
 
 func _after_world_change() -> void:
+	anim_logic.reset() # a new world's serials and ticks restart: no chain or clock carries over
+	character_serial = -1
 	if water_view != null: # the new world's tick restarts at 0: no effect may carry over
 		water_chain = preload("res://vfx/water/water_chain.gd").new()
 		water_view.reset()

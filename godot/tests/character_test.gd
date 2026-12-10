@@ -11,7 +11,7 @@ const CORE := [
 	"e01_stone_fist", "e02_mountain_sweep", "e03_tectonic_overturn", "e04_stone_bastion", "e05_fault",
 	"e06_cataclysm", "eh01_monument_drive", "ed01_forward",
 	"a01_wind_sweep", "a02_air_dome", "a03_spiral_gale", "a04_wandering_cyclone", "a05_carry",
-	"a06_tempest", "ah01_in", "ah01_out", "guard",
+	"a06_tempest", "ah01_in", "ah01_out", "guard", "run",
 ]
 
 var ok := true
@@ -31,8 +31,8 @@ func _initialize() -> void:
 	for n in CORE:
 		_expect(lib.has_animation(n), "clip %s is in the library" % n)
 	for n in lib.get_animation_list():
-		if n == "guard":
-			_expect(lib.get_animation(n).loop_mode == Animation.LOOP_LINEAR, "guard loops")
+		if n == "guard" or n == "run":
+			_expect(lib.get_animation(n).loop_mode == Animation.LOOP_LINEAR, "%s loops" % n)
 		_expect(Lib.length_ticks(n) > 0, "%s has a length" % n)
 		var want: float = Lib.length_ticks(n) / 60.0
 		_expect(absf(lib.get_animation(n).length - want) < 1e-3, "%s length %.4f is %d ticks" % [n, lib.get_animation(n).length, Lib.length_ticks(n)])
@@ -76,6 +76,8 @@ func _view_checks() -> void:
 	_expect(is_equal_approx(view._rig.transform.basis.get_scale().y, View.MODEL_SCALE), "the rig is drawn at MODEL_SCALE")
 	view.show_pose("f01_flame_fist", 0.2)
 	_expect(view.current_clip == "f01_flame_fist", "show_pose selects the clip")
+	view.show_pose("no_such_clip", 0.5)
+	_expect(view.current_clip == "guard", "a missing clip falls back to guard, never a frozen or T pose (got %s)" % view.current_clip)
 	# A missing rig falls back quietly (the disc stays).
 	var bad = View.new()
 	bad.rig_path = "res://character/rig/missing.gltf"

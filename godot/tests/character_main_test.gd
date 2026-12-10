@@ -36,6 +36,27 @@ func _initialize() -> void:
 	_expect(clip == "f01_flame_fist", "a strike plays Flame Fist (%s)" % clip)
 	await _frames(90)
 	_expect(v.current_clip == "guard", "back to guard after the chain window (%s)" % v.current_clip)
+	# A held heavy (Dragon's Breath): the core pins its action tick, the channel clock keeps the
+	# loop moving; the release plays the out clip.
+	main.sim.submit_slot_press(_slot("strike"), Vector2(1, 0))
+	await _frames(100)
+	var at0: float = v._player.current_animation_position
+	await _frames(10)
+	_expect(v.current_clip == "fh01_loop", "a held heavy loops (%s)" % v.current_clip)
+	_expect(not is_equal_approx(v._player.current_animation_position, at0), "the held loop keeps moving (%.3f)" % at0)
+	main.sim.submit_slot_release(_slot("strike"))
+	var out := false
+	for i in 12:
+		await process_frame
+		out = out or v.current_clip == "fh01_out"
+	_expect(out, "the release plays the out clip")
+	# A world change forgets the old world's animation state.
+	main._stop()
+	_expect(main.anim_logic._serial == -1 and main.anim_logic._last_ended == "" and main.character_serial == -1, "a world change resets the animation state")
+	v.set_shown(false)
+	_expect(v.viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED, "a hidden character renders nothing")
+	await _frames(2)
+	_expect(v.visible and v.viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS, "shown again while the player lives")
 	_done()
 
 

@@ -7,6 +7,7 @@ const KITS := [
 	preload("res://character/water/water_kit.gd"),
 	preload("res://character/earth/earth_kit.gd"),
 	preload("res://character/air/air_kit.gd"),
+	preload("res://character/locomotion_kit.gd"),
 ]
 
 

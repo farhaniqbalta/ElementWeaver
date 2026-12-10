@@ -40,12 +40,16 @@ fn ticks_of(w: &World, action: &str) -> u32 {
 }
 
 /// The first tick a cancel opens in a pack action.
+/// First tick `action` may cancel into the next strike (the combo chain; dodge may open earlier).
 fn cancel_of(w: &World, action: &str) -> u32 {
     let a = w
         .pack()
         .action_def(w.pack().action(action).unwrap())
         .unwrap();
-    a.cancels.iter().map(|c| c.from).min().unwrap()
+    let strike = w.pack().slot("strike").unwrap();
+    (0..a.total())
+        .find(|&t| a.can_cancel_into(t, strike))
+        .unwrap()
 }
 
 fn spawn(w: &mut World, name: &str, x: f32, y: f32) -> EntityId {

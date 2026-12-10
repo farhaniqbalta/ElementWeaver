@@ -8,6 +8,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace
 cargo test --workspace --all-features
+python3 scripts/retune_timing.py --check || { echo "pack.json differs from scripts/anim_timing.json: run scripts/retune_timing.py"; exit 1; }
 
 GODOT="${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
 GODOT_PIN="4.7.2.stable" # ADR 0002

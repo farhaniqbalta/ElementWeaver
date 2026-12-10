@@ -1,5 +1,5 @@
 {
- "_doc": "Per action: clip(s) the lab approved, total = clip length in ticks (channels: contact + active + out clip), contact = tick the effect/hit window starts (becomes windup), active = unchanged from the pack, chain = the lab's 'chained at' tick where the next strike may start. Applied by scripts/retune_timing.py.",
+ "_doc": "Per action: clip(s) the lab approved, total = clip length in ticks (channels: contact + active + out clip), contact = tick the effect/hit window starts (becomes windup), active = unchanged from the pack, chain = the lab's 'chained at' tick where the next strike may start. old = the pack's [windup, active, recovery] before the retime, old_cancels = its cancel windows [from, to, into] before the retime: the gameplay policy the retime preserves. Applied by scripts/retune_timing.py.",
  "fire_strike_1": {
   "clip": "f01_flame_fist",
   "total": 42,
@@ -7,13 +7,20 @@
   "active": 4,
   "chain": 22,
   "note": "strike window 12-19, chained at 22 (anim-03)",
-  "cancel_offsets": [
-   0
-  ],
   "old": [
    4,
    4,
    10
+  ],
+  "old_cancels": [
+   [
+    8,
+    17,
+    [
+     "strike",
+     "dodge"
+    ]
+   ]
   ]
  },
  "fire_strike_2": {
@@ -23,13 +30,20 @@
   "active": 5,
   "chain": 42,
   "note": "sweep 17-30, chained at 42",
-  "cancel_offsets": [
-   0
-  ],
   "old": [
    4,
    5,
    10
+  ],
+  "old_cancels": [
+   [
+    9,
+    18,
+    [
+     "strike",
+     "dodge"
+    ]
+   ]
   ]
  },
  "fire_strike_3": {
@@ -38,13 +52,19 @@
   "contact": 20,
   "active": 4,
   "note": "drive 20-28",
-  "cancel_offsets": [
-   0
-  ],
   "old": [
    6,
    4,
    16
+  ],
+  "old_cancels": [
+   [
+    10,
+    25,
+    [
+     "dodge"
+    ]
+   ]
   ]
  },
  "fire_patch": {
@@ -53,13 +73,19 @@
   "contact": 16,
   "active": 2,
   "note": "curtain ignites from 16",
-  "cancel_offsets": [
-   0
-  ],
   "old": [
    6,
    2,
    10
+  ],
+  "old_cancels": [
+   [
+    8,
+    17,
+    [
+     "dodge"
+    ]
+   ]
   ]
  },
  "fire_vent": {
@@ -68,13 +94,20 @@
   "contact": 18,
   "active": 2,
   "note": "source flares at 18",
-  "cancel_offsets": [
-   0
-  ],
   "old": [
    5,
    2,
    10
+  ],
+  "old_cancels": [
+   [
+    7,
+    16,
+    [
+     "strike",
+     "dodge"
+    ]
+   ]
   ]
  },
  "ult_fire": {
@@ -83,13 +116,19 @@
   "contact": 60,
   "active": 2,
   "note": "double-palm release, the front launches",
-  "cancel_offsets": [
-   -1
-  ],
   "old": [
    20,
    2,
    12
+  ],
+  "old_cancels": [
+   [
+    21,
+    33,
+    [
+     "dodge"
+    ]
+   ]
   ]
  },
  "fire_strike_heavy": {
@@ -98,13 +137,19 @@
   "contact": 14,
   "active": 8,
   "note": "explosive palm 14; out clip 30 (14+8+30)",
-  "cancel_offsets": [
-   -8
-  ],
   "old": [
    8,
    8,
    12
+  ],
+  "old_cancels": [
+   [
+    8,
+    27,
+    [
+     "dodge"
+    ]
+   ]
   ]
  },
  "dodge": {
@@ -113,12 +158,12 @@
   "contact": 0,
   "active": 0,
   "note": "lunge unchanged (8 ticks); guard at 30",
-  "cancel_offsets": [],
   "old": [
    0,
    0,
    16
-  ]
+  ],
+  "old_cancels": []
  },
  "water_strike_1": {
   "clip": "w01_rising_current",
@@ -127,13 +172,20 @@
   "active": 4,
   "chain": 38,
   "note": "palm scoops across the midline 22; chains at P1 38",
-  "cancel_offsets": [
-   0
-  ],
   "old": [
    4,
    4,
    10
+  ],
+  "old_cancels": [
+   [
+    8,
+    17,
+    [
+     "strike",
+     "dodge"
+    ]
+   ]
   ]
  },
  "water_strike_2": {
@@ -143,13 +195,20 @@
   "active": 5,
   "chain": 28,
   "note": "return sweep 18; chains at P2 28",
-  "cancel_offsets": [
-   0
-  ],
   "old": [
    4,
    5,
    10
+  ],
+  "old_cancels": [
+   [
+    9,
+    18,
+    [
+     "strike",
+     "dodge"
+    ]
+   ]
   ]
  },
  "water_strike_3": {
@@ -159,13 +218,19 @@
   "active": 4,
   "chain": 17,
   "note": "crest launches at 14; the loop leaves at 17",
-  "cancel_offsets": [
-   0
-  ],
   "old": [
    6,
    4,
    16
+  ],
+  "old_cancels": [
+   [
+    10,
+    25,
+    [
+     "dodge"
+    ]
+   ]
   ]
  },
  "water_surge": {
@@ -174,13 +239,19 @@
   "contact": 34,
   "active": 2,
   "note": "the pool spreads at 34",
-  "cancel_offsets": [
-   0
-  ],
   "old": [
    6,
    2,
    10
+  ],
+  "old_cancels": [
+   [
+    8,
+    17,
+    [
+     "dodge"
+    ]
+   ]
   ]
  },
  "water_draw": {
@@ -189,13 +260,19 @@
   "contact": 24,
   "active": 2,
   "note": "yield and draw it in 24",
-  "cancel_offsets": [
-   0
-  ],
   "old": [
    6,
    2,
    12
+  ],
+  "old_cancels": [
+   [
+    8,
+    19,
+    [
+     "dodge"
+    ]
+   ]
   ]
  },
  "ult_water": {
@@ -204,13 +281,19 @@
   "contact": 50,
   "active": 2,
   "note": "the cloud spreads 50 (rain starts 68)",
-  "cancel_offsets": [
-   -1
-  ],
   "old": [
    24,
    2,
    12
+  ],
+  "old_cancels": [
+   [
+    25,
+    37,
+    [
+     "dodge"
+    ]
+   ]
   ]
  },
  "water_strike_heavy": {
@@ -219,13 +302,19 @@
   "contact": 10,
   "active": 1,
   "note": "Cloud Hands gather 10; out clip 32 (10+1+32)",
-  "cancel_offsets": [
-   -1
-  ],
   "old": [
    10,
    1,
    12
+  ],
+  "old_cancels": [
+   [
+    10,
+    22,
+    [
+     "dodge"
+    ]
+   ]
   ]
  },
  "water_dodge": {
@@ -234,12 +323,12 @@
   "contact": 0,
   "active": 10,
   "note": "ski held while the lunge lasts; guard at 34",
-  "cancel_offsets": [],
   "old": [
    0,
    10,
    10
-  ]
+  ],
+  "old_cancels": []
  },
  "earth_strike_1": {
   "clip": "e01_stone_fist",
@@ -248,13 +337,20 @@
   "active": 6,
   "chain": 30,
   "note": "drive 20-28; chains at 30",
-  "cancel_offsets": [
-   0
-  ],
   "old": [
    7,
    6,
    12
+  ],
+  "old_cancels": [
+   [
+    13,
+    24,
+    [
+     "strike",
+     "dodge"
+    ]
+   ]
   ]
  },
  "earth_strike_2": {
@@ -264,13 +360,20 @@
   "active": 5,
   "chain": 34,
   "note": "sweep 19-28; chains at 34",
-  "cancel_offsets": [
-   0
-  ],
   "old": [
    9,
    5,
    12
+  ],
+  "old_cancels": [
+   [
+    14,
+    25,
+    [
+     "strike",
+     "dodge"
+    ]
+   ]
   ]
  },
  "earth_strike_3": {
@@ -280,13 +383,19 @@
   "active": 5,
   "chain": 56,
   "note": "punch 22; the second round leaves at 56",
-  "cancel_offsets": [
-   0
-  ],
   "old": [
    9,
    5,
    18
+  ],
+  "old_cancels": [
+   [
+    14,
+    31,
+    [
+     "dodge"
+    ]
+   ]
   ]
  },
  "earth_shock": {
@@ -295,13 +404,19 @@
   "contact": 28,
   "active": 2,
   "note": "scoop 28, lock 31",
-  "cancel_offsets": [
-   0
-  ],
   "old": [
    10,
    2,
    14
+  ],
+  "old_cancels": [
+   [
+    12,
+    25,
+    [
+     "dodge"
+    ]
+   ]
   ]
  },
  "earth_fault": {
@@ -310,13 +425,19 @@
   "contact": 22,
   "active": 2,
   "note": "divide 22",
-  "cancel_offsets": [
-   0
-  ],
   "old": [
    12,
    2,
    16
+  ],
+  "old_cancels": [
+   [
+    14,
+    29,
+    [
+     "dodge"
+    ]
+   ]
   ]
  },
  "ult_earth": {
@@ -325,13 +446,19 @@
   "contact": 36,
   "active": 2,
   "note": "hammer 36",
-  "cancel_offsets": [
-   -1
-  ],
   "old": [
    22,
    2,
    14
+  ],
+  "old_cancels": [
+   [
+    23,
+    37,
+    [
+     "dodge"
+    ]
+   ]
   ]
  },
  "earth_strike_heavy": {
@@ -340,13 +467,19 @@
   "contact": 32,
   "active": 1,
   "note": "double-palm drive 32",
-  "cancel_offsets": [
-   0
-  ],
   "old": [
    12,
    1,
    14
+  ],
+  "old_cancels": [
+   [
+    13,
+    26,
+    [
+     "dodge"
+    ]
+   ]
   ]
  },
  "earth_dodge": {
@@ -355,12 +488,12 @@
   "contact": 18,
   "active": 2,
   "note": "landing hit 18-19; rise to guard 50",
-  "cancel_offsets": [],
   "old": [
    18,
    2,
    9
-  ]
+  ],
+  "old_cancels": []
  },
  "air_strike_1": {
   "clip": "a01_wind_sweep",
@@ -369,13 +502,20 @@
   "active": 4,
   "chain": 30,
   "note": "sweep 17-27; chains at 30",
-  "cancel_offsets": [
-   0
-  ],
   "old": [
    3,
    4,
    9
+  ],
+  "old_cancels": [
+   [
+    7,
+    15,
+    [
+     "strike",
+     "dodge"
+    ]
+   ]
   ]
  },
  "air_strike_2": {
@@ -385,13 +525,20 @@
   "active": 5,
   "chain": 38,
   "note": "expand 20-26; chains at 38",
-  "cancel_offsets": [
-   0
-  ],
   "old": [
    3,
    5,
    9
+  ],
+  "old_cancels": [
+   [
+    8,
+    16,
+    [
+     "strike",
+     "dodge"
+    ]
+   ]
   ]
  },
  "air_strike_3": {
@@ -401,13 +548,19 @@
   "active": 4,
   "chain": 52,
   "note": "release 22; the second round leaves at 52",
-  "cancel_offsets": [
-   0
-  ],
   "old": [
    5,
    4,
    14
+  ],
+  "old_cancels": [
+   [
+    9,
+    22,
+    [
+     "dodge"
+    ]
+   ]
   ]
  },
  "air_crosswind": {
@@ -416,13 +569,20 @@
   "contact": 34,
   "active": 2,
   "note": "release 34",
-  "cancel_offsets": [
-   0
-  ],
   "old": [
    5,
    2,
    10
+  ],
+  "old_cancels": [
+   [
+    7,
+    16,
+    [
+     "strike",
+     "dodge"
+    ]
+   ]
   ]
  },
  "air_carry": {
@@ -431,13 +591,20 @@
   "contact": 28,
   "active": 2,
   "note": "redirect 28 (release 37)",
-  "cancel_offsets": [
-   0
-  ],
   "old": [
    4,
    2,
    10
+  ],
+  "old_cancels": [
+   [
+    6,
+    15,
+    [
+     "strike",
+     "dodge"
+    ]
+   ]
   ]
  },
  "ult_air": {
@@ -446,13 +613,19 @@
   "contact": 52,
   "active": 2,
   "note": "command toward the area 52",
-  "cancel_offsets": [
-   -1
-  ],
   "old": [
    18,
    2,
    12
+  ],
+  "old_cancels": [
+   [
+    19,
+    31,
+    [
+     "dodge"
+    ]
+   ]
   ]
  },
  "air_strike_heavy": {
@@ -461,13 +634,19 @@
   "contact": 22,
   "active": 6,
   "note": "torrent releases 22; out clip 30 (22+6+30)",
-  "cancel_offsets": [
-   -6
-  ],
   "old": [
    8,
    6,
    12
+  ],
+  "old_cancels": [
+   [
+    8,
+    25,
+    [
+     "dodge"
+    ]
+   ]
   ]
  },
  "air_dodge": {
@@ -476,13 +655,22 @@
   "contact": 0,
   "active": 10,
   "note": "mount 10 held; dismount 24 (10+24)",
-  "cancel_offsets": [
-   -1
-  ],
   "old": [
    0,
    10,
    6
+  ],
+  "old_cancels": [
+   [
+    9,
+    15,
+    [
+     "strike",
+     "control",
+     "manipulate",
+     "ultimate"
+    ]
+   ]
   ]
  }
 }

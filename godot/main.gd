@@ -196,6 +196,11 @@ var bench_snap := PackedFloat32Array()
 var bench_fb := PackedFloat32Array()
 var bench_events := PackedFloat32Array()
 var bench_live := PackedFloat32Array()
+var bench_char := PackedFloat32Array() # µs a frame posing the rig and building the jelly buffers (M6.4b)
+var bench_gpu := PackedFloat32Array() # ms a frame of GPU render: the screen plus the 3D views
+var bench_jellies := PackedFloat32Array()
+var bench_workloads: Array = [] # --bench-workloads=a,b: run only these (changed configs first)
+var character_usec := 0
 var bench_frame_ms := PackedFloat32Array() # whole window (frame_ms is a rolling 600-frame HUD buffer)
 var bench_dropped0 := 0
 var bench_frames := 0
@@ -331,6 +336,8 @@ func _ready() -> void:
 			first = arg.trim_prefix("--fixture=")
 		if arg.begins_with("--bench-id="):
 			bench_run_id = arg.trim_prefix("--bench-id=")
+		elif arg.begins_with("--bench-workloads="):
+			bench_workloads = Array(arg.trim_prefix("--bench-workloads=").split(","))
 		elif arg.begins_with("--bench-mode="):
 			bench_mode = arg.trim_prefix("--bench-mode=")
 			if bench_mode == "quick":
@@ -859,7 +866,9 @@ func _process(delta: float) -> void:
 		camera.force_update_scroll()
 		arena_view.sync_camera(get_viewport().get_canvas_transform() * transform, get_viewport_rect().size, get_window().size)
 	water_tick_frac = clampf(water_tick_frac + delta * 60.0 - last_ticks, 0.0, 0.999) # the bridge clock's sub-tick position, mirrored
+	var tc := Time.get_ticks_usec()
 	_update_character(events)
+	character_usec = Time.get_ticks_usec() - tc
 	_update_water(delta, events)
 	_bench_tick(delta, events.size() / EVENT_STRIDE)
 	queue_redraw()
@@ -974,8 +983,10 @@ func _start_bench() -> void:
 	bench_lines.clear()
 	var v := Engine.get_version_info()
 	bench_phases.clear()
+	for view in _bench_views():
+		RenderingServer.viewport_set_measure_render_time(view.get_viewport_rid(), true)
 	if bench_mode == "horde":
-		for w in (QUICK_WORKLOADS if bench_quick else HORDE_WORKLOADS):
+		for w in (bench_workloads if not bench_workloads.is_empty() else QUICK_WORKLOADS if bench_quick else HORDE_WORKLOADS):
 			for bars in (["damaged"] if bench_quick else ["damaged", "off", "all"]): # all = worst case, a bar per actor
 				bench_phases.append([w, bars])
 	else:
@@ -1082,7 +1093,7 @@ func _bench_tick(delta: float, n_events: int) -> void:
 	var window := HORDE_SECONDS if bench_mode == "horde" else BENCH_SECONDS
 	if bench_t < warmup:
 		frame_ms.clear()
-		for a in [bench_sim_per_tick, bench_buf, bench_snap, bench_fb, bench_events, bench_live, bench_frame_ms]:
+		for a in [bench_sim_per_tick, bench_buf, bench_snap, bench_fb, bench_events, bench_live, bench_frame_ms, bench_char, bench_gpu, bench_jellies]:
 			a.clear()
 		bench_frames = 0
 		bench_ticks = 0
@@ -1100,6 +1111,9 @@ func _bench_tick(delta: float, n_events: int) -> void:
 	bench_fb.append(feedback.update_usec + feedback.draw_usec)
 	bench_events.append(n_events)
 	bench_live.append(sim.instance_count())
+	bench_char.append(character_usec)
+	bench_gpu.append(_gpu_ms())
+	bench_jellies.append(character_view.enemies.live if character_view != null and character_view.enemies != null else 0)
 	if bench_t < warmup + window:
 		return
 	var over8 := 0
@@ -1121,6 +1135,10 @@ func _bench_tick(delta: float, n_events: int) -> void:
 			_avg(bench_sim_per_tick), _pct(bench_sim_per_tick, 0.99), _avg(bench_buf), _pct(bench_buf, 0.99),
 			_avg(bench_snap), _pct(bench_snap, 0.99), _avg(bench_fb), _pct(bench_fb, 0.99),
 			_avg(bench_events), _pct(bench_events, 1.0), rb, rb_us, d.nav_rebuild_us_max])
+		bench_lines[-1] += " | character_us avg=%.0f p99=%.0f jellies_avg=%.0f | gpu_ms avg=%.2f p99=%.2f | draw_calls=%d | mem_static_mb=%.1f vram_mb=%.1f" % [
+			_avg(bench_char), _pct(bench_char, 0.99), _avg(bench_jellies), _avg(bench_gpu), _pct(bench_gpu, 0.99),
+			Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+			Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0]
 	else:
 		# Historical field names kept for comparison with M1-M3b; sim_us/tick is the
 		# frame-averaged cost (frame sim time / ticks that frame), tick_us the true samples.
@@ -1388,3 +1406,21 @@ func _draw_nav() -> void:
 			draw_rect(Rect2(center - Vector2(cell, cell) / 2.0, Vector2(cell, cell)), Color(0.6, 0.1, 0.1, 0.25))
 		elif d < 8:
 			draw_line(center, center + dirs[d].normalized() * cell * 0.4, Color(0.4, 0.9, 1.0, 0.35), 1.5)
+
+
+## The screen and the 3D views drawn into it (the character and jelly view, the effects overlay).
+func _bench_views() -> Array:
+	var views: Array = [get_viewport()]
+	if character_view != null:
+		views.append(character_view.viewport)
+	if water_view != null:
+		views.append(water_view.viewport)
+	return views
+
+
+## GPU render time of the last frame (ms) over _bench_views (measuring switched on by _start_bench).
+func _gpu_ms() -> float:
+	var total := 0.0
+	for v in _bench_views():
+		total += RenderingServer.viewport_get_measured_render_time_gpu(v.get_viewport_rid())
+	return total

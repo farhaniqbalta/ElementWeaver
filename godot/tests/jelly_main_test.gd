@@ -70,6 +70,29 @@ func _initialize() -> void:
 		_expect(layer.layers.standard.next == 0 and layer._next_mote == 0, "round %d: restart frees the death pools" % round)
 		await _frames(2)
 		_expect(layer.live == 0, "round %d: the new world starts without jellies (%d)" % [round, layer.live])
+	# Mass deaths at 300 and 500: every enemy drawn, the dissolve and mote pools stay their size.
+	var pool: int = layer.layers.standard.dmm.instance_count
+	var mote_pool: int = layer.motes.instance_count
+	for n in [300, 500]:
+		for round in 3:
+			var placed := 0
+			for k in n:
+				var ring: float = 140.0 + 24.0 * (k / 40)
+				placed += int(main.sim.call("debug_spawn", "swarm", main.sim.player_position() + Vector2.from_angle(k * TAU / 40.0 + (k / 40) * 0.07) * ring))
+			await _frames(3)
+			_expect(layer.live >= placed - 2, "%d/%d: every enemy is a jelly (%d drawn, %d placed)" % [n, round, layer.live, placed])
+			var t0 := Time.get_ticks_usec()
+			main._update_character(PackedInt32Array())
+			var us := Time.get_ticks_usec() - t0
+			var started: int = layer.dissolving
+			main.sim.call("debug_pulse", 4000.0, 100000)
+			await _frames(4)
+			print("JELLY STRESS n=%d round=%d drawn=%d deaths=%d update_us=%d" % [n, round, placed, layer.dissolving - started, us])
+			_expect(layer.dissolving - started >= placed - 2, "%d/%d: each death dissolves (%d)" % [n, round, layer.dissolving - started])
+			_expect(layer.layers.standard.dmm.instance_count == pool and layer.motes.instance_count == mote_pool, "%d/%d: death pools stay bounded" % [n, round])
+			_expect(layer.live == 0, "%d/%d: no body left after the mass death (%d)" % [n, round, layer.live])
+	main._stop()
+	await _frames(3)
 	# Player death: the rig goes, the enemies stay drawn; a restart brings the rig back.
 	var v = main.character_view
 	await _frames(2)

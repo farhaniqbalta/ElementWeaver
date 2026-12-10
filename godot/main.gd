@@ -37,6 +37,7 @@ var ARENA_ON := "--arena" in OS.get_cmdline_user_args()
 var MAP := "meadow" if ARENA_ON else "graybox"
 const SLOT_KEYS := {"strike": KEY_J, "control": KEY_K, "manipulate": KEY_L, "dodge": KEY_SPACE, "ultimate": KEY_U}
 # Placeholder visual table (presentation data, not gameplay): archetype name -> colour.
+const JELLY_KINDS := ["swarm", "rusher", "spitter", "bulwark", "dummy", "carrier_fire", "carrier_water", "carrier_earth", "carrier_air"] # = jelly_layer KINDS
 const ARCHETYPE_COLORS := {
 	"player": Color(0.3, 0.8, 1.0), "bench_player": Color(0.3, 0.8, 1.0),
 	"swarm": Color(1.0, 0.58, 0.2), "rusher": Color(0.95, 0.15, 0.4), "bulwark": Color(0.72, 0.5, 0.3), "spitter": Color(0.55, 0.9, 0.35),
@@ -83,6 +84,8 @@ var earth_vfx := not ("--no-earth-vfx" in OS.get_cmdline_user_args())
 # Air lab effects (design 2026-12-05-air-vfx) on the same overlay; off with --no-air-vfx.
 var air_vfx := not ("--no-air-vfx" in OS.get_cmdline_user_args())
 var character_model := not ("--no-character" in OS.get_cmdline_user_args()) # the player's 3D character (M6.4a)
+var enemy_model := not ("--no-enemy-model" in OS.get_cmdline_user_args()) # enemies as astral jellies (M6.4b)
+var archetype_names: Array = []
 var character_view: CanvasLayer
 var anim_logic := preload("res://character/anim_logic.gd").new()
 var character_serial := -1
@@ -220,7 +223,11 @@ func _ready() -> void:
 	add_child(cover)
 	var colors := PackedColorArray()
 	for i in sim.archetype_count():
-		colors.append(ARCHETYPE_COLORS.get(sim.archetype_name(i), Color.WHITE))
+		var c: Color = ARCHETYPE_COLORS.get(sim.archetype_name(i), Color.WHITE)
+		if enemy_model and JELLY_KINDS.has(sim.archetype_name(i)):
+			c.a = 0.0 # drawn by the jelly layer instead
+		colors.append(c)
+		archetype_names.append(sim.archetype_name(i))
 		var drops: String = sim.archetype_offer(i)
 		if drops != "":
 			carrier_elements[i] = drops
@@ -271,9 +278,13 @@ func _ready() -> void:
 	if ARENA_ON:
 		fixtures.append("bench_meadow_swarm")
 	pressures = sim.pressure_names()
-	if character_model:
+	if character_model or enemy_model:
 		character_view = preload("res://character/character_view.gd").new()
+		character_view.enemy_model = enemy_model
+		character_view.rig_enabled = character_model
 		add_child(character_view) # under the effects layer, over the 2D world
+		if enemy_model:
+			character_view.enemies.set_archetypes(archetype_names)
 	if water_vfx or earth_vfx or air_vfx or fire_vfx:
 		water_view = preload("res://vfx/water/water_view.gd").new()
 		add_child(water_view) # before the UI layer: drawn under the HUD
@@ -432,15 +443,22 @@ func _update_lift() -> void:
 ## Poses the player's 3D character from the snapshot: the core's action, phase and tick pick the clip
 ## (anim_logic.gd); nothing here feeds back into the simulation. Without the rig the disc stays.
 func _update_character(events: PackedInt32Array) -> void:
-	var shown: bool = character_view != null and character_view.available
+	if character_view == null:
+		return
+	var shown: bool = character_view.available
 	pawn_material.set_shader_parameter("hidden_body", -1)
 	character_index = -1
-	if character_view != null:
-		character_view.set_shown(shown and _pose_player(events)) # changes only when the player comes or goes
-
-
-## Poses the rig on the player's row; false when the player's entity is not in the snapshot.
-func _pose_player(events: PackedInt32Array) -> bool:
+	var enemies: Node3D = character_view.enemies
+	character_view.set_shown(shown or enemies != null)
+	if not character_view.visible:
+		return
+	camera.force_update_scroll()
+	character_view.sync_camera(get_viewport().get_canvas_transform() * transform, get_viewport_rect().size, get_window().size)
+	if enemies != null:
+		enemies.update(last_ints, last_floats, INT_STRIDE, FLOAT_STRIDE, water_tick_frac, (sim.tick() + water_tick_frac) / 60.0,
+			events, EVENT_STRIDE, EV_DIED, player_key)
+	if not shown:
+		return
 	for o in range(0, events.size(), EVENT_STRIDE):
 		if events[o] == EV_ACTION_STARTED and Vector2i(events[o + 1], events[o + 2]) == player_key:
 			character_serial = events[o + 5]
@@ -457,16 +475,13 @@ func _pose_player(events: PackedInt32Array) -> bool:
 		var pick: Dictionary = anim_logic.pick({"action": action, "phase": last_ints[o + 7], "t": last_ints[o + 8],
 			"speed": vel.length(), "dir": anim_logic.dodge_dir(vel, facing), "serial": character_serial,
 			"ct": sim.player_channel_ticks(), "tick": sim.tick() + water_tick_frac})
-		camera.force_update_scroll()
-		character_view.sync_camera(get_viewport().get_canvas_transform() * transform, get_viewport_rect().size, get_window().size)
 		var at := Vector2(last_floats[f + 2], last_floats[f + 3]).lerp(Vector2(last_floats[f], last_floats[f + 1]), water_tick_frac)
 		character_view.place(at, facing)
 		character_view.show_pose(pick.clip, pick.seconds)
 		pawn_material.set_shader_parameter("hidden_body", i)
 		character_index = i
 		character_foot = at
-		return true
-	return false
+		return
 
 
 ## Feeds the player's current action to the Water 08 driver and draws the effect.

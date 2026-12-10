@@ -694,8 +694,11 @@ impl World {
             for e in self.entities.iter_mut() {
                 if collision_mode(&pack, e) != Collide::Pass {
                     push_out_of(e, &colliders, map, &band, false);
+                    keep_in_bounds(e, w, h, false);
+                    slide_out_along_edge(e, &colliders, (w, h));
+                } else {
+                    keep_in_bounds(e, w, h, false);
                 }
-                keep_in_bounds(e, w, h, false);
             }
         }
         for e in self.entities.iter_mut() {
@@ -1999,6 +2002,18 @@ fn push_out_of(
                 };
                 e.vel -= n * (into * k);
             }
+        }
+    }
+}
+
+/// A wall whose end sits near the arena edge: the edge clamp can put a body pressed into the gap
+/// back inside the wall after its push-out (a crowd then sinks it in). Move it along the edge,
+/// round the wall's end, instead. Only bodies still overlapping a collider pay for this.
+fn slide_out_along_edge(e: &mut Entity, colliders: &[Collider], (w, h): (f32, f32)) {
+    let r = e.radius();
+    for c in colliders {
+        if let Some(d) = c.slide_along_edge(e.pos, r, w, h) {
+            e.pos += d;
         }
     }
 }

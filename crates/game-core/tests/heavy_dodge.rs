@@ -867,3 +867,40 @@ fn outputs_of_an_action_without_an_active_phase_fire() {
     steps(&mut w, 4);
     assert_eq!(named(&w, "heat_patch").len(), 1);
 }
+
+/// A wall whose rounded end nearly touches the arena edge (graybox top, y = 0): a body walking
+/// along the edge into the gap must stop outside the wall every tick. The edge clamp used to
+/// put it back into the wall's cap after the push-out, so it sank in.
+#[test]
+fn a_body_at_the_arena_edge_never_sinks_into_a_wall_cap() {
+    let (mut w, p, _) = world("earth");
+    let def = w.pack().phenomenon("monument_wall").unwrap();
+    // Vertical wall (angle pi/2), half-length 90, cap radius 35: its top cap reaches y = 128 - 125 = 3.
+    let at = Vec2::new(1200.0, 128.0);
+    w.spawn_field_oriented(def, at, std::f32::consts::FRAC_PI_2, Origin::ENVIRONMENT)
+        .unwrap();
+    let (a, b) = (at - Vec2::new(0.0, 90.0), at + Vec2::new(0.0, 90.0));
+    let depth = |w: &World, e: EntityId| {
+        let e = w.entity(e).unwrap();
+        let t = ((e.pos - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);
+        35.0 + e.radius() - (e.pos - (a + (b - a) * t)).length()
+    };
+    // The player walks west along the edge into the gap while a crowd chasing it shoves from behind.
+    w.despawn(p);
+    let p = put(&mut w, "player", Vec2::new(1262.0, 14.0));
+    for i in 0..40 {
+        put(
+            &mut w,
+            "swarm",
+            Vec2::new(1300.0 + 22.0 * (i % 8) as f32, 14.0 + 22.0 * (i / 8) as f32),
+        );
+    }
+    let mut worst = 0.0f32;
+    for _ in 0..170 {
+        // (the wall lasts 180 ticks)
+        cmd(&mut w, p, CommandKind::Move { x: -1.0, y: -0.2 });
+        w.step();
+        worst = worst.max(depth(&w, p));
+    }
+    assert!(worst < 0.5, "the body sank {worst:.1} px into the wall");
+}

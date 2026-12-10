@@ -11,7 +11,8 @@ use std::sync::Arc;
 /// v10 (M6.4a): action timing follows the character animation (windup, active start, recovery and
 /// cancel windows of every element action, see docs/presentation/animation/timing.md). The move and
 /// magic workloads therefore play different tick patterns than v9 and earlier; graybox horde
-/// workloads with no element casters are unchanged.
+/// workloads with no element casters are unchanged. Also: a body held against the arena edge slides
+/// round a wall's end instead of being clamped back into it (`Collider::slide_along_edge`).
 /// v9 (M6.3): adds the four meadow workloads (`meadow300`, `meadow500`, `meadow_walls300`,
 /// `meadow_walls500`): the 300 and 500 crowds on the 72 x 48 m island map (33,750 nav
 /// cells, a 180-point boundary, 23 prop colliders), the walls pair with a Stone Bastion
@@ -591,8 +592,8 @@ mod tests {
             ("heavy500_water", "water_strike_heavy", ticks - 40, 1),
             ("heavy500_air", "air_strike_heavy", ticks - 40, 1),
             ("dodge500_air", "air_dodge", ticks - 10, 1),
-            ("dodge500_earth", "earth_dodge", 1, ticks / 54 - 1), // 50-tick leap (M6.4a; was 29),
-            ("monument500", "earth_strike_heavy", 1, ticks / 120 - 1), // ~110-tick cycle (M6.4a; was 60),
+            ("dodge500_earth", "earth_dodge", 1, ticks / 60 - 1), // one 50-tick leap every 60 ticks (M6.4a; was 30)
+            ("monument500", "earth_strike_heavy", 1, ticks / 120 - 1), // ~110-tick cycle (M6.4a; was 60)
         ] {
             let wl = workload(name).unwrap();
             let (mut w, p) = setup(pack.clone(), wl, 7).unwrap();

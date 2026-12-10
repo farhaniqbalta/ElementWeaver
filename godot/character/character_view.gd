@@ -6,7 +6,7 @@ extends CanvasLayer
 const ClipLibrary := preload("res://character/clip_library.gd")
 const STAND_INS := preload("res://vfx/depth_stand_ins.gd")
 const PX := 100.0
-const MODEL_SCALE := 0.55 # ~1 m tall on screen (~100 px), 3.5x the 28 px collision disc; presentation only
+const MODEL_SCALE := 0.42 # ~76 px tall on screen, 2.7x the 28 px collision disc: the effects read larger than the body; presentation only
 
 var rig_path := "res://character/rig/Superhero_Male_FullBody.gltf"
 var available := false # false when the rig or its clips failed to load: the disc stays

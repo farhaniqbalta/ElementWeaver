@@ -383,6 +383,39 @@ impl World {
     /// Enabled map colliders, then one capsule per live solid field (store order).
     pub(crate) fn active_colliders(&self) -> Vec<Collider> {
         let mut out = self.map_colliders();
+        out.extend(self.solid_colliders());
+        out
+    }
+
+    /// Enabled map colliders split into the authored ones and the boundary capsules: the
+    /// per-body loops test the 180 boundary capsules only near the rim.
+    pub(crate) fn map_colliders_and_band(&self) -> (Vec<Collider>, Vec<Collider>) {
+        let start = self.map().map_or(usize::MAX, |m| m.band_start);
+        let (mut rest, mut band) = (Vec::new(), Vec::new());
+        if let Some(m) = self.map() {
+            for (i, (c, on)) in m.colliders.iter().zip(&self.obstacles).enumerate() {
+                if *on {
+                    if i >= start {
+                        band.push(*c);
+                    } else {
+                        rest.push(*c);
+                    }
+                }
+            }
+        }
+        (rest, band)
+    }
+
+    /// `active_colliders` without the boundary capsules, and those capsules apart.
+    pub(crate) fn colliders_and_band(&self) -> (Vec<Collider>, Vec<Collider>) {
+        let (mut rest, band) = self.map_colliders_and_band();
+        rest.extend(self.solid_colliders());
+        (rest, band)
+    }
+
+    /// One capsule per live solid field (store order).
+    pub(crate) fn solid_colliders(&self) -> Vec<Collider> {
+        let mut out = Vec::new();
         for (_, f) in self.fields.iter() {
             let Some(d) = self.pack.phenomenon_def(f.def).filter(|d| d.solid) else {
                 continue;
@@ -436,6 +469,9 @@ impl World {
             .pack
             .archetype_def(archetype)
             .expect("archetype id from this pack");
+        // On an island map nobody starts beyond the rim (or past the band, where nothing would
+        // push them back): the nearest playable point stands in.
+        let pos = self.map().map_or(pos, |m| m.nearest_playable(pos));
         let e = Entity::from_archetype(archetype, def, pos);
         self.insert(e)
     }
@@ -601,7 +637,8 @@ impl World {
 
         let (w, h) = (self.cfg.width, self.cfg.height);
         let pack = Arc::clone(&self.pack);
-        let colliders = self.active_colliders();
+        let (colliders, band) = self.colliders_and_band();
+        let map = self.map.map(|mi| &pack.maps()[mi]);
         for e in self.entities.iter_mut() {
             e.prev_pos = e.pos;
             if e.hitstop > 0 {
@@ -638,9 +675,9 @@ impl World {
             keep_in_bounds(e, w, h, true);
             if !passing {
                 if landing {
-                    land_clear(e, &colliders, (w, h));
+                    land_clear(e, &[&colliders[..], &band[..]].concat(), (w, h), map);
                 } else {
-                    push_out_of(e, &colliders, true);
+                    push_out_of(e, &colliders, map, &band, true);
                 }
             }
             // While acting, facing stays on the action's aim.
@@ -653,10 +690,10 @@ impl World {
         for _ in 0..COLLISION_PASSES {
             self.resolve_collisions();
         }
-        if !colliders.is_empty() {
+        if !colliders.is_empty() || !band.is_empty() {
             for e in self.entities.iter_mut() {
                 if collision_mode(&pack, e) != Collide::Pass {
-                    push_out_of(e, &colliders, false);
+                    push_out_of(e, &colliders, map, &band, false);
                 }
                 keep_in_bounds(e, w, h, false);
             }
@@ -1890,10 +1927,16 @@ fn after_stats_change(e: &mut Entity) -> f32 {
 /// A leap lands among whatever it crossed and must not end inside any of it: push out until
 /// clear (walls meeting each other or the edge take several passes), and if that cannot
 /// settle, take the nearest clear spot on widening rings.
-fn land_clear(e: &mut Entity, colliders: &[Collider], (w, h): (f32, f32)) {
+fn land_clear(
+    e: &mut Entity,
+    colliders: &[Collider],
+    (w, h): (f32, f32),
+    map: Option<&crate::map::Map>,
+) {
     let r = e.radius();
     let clear = |p: Vec2| {
-        (r..=w - r).contains(&p.x)
+        map.is_none_or(|m| m.playable(p)) // beyond the band is free of colliders but not playable
+            && (r..=w - r).contains(&p.x)
             && (r..=h - r).contains(&p.y)
             && colliders
                 .iter()
@@ -1929,12 +1972,21 @@ fn land_clear(e: &mut Entity, colliders: &[Collider], (w, h): (f32, f32)) {
 
 /// Push a non-static actor out of static colliders. With `react`, steered actors lose
 /// the velocity component into the surface and ballistic ones reflect it.
-fn push_out_of(e: &mut Entity, colliders: &[Collider], react: bool) {
+fn push_out_of(
+    e: &mut Entity,
+    colliders: &[Collider],
+    map: Option<&crate::map::Map>,
+    band: &[Collider],
+    react: bool,
+) {
     if e.motion == Motion::Static {
         return;
     }
     let r = e.radius();
-    for c in colliders {
+    // The boundary capsules only matter near the rim: most bodies skip all 180 of them.
+    let near_rim = !band.is_empty() && !map.is_some_and(|m| m.far_from_rim(e.pos, r));
+    let band = if near_rim { band } else { &[] };
+    for c in colliders.iter().chain(band) {
         if let Some(d) = c.push_out(e.pos, r) {
             e.pos += d;
             let n = d.normalize_or(Vec2::ZERO);

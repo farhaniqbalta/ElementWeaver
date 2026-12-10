@@ -1,0 +1,18 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://arena/arena_stage.gd" id="1"]
+[ext_resource type="Script" path="res://arena/cloud_bed.gd" id="2"]
+[ext_resource type="Material" path="res://arena/sea_relief.tres" id="6"]
+
+[node name="Stage" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Clouds" type="Node3D" parent="."]
+
+[node name="SeaRelief" type="Node3D" parent="Clouds"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 36, 0, 24)
+script = ExtResource("2")
+kind = 2
+bottom = -16.0
+height = 14.0
+material = ExtResource("6")

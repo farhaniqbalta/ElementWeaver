@@ -53,6 +53,28 @@ pub struct FlowField {
     goals: Vec<(EntityId, usize)>,
     /// Obstacle epoch the walkability was derived for.
     epoch: u64,
+    /// Walkability against the map's own colliders only, with a signature of what it was
+    /// derived from: solid fields come and go every few ticks, the map does not.
+    static_ok: Vec<bool>,
+    static_sig: u64,
+}
+
+/// FNV-1a over the colliders' bits and the world size.
+fn signature(colliders: &[Collider], w: f32, h: f32) -> u64 {
+    let mut s = 0xcbf2_9ce4_8422_2325u64;
+    let mut mix = |v: f32| s = (s ^ u64::from(v.to_bits())).wrapping_mul(0x100_0000_01b3);
+    mix(w);
+    mix(h);
+    for c in colliders {
+        match *c {
+            Collider::Aabb { min, max } => [1.0, min[0], min[1], max[0], max[1], 0.0],
+            Collider::Circle { center, radius } => [2.0, center[0], center[1], radius, 0.0, 0.0],
+            Collider::Capsule { a, b, radius } => [3.0, a[0], a[1], b[0], b[1], radius],
+        }
+        .into_iter()
+        .for_each(&mut mix);
+    }
+    s
 }
 
 impl FlowField {
@@ -73,6 +95,8 @@ impl FlowField {
             buckets: (0..BUCKETS).map(|_| Vec::new()).collect(),
             goals: Vec::new(),
             epoch: u64::MAX,
+            static_ok: Vec::new(),
+            static_sig: 0,
         }
     }
 
@@ -80,6 +104,14 @@ impl FlowField {
         let cx = ((p.x / self.cell).floor().max(0.0) as usize).min(self.cols - 1);
         let cy = ((p.y / self.cell).floor().max(0.0) as usize).min(self.rows - 1);
         cy * self.cols + cx
+    }
+
+    fn cell_col(&self, x: f32) -> usize {
+        ((x / self.cell).floor().max(0.0) as usize).min(self.cols - 1)
+    }
+
+    fn cell_row(&self, y: f32) -> usize {
+        ((y / self.cell).floor().max(0.0) as usize).min(self.rows - 1)
     }
 
     pub fn center(&self, c: usize) -> Vec2 {
@@ -92,14 +124,50 @@ impl FlowField {
     /// Re-derive walkability: a cell is walkable when an actor of this class's clearance
     /// centred there stays inside the arena and clear of every enabled collider.
     pub fn derive_walkable(&mut self, width: f32, height: f32, colliders: &[Collider], epoch: u64) {
+        self.derive_walkable_split(width, height, colliders, &[], &|_| false, epoch);
+    }
+
+    /// `derive_walkable` for map colliders (`fixed`, cached until they change) plus solid
+    /// fields (`moving`, re-tested only in the cells each one can reach). `unplayable` marks
+    /// cells outside the map's playable region (also cached with `fixed`: a world's map does
+    /// not change).
+    pub fn derive_walkable_split(
+        &mut self,
+        width: f32,
+        height: f32,
+        fixed: &[Collider],
+        moving: &[Collider],
+        unplayable: &dyn Fn(Vec2) -> bool,
+        epoch: u64,
+    ) {
         let r = self.clearance;
-        for c in 0..self.walkable.len() {
-            let p = self.center(c);
-            let inside = p.x >= r.min(width / 2.0)
-                && p.y >= r.min(height / 2.0)
-                && p.x <= width - r.min(width / 2.0)
-                && p.y <= height - r.min(height / 2.0);
-            self.walkable[c] = inside && !colliders.iter().any(|k| k.overlaps(p, r));
+        let sig = signature(fixed, width, height);
+        if sig != self.static_sig || self.static_ok.len() != self.walkable.len() {
+            self.static_ok = (0..self.walkable.len())
+                .map(|c| {
+                    let p = self.center(c);
+                    let inside = p.x >= r.min(width / 2.0)
+                        && p.y >= r.min(height / 2.0)
+                        && p.x <= width - r.min(width / 2.0)
+                        && p.y <= height - r.min(height / 2.0);
+                    inside && !unplayable(p) && !fixed.iter().any(|k| k.overlaps(p, r))
+                })
+                .collect();
+            self.static_sig = sig;
+        }
+        self.walkable.copy_from_slice(&self.static_ok);
+        for k in moving {
+            let (lo, hi) = k.bounds();
+            let (x0, x1) = (self.cell_col(lo.x - r), self.cell_col(hi.x + r));
+            let (y0, y1) = (self.cell_row(lo.y - r), self.cell_row(hi.y + r));
+            for cy in y0..=y1 {
+                for cx in x0..=x1 {
+                    let c = cy * self.cols + cx;
+                    if self.walkable[c] && k.overlaps(self.center(c), r) {
+                        self.walkable[c] = false;
+                    }
+                }
+            }
         }
         for c in 0..self.nbr.len() {
             let mut m = 0u8;

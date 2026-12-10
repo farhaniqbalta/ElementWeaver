@@ -8,6 +8,10 @@ use crate::pack::Pack;
 use crate::world::World;
 use std::sync::Arc;
 
+/// v9 (M6.3): adds the four meadow workloads (`meadow300`, `meadow500`, `meadow_walls300`,
+/// `meadow_walls500`): the 300 and 500 crowds on the 72 x 48 m island map (33,750 nav
+/// cells, a 180-point boundary, 23 prop colliders), the walls pair with a Stone Bastion
+/// across the Earth leap's path every 40 ticks. Earlier workloads unchanged.
 /// v8 (M6.1b/EH01): adds the six move workloads (`heavy500_fire`, `heavy500_water`,
 /// `heavy500_air`, `dodge500_air`, `dodge500_earth`, `monument500`), each one move used
 /// the way `tests/heavy_dodge_stress.rs` uses it in the 500 crowd. Earlier workloads
@@ -30,7 +34,7 @@ use std::sync::Arc;
 /// v1 (PR #7 review): same workloads and windows; AI behaviour corrected (reservations,
 /// clear-path attacks, encounter teardown) and device metrics corrected (per-tick samples,
 /// whole-window frame stats). v0 results are historical.
-pub const WORKLOAD_SPEC_VERSION: u32 = 8;
+pub const WORKLOAD_SPEC_VERSION: u32 = 9;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Workload {
@@ -70,7 +74,7 @@ pub enum Moves {
 /// Target live fields for magic workloads (below the default cap of 256).
 pub const OVERLAP_FIELDS: usize = 200;
 
-pub const WORKLOADS: [Workload; 17] = [
+pub const WORKLOADS: [Workload; 21] = [
     Workload {
         name: "horde300",
         encounter: "bench_300",
@@ -229,6 +233,10 @@ pub const WORKLOADS: [Workload; 17] = [
         false,
         Moves::HeavyEvery60 { element: 0 },
     ),
+    meadow_crowd("meadow300", "bench_meadow_300"),
+    meadow_crowd("meadow500", "bench_meadow_500"),
+    meadow_walls("meadow_walls300", "bench_meadow_300"),
+    meadow_walls("meadow_walls500", "bench_meadow_500"),
 ];
 
 const fn move_workload(
@@ -246,6 +254,33 @@ const fn move_workload(
         seed_fields,
         top_up_meter: false,
         moves,
+    }
+}
+
+/// A meadow crowd with the Earth leap and a Stone Bastion in its path (see `Moves::LeapAtWalls`).
+const fn meadow_walls(name: &'static str, encounter: &'static str) -> Workload {
+    Workload {
+        name,
+        encounter,
+        moving: false,
+        magic: true,
+        player: "bench_earth",
+        seed_fields: false,
+        top_up_meter: false,
+        moves: Moves::LeapAtWalls { element: 0 },
+    }
+}
+
+const fn meadow_crowd(name: &'static str, encounter: &'static str) -> Workload {
+    Workload {
+        name,
+        encounter,
+        moving: true,
+        magic: false,
+        player: "bench_player",
+        seed_fields: false,
+        top_up_meter: false,
+        moves: Moves::None,
     }
 }
 

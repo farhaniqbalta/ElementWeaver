@@ -287,7 +287,9 @@ impl World {
             let pos = place_clear(p.pos, r, &colliders, self.cfg.width, self.cfg.height);
             // Validate the corrected position; a still-blocked spot (e.g. a gap narrower
             // than the actor) is rejected deterministically, never spawned inside a wall.
-            if colliders.iter().any(|c| c.overlaps(pos, r - 0.5)) {
+            if colliders.iter().any(|c| c.overlaps(pos, r - 0.5))
+                || self.map().is_some_and(|m| !m.playable(pos))
+            {
                 enc.rejected += 1;
                 continue;
             }

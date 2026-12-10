@@ -284,6 +284,24 @@ impl Sim {
         d
     }
 
+    /// The running map's id ("" in a world without a map). Presentation keys off this, never off
+    /// the world's size.
+    #[func]
+    fn map_name(&self) -> GString {
+        self.world
+            .map()
+            .map_or(GString::new(), |m| m.name.as_str().into())
+    }
+
+    /// The playable region's outline in world px (empty: the whole rectangle).
+    #[func]
+    fn map_boundary(&self) -> PackedVector2Array {
+        let pts: Vec<Vector2> = self.world.map().map_or(Vec::new(), |m| {
+            m.boundary.iter().map(|p| Vector2::new(p.x, p.y)).collect()
+        });
+        PackedVector2Array::from(pts.as_slice())
+    }
+
     /// World size (map dimensions; the camera maps onto this world).
     #[func]
     fn world_size(&self) -> Vector2 {

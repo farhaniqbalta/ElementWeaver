@@ -86,6 +86,8 @@ var character_model := not ("--no-character" in OS.get_cmdline_user_args()) # th
 var character_view: CanvasLayer
 var anim_logic := preload("res://character/anim_logic.gd").new()
 var character_serial := -1
+var character_index := -1 # pawn instance drawn as the 3D character this frame, -1 none
+var character_foot := Vector2.ZERO
 # Fire 14-17 lab effects over every Fire move (presentation only); off with --no-fire-vfx.
 var fire_vfx := not ("--no-fire-vfx" in OS.get_cmdline_user_args())
 var water_view: CanvasLayer
@@ -432,6 +434,7 @@ func _update_lift() -> void:
 func _update_character(events: PackedInt32Array) -> void:
 	var shown: bool = character_view != null and character_view.available
 	pawn_material.set_shader_parameter("hidden_body", -1)
+	character_index = -1
 	if character_view != null:
 		character_view.set_shown(false) # shown again below while the player lives: no render meanwhile
 	if not shown:
@@ -459,6 +462,8 @@ func _update_character(events: PackedInt32Array) -> void:
 		character_view.place(at, facing)
 		character_view.show_pose(pick.clip, pick.seconds)
 		pawn_material.set_shader_parameter("hidden_body", i)
+		character_index = i
+		character_foot = at
 		return
 
 
@@ -507,7 +512,8 @@ func _update_water(delta: float, events := PackedInt32Array()) -> void:
 	if fire_vfx:
 		water_view.show_fire(feedback.fields, field_names, player, tick)
 	if water_view.raised_live():
-		water_view.show_pawns(pawn_buffer, MM_STRIDE, lifted, lift)
+		water_view.show_pawns(pawn_buffer, MM_STRIDE, lifted, lift, character_index)
+		water_view.show_character(character_view.viewport.get_texture() if character_index >= 0 else null, character_foot)
 
 
 ## The core's decisions the VFX drivers follow (contract v9), read once from this frame's
@@ -1265,6 +1271,8 @@ func _update_cover_mask() -> void:
 	pawn_material.set_shader_parameter("cover_bounds", ImageTexture.create_from_image(bounds))
 	if water_view != null:
 		water_view.set_cover(colliders, WALL_HEIGHT, pillar_height)
+	if character_view != null:
+		character_view.set_cover(colliders, WALL_HEIGHT, pillar_height)
 
 
 func _draw_upright_at(at: Vector2) -> void:

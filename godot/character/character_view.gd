@@ -4,6 +4,7 @@ extends CanvasLayer
 ## maths), 100 px per metre. Presentation only: the simulation never reads it.
 
 const ClipLibrary := preload("res://character/clip_library.gd")
+const STAND_INS := preload("res://vfx/depth_stand_ins.gd")
 const PX := 100.0
 const MODEL_SCALE := 0.55 # ~1 m tall on screen (~100 px), 3.5x the 28 px collision disc; presentation only
 
@@ -16,6 +17,7 @@ var camera := Camera3D.new()
 var rect := TextureRect.new()
 var _rig: Node3D
 var _player: AnimationPlayer
+var stand_ins: Node3D = STAND_INS.new() # the map's cover in depth only: walls in front of the model hide it
 
 
 func _ready() -> void:
@@ -42,6 +44,8 @@ func _ready() -> void:
 	camera.far = 100.0
 	camera.current = true
 	viewport.add_child(camera)
+	stand_ins.px = PX
+	viewport.add_child(stand_ins)
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	rect.stretch_mode = TextureRect.STRETCH_SCALE
@@ -80,6 +84,11 @@ static func _skeleton(n: Node) -> Skeleton3D:
 		if s != null:
 			return s
 	return null
+
+
+## The map's cover (depth_stand_ins.gd set_cover): the 2D cover shows where it is nearer than the model.
+func set_cover(colliders: Array, wall_height: float, pillar_height: float) -> void:
+	stand_ins.set_cover(colliders, wall_height, pillar_height)
 
 
 ## Show or hide the character; hidden, its viewport stops rendering.

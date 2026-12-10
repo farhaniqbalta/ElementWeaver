@@ -127,8 +127,13 @@ func set_cover(colliders: Array, wall_height: float, pillar_height: float) -> vo
 
 
 ## The pawns, for the stand-ins (depth_stand_ins.gd show_pawns).
-func show_pawns(buffer: PackedFloat32Array, stride: int, lifted := -1, lift := 0.0) -> void:
-	stand_ins.show_pawns(buffer, stride, lifted, lift)
+func show_pawns(buffer: PackedFloat32Array, stride: int, lifted := -1, lift := 0.0, hidden := -1) -> void:
+	stand_ins.show_pawns(buffer, stride, lifted, lift, hidden)
+
+
+## The player's 3D character, for the stand-ins (depth_stand_ins.gd show_character); null clears it.
+func show_character(mask: Texture2D, foot: Vector2, lift := 0.0) -> void:
+	stand_ins.show_character(mask, foot, lift)
 
 
 ## Whether a raised layer (the effects or the flame) draws this frame: the stand-ins matter only then.

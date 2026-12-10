@@ -29,6 +29,7 @@ if [[ -x "$GODOT" ]]; then
   "$GODOT" --headless --path godot -s res://tests/fire_vfx_test.gd
   "$GODOT" --headless --path godot -s res://tests/character_test.gd
   "$GODOT" --headless --path godot -s res://tests/anim_logic_test.gd
+  "$GODOT" --headless --path godot -s res://tests/jelly_layer_test.gd
   "$GODOT" --headless --path godot -s res://tests/anim_sync_test.gd
   "$GODOT" --headless --path godot --fixed-fps 60 -s res://tests/character_main_test.gd
   # Leave the dev build in place for local editor use.
@@ -37,6 +38,7 @@ if [[ -x "$GODOT" ]]; then
   "$GODOT" --headless --path godot --fixed-fps 60 -s res://tests/earth_main_test.gd # needs the dev pulse and spawn
   "$GODOT" --headless --path godot --fixed-fps 60 -s res://tests/air_main_test.gd # needs the dev spawn
   "$GODOT" --headless --path godot --fixed-fps 60 -s res://tests/fire_main_test.gd # needs the dev spawn
+  "$GODOT" --headless --path godot --fixed-fps 60 -s res://tests/jelly_main_test.gd # needs the dev spawn
   "$GODOT" --headless --path godot --fixed-fps 60 -s res://tests/vfx_lifecycle_test.gd # needs the dev spawn and pulse
   "$GODOT" --headless --path godot -s res://tests/feedback_test.gd # dev: adds the unseen-defeat case
   # Multi-touch through the real main scene; needs debug spawns.

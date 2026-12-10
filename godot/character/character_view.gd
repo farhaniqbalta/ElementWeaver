@@ -10,6 +10,9 @@ const MODEL_SCALE := 0.55 # ~1 m tall on screen (~100 px), 3.5x the 28 px collis
 
 var rig_path := "res://character/rig/Superhero_Male_FullBody.gltf"
 var available := false # false when the rig or its clips failed to load: the disc stays
+var rig_enabled := true
+var enemy_model := true # the enemies' jelly layer shares this viewport, camera and light (M6.4b)
+var enemies: Node3D # the jelly layer, when enemy_model
 var current_clip := ""
 
 var viewport := SubViewport.new()
@@ -52,7 +55,12 @@ func _ready() -> void:
 	rect.texture = viewport.get_texture()
 	rect.hide()
 	add_child(rect)
-	_load_rig()
+	if enemy_model:
+		enemies = preload("res://enemy/jelly_layer.gd").new()
+		viewport.add_child(enemies)
+		_show_view()
+	if rig_enabled:
+		_load_rig()
 
 
 func _load_rig() -> void:
@@ -72,6 +80,10 @@ func _load_rig() -> void:
 	_player.root_node = _player.get_path_to(_rig)
 	_player.add_animation_library("", ClipLibrary.build(sk, str(_rig.get_path_to(sk))))
 	available = true
+	_show_view()
+
+
+func _show_view() -> void:
 	rect.show()
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 
@@ -91,12 +103,19 @@ func set_cover(colliders: Array, wall_height: float, pillar_height: float) -> vo
 	stand_ins.set_cover(colliders, wall_height, pillar_height)
 
 
+## Show or hide the player's rig alone (the jellies in the same view are unaffected).
+func set_player_shown(on: bool) -> void:
+	if _rig != null:
+		_rig.visible = on
+
+
 ## Show or hide the character; hidden, its viewport stops rendering.
 func set_shown(on: bool) -> void:
-	if on == visible and (not available or (viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS) == on):
+	var drives := available or enemies != null # the rig or the jellies render through the viewport
+	if on == visible and (not drives or (viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS) == on):
 		return # unchanged: no visibility or render-mode change
 	visible = on
-	if available:
+	if drives:
 		viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
 
 

@@ -8,6 +8,7 @@ var ok := true
 func _initialize() -> void:
 	var off = load("res://main.tscn").instantiate()
 	off.character_model = false
+	off.enemy_model = false
 	root.add_child(off)
 	await _frames(2)
 	_expect(off.character_view == null, "--no-character mounts no character layer")

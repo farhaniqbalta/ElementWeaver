@@ -8,11 +8,14 @@ extends SceneTree
 ## 2. Fire behind a map wall does not draw over the wall's top face; fire above the wall still shows.
 ## 3. The player's 3D character (M6.4a): hidden by a wall or pillar in front of it, only its part above
 ##    the cover shows; a raised effect behind it stays behind it, one in front of it covers it.
-## With -- --arena (the meadow map) only the character checks run: cases 1 and 2 are graybox-framed.
+## 4. The enemies as astral jellies (M6.4b), in the same character view: a wall or pillar in front hides a
+##    jelly; an effect behind it stays behind it (the pawn stand-ins), one in front covers it.
+## With -- --arena (the meadow map) only the character and jelly checks run: cases 1 and 2 are graybox-framed.
 
 var game
 var ok := true
 var _char_at := Vector2(-1, -1) # where _render stands the 3D character; x < 0: not drawn
+var _jellies_on := false # _render draws the jelly layer
 
 
 func _initialize() -> void:
@@ -31,6 +34,7 @@ func _initialize() -> void:
 		await _check_pawns()
 		await _check_fire_behind_wall()
 	await _check_character()
+	await _check_jellies()
 	print("DEPTH %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -83,7 +87,10 @@ func _render(at: Vector2, zoom: float, shake: Vector2) -> Image:
 	var cv = game.character_view
 	if cv != null:
 		cv.sync_camera(root.get_canvas_transform() * game.transform, root.get_visible_rect().size, root.size)
-		cv.set_shown(_char_at.x >= 0.0)
+		cv.set_shown(_char_at.x >= 0.0 or _jellies_on)
+		cv.set_player_shown(_char_at.x >= 0.0)
+		if cv.enemies != null:
+			cv.enemies.visible = _jellies_on
 		if _char_at.x >= 0.0:
 			cv.place(_char_at, PI / 2.0) # facing the camera (+y)
 			cv.show_pose("guard", 0.0)
@@ -123,6 +130,11 @@ func _box(at: Vector2, solid: bool) -> MeshInstance3D:
 
 
 func _check_pawns() -> void:
+	# These check the 2D pawn discs: show them even for the archetypes the jelly layer draws.
+	var colors := PackedColorArray()
+	for i in game.sim.archetype_count():
+		colors.append(game.ARCHETYPE_COLORS.get(game.sim.archetype_name(i), Color.WHITE))
+	game.sim.set_archetype_colors(colors)
 	var g := _open_ground()
 	_expect(g.x >= 0.0, "an open patch of ground for the pawn check")
 	# Same screen column (x - y equal): one pawn ahead of the box, one behind it.
@@ -323,3 +335,134 @@ func _with_and_without(at: Vector2, name: String) -> Array:
 	_char_at = Vector2(-1, -1)
 	_save(with, name)
 	return [empty, with]
+
+
+## Spawns a swarm at `at` and feeds the jelly layer only its row (so other jellies stay out of the
+## comparison); returns false when the core would not place it there.
+func _jelly_at(at: Vector2) -> bool:
+	if not game.sim.debug_spawn("swarm", at):
+		return false
+	game.sim.set_paused(false)
+	game.sim.advance(1.0 / 60.0 + 0.0001)
+	var ints: PackedInt32Array = game.sim.entity_ints()
+	var floats: PackedFloat32Array = game.sim.entity_floats()
+	var IS: int = game.INT_STRIDE
+	var FS: int = game.FLOAT_STRIDE
+	var best := -1
+	for i in ints.size() / IS: # the core may nudge a spawn out of cover or back onto the island
+		var d := Vector2(floats[i * FS], floats[i * FS + 1]).distance_to(at)
+		if d < 6.0 and game.sim.archetype_name(ints[i * IS + 2]) == "swarm":
+			best = i
+	if best < 0:
+		return false
+	game.character_view.enemies.update(ints.slice(best * IS, best * IS + IS), floats.slice(best * FS, best * FS + FS), IS, FS, 1.0,
+		game.sim.tick() / 60.0, PackedInt32Array(), game.EVENT_STRIDE, game.EV_DIED, game.player_key)
+	return true
+
+
+## The frame round `at` without and with the jelly layer: [without, with].
+func _jelly_pair(at: Vector2, name: String) -> Array:
+	_jellies_on = false
+	var empty := await _render(at, 1.2, Vector2.ZERO)
+	_jellies_on = true
+	var with := await _render(at, 1.2, Vector2.ZERO)
+	_save(with, name)
+	return [empty, with]
+
+
+func _check_jellies() -> void:
+	if game.character_view == null or game.character_view.enemies == null:
+		_expect(false, "the jelly layer mounts for the depth check")
+		return
+	var colors := PackedColorArray() # back to the game's own: jelly kinds' discs hidden
+	for i in game.sim.archetype_count():
+		var c: Color = game.ARCHETYPE_COLORS.get(game.sim.archetype_name(i), Color.WHITE)
+		if game.JELLY_KINDS.has(game.sim.archetype_name(i)):
+			c.a = 0.0
+		colors.append(c)
+	game.sim.set_archetype_colors(colors)
+	# Open ground near the player (on the meadow's island), clear of cover.
+	var g := Vector2(-1, -1)
+	for r in [220.0, 300.0, 380.0]:
+		for k in 12:
+			var p: Vector2 = game.sim.player_position() + Vector2.from_angle(k * TAU / 12.0) * r
+			var clear := true
+			for c in game.colliders:
+				var near: Vector2 = p.clamp(c.min, c.max) if c.shape == "aabb" else c.center
+				clear = clear and p.distance_to(near) - (0.0 if c.shape == "aabb" else c.radius) > 150.0
+			if clear and g.x < 0.0 and _jelly_at(p):
+				g = p
+	_expect(g.x >= 0.0, "a jelly on open ground")
+	var buffer: PackedFloat32Array = game.sim.transform_buffer()
+	game.mm.instance_count = buffer.size() / game.MM_STRIDE
+	game.mm.buffer = buffer
+	var pair := await _jelly_pair(g, "jelly")
+	var body := _changed(pair[0], pair[1], g)
+	_expect(body.size() > 20, "the jelly draws on open ground (%d pixels)" % body.size())
+	var inside := {}
+	for px in body:
+		inside[px] = true
+	var interior := []
+	for px in body:
+		if inside.has(px + Vector2i(2, 0)) and inside.has(px - Vector2i(2, 0)) and inside.has(px + Vector2i(0, 2)) and inside.has(px - Vector2i(0, 2)):
+			interior.append(px)
+	for side in [["behind", -1.0], ["in front", 1.0]]:
+		var box := _box(g + Vector2(60, 60) * side[1], true)
+		var with := await _render(g, 1.2, Vector2.ZERO)
+		box.free()
+		_save(with, "jelly-effect-" + side[0].replace(" ", "-"))
+		var hit := 0
+		for px in interior:
+			hit += int(not _same(with.get_pixelv(px), pair[1].get_pixelv(px)))
+		var share := float(hit) / maxf(interior.size(), 1.0)
+		if side[1] < 0.0:
+			_expect(share < 0.05, "an effect behind a jelly stays behind it (%.0f%% of %d covered)" % [share * 100.0, interior.size()])
+		else:
+			_expect(share > 0.5, "an effect in front of a jelly covers it (%.0f%%)" % (share * 100.0))
+	for c in game.colliders:
+		if not c.enabled:
+			continue
+		if c.shape == "aabb" and c.max.x - c.min.x > 150.0:
+			var at := Vector2((c.min.x + c.max.x) / 2.0 + 40.0, c.min.y - 16.0)
+			if not _jelly_at(at):
+				continue
+			var p := await _jelly_pair(at, "jelly-behind-wall")
+			var e0 := Vector2(_pixel(game.transform * Vector2(at.x - 100.0, c.min.y) + Vector2(0, -game.WALL_HEIGHT), p[1]))
+			var e1 := Vector2(_pixel(game.transform * Vector2(at.x + 100.0, c.min.y) + Vector2(0, -game.WALL_HEIGHT), p[1]))
+			var seen := _changed(p[0], p[1], at)
+			var through := 0
+			for px in seen:
+				through += int(px.y > lerpf(e0.y, e1.y, (px.x - e0.x) / (e1.x - e0.x)) + 2.0)
+			_expect(through == 0, "a wall in front of a jelly hides it (%d of %d drawn pixels below the wall's top)" % [through, seen.size()])
+			var front := Vector2(at.x + 60.0, c.max.y + 16.0) # the control: the near side of the same wall
+			if _jelly_at(front):
+				var q := await _jelly_pair(front, "jelly-before-wall")
+				_expect(_changed(q[0], q[1], front).size() > 10, "in front of the wall, the jelly shows")
+			break
+	for c in game.colliders:
+		if c.enabled and c.shape != "aabb":
+			var at: Vector2 = c.center - Vector2(1, 1).normalized() * (c.radius + 12.0)
+			if not _jelly_at(at):
+				continue
+			var p := await _jelly_pair(at, "jelly-behind-pillar")
+			var mid := Vector2(_pixel(game.transform * c.center, p[1]))
+			var half := Vector2(_pixel(game.transform * (c.center + Vector2(1, -1).normalized() * c.radius), p[1])).distance_to(mid)
+			var top := Vector2(_pixel(game.transform * c.center + Vector2(0, -game.pillar_height), p[1])).y
+			var face := func(seen: Array) -> int:
+				var n := 0
+				for px in seen:
+					n += int(absf(px.x - mid.x) < half - 3.0 and px.y > top + half and px.y < mid.y)
+				return n
+			var seen := _changed(p[0], p[1], at)
+			var on_face: int = face.call(seen)
+			# The meadow's foliage sways between renders: measure that on two frames without the jelly.
+			_jellies_on = false
+			var again := await _render(at, 1.2, Vector2.ZERO)
+			var noise: int = face.call(_changed(p[0], again, at)) * 2 + (2 if game.ARENA_ON else 0)
+			_expect(on_face <= noise, "a pillar in front of a jelly hides it (%d of %d drawn pixels on its face, noise %d)" % [on_face, seen.size(), noise])
+			var front: Vector2 = c.center + Vector2(1, 1).normalized() * (c.radius + 12.0)
+			if _jelly_at(front):
+				var q := await _jelly_pair(front, "jelly-before-pillar")
+				_expect(_changed(q[0], q[1], front).size() > 10, "in front of the pillar, the jelly shows")
+			break
+	_jellies_on = false

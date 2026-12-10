@@ -31,10 +31,10 @@ static func run_at(sec: float) -> Dictionary:
 	p.chest_yaw = -8.0 * c
 	p.lean = 9.0
 	# Arms against the legs: the left hand back while the left foot is ahead.
-	p.hand_l = Vector3(0.2, 1.02, 0.12 - 0.2 * c)
-	p.hand_r = Vector3(-0.2, 1.02, 0.12 + 0.2 * c)
-	p.elbow_l = Vector3(0.32, 1.05, -0.12 - 0.08 * c)
-	p.elbow_r = Vector3(-0.32, 1.05, -0.12 + 0.08 * c)
+	p.hand_l = Vector3(0.17, 1.1 + 0.05 * c, 0.24 - 0.14 * c)
+	p.hand_r = Vector3(-0.17, 1.1 - 0.05 * c, 0.24 + 0.14 * c)
+	p.elbow_l = Vector3(0.34, 0.95, -0.1 - 0.06 * c)
+	p.elbow_r = Vector3(-0.34, 0.95, -0.1 + 0.06 * c)
 	p.fist_l = 0.5
 	p.fist_r = 0.5
 	return p

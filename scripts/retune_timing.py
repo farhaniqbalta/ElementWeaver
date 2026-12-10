@@ -2,7 +2,7 @@
 """Apply scripts/anim_timing.json to packs/gameplay/elemental/pack.json (M6.4a).
 
 windup = contact, active = table, recovery = total - contact - active; each cancel entry opens at
-max(chain tick if it lets a strike/control/manipulate/ultimate in, else contact + active) and closes at total - 1.
+contact + active + its old offset from the end of active (a strike chain: no earlier than the lab chain tick) and closes at total - 1.
 Edits the text in place so the pack keeps its hand formatting. `--check`: exit 1 if the pack differs."""
 import json, re, sys, pathlib
 
@@ -22,9 +22,15 @@ def retime(text: str, action: str, row: dict) -> str:
     block, n = re.subn(r'"windup": \d+, "active": \d+, "recovery": \d+', f'"windup": {w}, "active": {a}, "recovery": {r}', block, count=1)
     assert n == 1, f"{action}: no timing found"
 
+    offsets = iter(row.get("cancel_offsets", []))
+
     def cancel(m):
+        # The window keeps its offset from the end of `active` (held actions open theirs earlier, while
+        # the channel's elapsed tick is pinned); a strike chain opens no earlier than the lab's chain tick.
         into = set(re.findall(r'"(\w+)"', m.group(3)))
-        opens = max(row.get("chain", 0), w + a) if into & NON_DODGE else w + a
+        opens = max(0, w + a + next(offsets))
+        if into & NON_DODGE:
+            opens = max(opens, row.get("chain", 0))
         return f'{{ "from": {opens}, "to": {row["total"] - 1}, "into": [{m.group(3)}] }}'
 
     block = re.sub(r'\{ "from": (\d+), "to": (\d+), "into": \[([^\]]*)\] \}', cancel, block)

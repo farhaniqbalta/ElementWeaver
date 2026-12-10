@@ -8,6 +8,10 @@ use crate::pack::Pack;
 use crate::world::World;
 use std::sync::Arc;
 
+/// v10 (M6.4a): action timing follows the character animation (windup, active start, recovery and
+/// cancel windows of every element action, see docs/presentation/animation/timing.md). The move and
+/// magic workloads therefore play different tick patterns than v9 and earlier; graybox horde
+/// workloads with no element casters are unchanged.
 /// v9 (M6.3): adds the four meadow workloads (`meadow300`, `meadow500`, `meadow_walls300`,
 /// `meadow_walls500`): the 300 and 500 crowds on the 72 x 48 m island map (33,750 nav
 /// cells, a 180-point boundary, 23 prop colliders), the walls pair with a Stone Bastion
@@ -34,7 +38,7 @@ use std::sync::Arc;
 /// v1 (PR #7 review): same workloads and windows; AI behaviour corrected (reservations,
 /// clear-path attacks, encounter teardown) and device metrics corrected (per-tick samples,
 /// whole-window frame stats). v0 results are historical.
-pub const WORKLOAD_SPEC_VERSION: u32 = 9;
+pub const WORKLOAD_SPEC_VERSION: u32 = 10;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Workload {
@@ -587,8 +591,8 @@ mod tests {
             ("heavy500_water", "water_strike_heavy", ticks - 40, 1),
             ("heavy500_air", "air_strike_heavy", ticks - 40, 1),
             ("dodge500_air", "air_dodge", ticks - 10, 1),
-            ("dodge500_earth", "earth_dodge", 1, ticks / 30 - 1),
-            ("monument500", "earth_strike_heavy", 1, ticks / 60 - 1),
+            ("dodge500_earth", "earth_dodge", 1, ticks / 54 - 1), // 50-tick leap (M6.4a; was 29),
+            ("monument500", "earth_strike_heavy", 1, ticks / 120 - 1), // ~110-tick cycle (M6.4a; was 60),
         ] {
             let wl = workload(name).unwrap();
             let (mut w, p) = setup(pack.clone(), wl, 7).unwrap();

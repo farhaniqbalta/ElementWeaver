@@ -277,7 +277,8 @@ fn heavies_and_dodges_under_a_500_horde_replay() {
         match case {
             Case::EarthDodgeWalls => {
                 assert!(
-                    t.starts as u64 >= ticks / 30 - 1,
+                    // the leap is 50 ticks (M6.4a; was 29)
+                    t.starts as u64 >= ticks / 54 - 1,
                     "{case:?}: leaps {}",
                     t.starts
                 );
@@ -285,7 +286,7 @@ fn heavies_and_dodges_under_a_500_horde_replay() {
             }
             Case::EarthMonument => {
                 assert!(
-                    t.starts as u64 >= ticks / 60 - 1,
+                    t.starts as u64 >= ticks / 100 - 1, // ~100-tick cycle (M6.4a; was 60)
                     "{case:?}: casts {}",
                     t.starts
                 );

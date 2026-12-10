@@ -135,7 +135,7 @@ fn air_heavy_pushes_enemies_and_steam_but_not_spit_bolts() {
     w.spawn_field_oriented(bolt_def, bolt_at, 0.0, Origin::ENVIRONMENT)
         .unwrap();
     hold(&mut w, p, "strike", EAST);
-    steps(&mut w, 40);
+    steps(&mut w, 60); // windup 22 (was 8)
     assert_eq!(
         named(&w, "heaven_breath").len(),
         1,
@@ -248,7 +248,7 @@ fn air_dodge_rides_while_held_and_is_vulnerable_after_the_window() {
         e.pos - start
     );
     release(&mut w, p, "dodge");
-    steps(&mut w, 8);
+    steps(&mut w, 30); // the 24-tick dismount
     assert_eq!(action(&w, p), None, "dismounted");
 }
 
@@ -420,10 +420,15 @@ fn a_wall_rising_on_the_landing_point_mid_leap_still_lands_clear() {
 // --- EH01 Monument Drive ---
 
 /// Hold Strike long enough for the hold upgrade, then let go.
+/// M6.4a: the heavy's windup follows its animation (32 ticks, was 12), so the tests that counted ticks
+/// from the old windup start 20 ticks later.
+const EARTH_HEAVY_SHIFT: u32 = 20;
+
 fn cast_monument(w: &mut World, p: EntityId, aim: Vec2) {
     hold(w, p, "strike", aim);
     steps(w, 20);
     release(w, p, "strike");
+    steps(w, EARTH_HEAVY_SHIFT);
 }
 
 fn walls_of(w: &World, name: &str) -> Vec<game_core::field::Field> {
@@ -679,12 +684,12 @@ fn a_monument_settling_into_a_source_saturated_store_leaves_no_wall() {
 fn a_point_blank_recast_beside_your_own_wall_launches() {
     // East edge of graybox (2400 wide): the first stone stops at once against the edge.
     let (mut w, p) = monument_at(Vec2::new(2300.0, 300.0), EAST);
-    steps(&mut w, 30);
+    steps(&mut w, 80);
     let first = walls_of(&w, "monument_wall");
     assert_eq!(first.len(), 1);
     // The player's own capsule-sized spot overlaps that wall: only launching ends it.
     cast_monument(&mut w, p, EAST);
-    steps(&mut w, 30);
+    steps(&mut w, 80);
     let walls = walls_of(&w, "monument_wall");
     assert_eq!(walls.len(), 1);
     assert_ne!(
@@ -702,12 +707,10 @@ fn attack_3_leaves_its_ground_when_the_wave_ends() {
     ] {
         let (mut w, p, _) = world(element);
         let mut last = None;
-        let mut strikes = 0;
-        for t in 0..200 {
-            // three taps, each inside the previous link's window
-            if strikes < 3 && t % 12 == 0 {
+        for t in 0..600 {
+            // tap until the finisher starts: each press lands inside the previous link's window
+            if t % 4 == 0 && !action(&w, p).is_some_and(|a| a.ends_with("_3")) {
                 tap(&mut w, p, "strike", EAST);
-                strikes += 1;
             }
             w.step();
             let waves = named(&w, wave);

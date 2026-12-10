@@ -65,7 +65,7 @@ func _check_bastion() -> void:
 	main.sim.submit_slot_press(_slot("control"), Vector2(1, 0.5))
 	await _frames(2)
 	main.sim.submit_slot_release(_slot("control"))
-	await _frames(14)
+	await _frames(32) # shock windup 28 (M6.4a)
 	var walls := _fields("stone_bastion")
 	if not _expect(walls.size() == 1, "one stone_bastion field (%d)" % walls.size()):
 		return
@@ -86,7 +86,7 @@ func _check_fault() -> void:
 	main.sim.submit_slot_press(_slot("manipulate"), Vector2(1, 0))
 	await _frames(2)
 	main.sim.submit_slot_release(_slot("manipulate"))
-	await _frames(16)
+	await _frames(26) # fault windup 22 (M6.4a)
 	var lines := _fields("fault_line")
 	_expect(lines.size() == 1 and _count("fault") == 1 and main.water_view.earth.effect_for(lines[0].key) != null,
 		"a Fault cast shows one Fault on its rupture (%d fields, %d effects)" % [lines.size(), _count("fault")])

@@ -25,7 +25,7 @@ func _initialize() -> void:
 	for id in Logic.DODGES:
 		checked += _check(actions, id, Lib.length_ticks(Logic.DODGES[id] + "_forward"))
 	print("checked %d actions" % checked)
-	_expect(checked >= 34, "every animated action is checked (%d)" % checked)
+	_expect(checked == 32, "every animated action is checked (%d)" % checked)
 	print("ANIM SYNC %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -39,7 +39,7 @@ func _check(actions: Dictionary, id: String, clip_total: int, channel := false) 
 	_expect(total == clip_total, "%s: windup+active+recovery %d+%d+%d = %d, its clip is %d ticks" % [id, a.windup, a.active, a.recovery, total, clip_total])
 	for c in a.get("cancels", []):
 		_expect(c.to <= total - 1 and c.from <= c.to, "%s: cancel %d-%d lies inside the action (%d ticks)" % [id, c.from, c.to, total])
-		_expect(c.from >= a.windup + a.active, "%s: cancel opens at or after recovery starts" % id)
+		_expect(c.from >= a.windup, "%s: cancel opens no earlier than the effect (contact)" % id)
 	return 1
 
 

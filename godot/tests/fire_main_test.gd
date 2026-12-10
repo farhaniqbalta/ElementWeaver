@@ -103,8 +103,16 @@ func _check_combo_and_fields() -> void:
 
 func _check_heavy_and_dodge() -> void:
 	main.sim.submit_slot_press(_slot("strike"), Vector2(0, -1))
-	await _frames(20) # strike_1 lead-in + heavy windup (M6.4a)
-	_expect(_fire().effects.has("breath") and _fire().effects.breath.node._state == _fire().effects.breath.node.LIVE, "a held heavy streams")
+	# The hold upgrade's lead-in, then the heavy's windup from the pack: it commits on its first active tick.
+	var live := false
+	for f in 90:
+		await process_frame
+		live = _fire().effects.has("breath") and _fire().effects.breath.node._state == _fire().effects.breath.node.LIVE
+		if live:
+			break
+	_expect(live, "a held heavy streams")
+	await _frames(40) # held well past the old fixed cut-off
+	_expect(_fire().effects.has("breath"), "the held torrent keeps streaming")
 	main.sim.submit_slot_release(_slot("strike"))
 	await _frames(40)
 	_expect(not _fire().effects.has("breath"), "the torrent ends")

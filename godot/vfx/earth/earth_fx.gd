@@ -18,14 +18,20 @@ const FAULT_LEAD := 6.0 # the lab's fracture front starts at 6
 const CATACLYSM_TAIL := 60.0 # its last spikes finish this long after the field
 const MONUMENT_TAIL := 120.0 # the collapse and trail fade after the wall ends
 const LEAP_TAIL := 60.0 # the landing ring settles
-const LEAP_LAND := 18 # earth_dodge: lunge ticks 0-17, the landing hit's first tick
+const TIMING := preload("res://vfx/action_timing.gd") # windups and active ends from the pack
 const LEAP_RADIUS := 70.0
-# Basic combo: lab effect and key beats [lab tick, game tick] (pack: hits end at 13, 14, 14).
+# Basic combo: lab effect and key beats [lab tick, game moment]: "w" the strike's windup (its
+# contact), "e" its active end, both read from the pack when the strike starts.
 const STRIKES := {
-	"earth_strike_1": [1, preload("res://vfx/earth/stone_fist.gd"), [[0, 0], [32, 13]]],
-	"earth_strike_2": [2, preload("res://vfx/earth/mountain_sweep.gd"), [[0, 0], [10, 9], [56, 14]]],
-	"earth_strike_3": [3, preload("res://vfx/earth/tectonic_overturn.gd"), [[0, 0], [12, 9], [42, 14]]],
+	"earth_strike_1": [1, preload("res://vfx/earth/stone_fist.gd"), [[32, "e"]]],
+	"earth_strike_2": [2, preload("res://vfx/earth/mountain_sweep.gd"), [[10, "w"], [56, "e"]]],
+	"earth_strike_3": [3, preload("res://vfx/earth/tectonic_overturn.gd"), [[12, "w"], [42, "e"]]],
 }
+
+
+## The leap lands (its hit's first tick) at the dodge's windup, where its lunge ends.
+static func leap_land() -> int:
+	return TIMING.windup("earth_dodge")
 
 ## key -> {node, kind, def, lab (lab tick), ended (tick or -1), last (tick)}
 var effects := {}
@@ -172,7 +178,7 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 ## an interrupted windup drops it.
 func _cast_heavy(player: Dictionary, tick: float) -> void:
 	if player.action == "earth_strike_heavy":
-		if player.serial != _heavy_serial and player.t <= 12:
+		if player.serial != _heavy_serial and player.t <= TIMING.windup("earth_strike_heavy"):
 			_heavy_serial = _act.serial
 			_drop("heavy")
 			var drive: Node3D = MONUMENT.new()
@@ -209,7 +215,9 @@ func _strike(player: Dictionary, tick: float) -> void:
 	e.serial = _act.serial
 	e.game_t = player.t
 	e.last = tick
-	e.beats = spec[2]
+	e.beats = [[0, 0]]
+	for b in spec[2]:
+		e.beats.append([b[0], TIMING.windup(player.action) if b[1] == "w" else TIMING.active_end(player.action)])
 
 
 ## Seismic Leap: the planted foot and pillar on the dodge's first tick, the shadow while it
@@ -222,7 +230,7 @@ func _leap(player: Dictionary, tick: float) -> void:
 		return
 	var key := "leap:%d" % _act.start
 	if not effects.has(key):
-		if player.t >= LEAP_LAND:
+		if player.t >= leap_land():
 			return
 		var leap: Node3D = LEAP.new()
 		lab_root.add_child(leap)
@@ -232,8 +240,8 @@ func _leap(player: Dictionary, tick: float) -> void:
 	var e: Dictionary = effects[key]
 	if e.ended >= 0.0:
 		return
-	if player.t < LEAP_LAND:
-		e.node.rider(player.pos / LAB, (player.t + 1.0) / LEAP_LAND)
+	if player.t < leap_land():
+		e.node.rider(player.pos / LAB, (player.t + 1.0) / leap_land())
 	else:
 		e.node.land(player.pos / LAB, LEAP_RADIUS / LAB)
 		e.ended = tick

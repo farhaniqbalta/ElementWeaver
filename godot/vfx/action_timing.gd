@@ -45,12 +45,3 @@ static func total(action: String) -> int:
 static func lunge_ticks(action: String) -> int:
 	return _of(action).get("lunge_ticks", 0)
 
-
-## A lab effect timeline authored with its own contact beat (`lab_contact` ticks), played on the
-## game action's tick `t`: the lead-in stretches or squeezes onto the game windup, so the contact
-## lands on the core's, and everything after it runs at the lab's own pace.
-static func lab_tick(action: String, t: float, lab_contact: float) -> float:
-	var w := float(windup(action))
-	if w <= 0.0:
-		return lab_contact + t
-	return t * lab_contact / w if t < w else lab_contact + (t - w)

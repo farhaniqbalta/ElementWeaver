@@ -417,9 +417,9 @@ func _update_lift() -> void:
 		if Vector2i(last_ints[o], last_ints[o + 1]) != player_key:
 			continue
 		var t := last_ints[o + 8]
-		if last_ints[o + 6] >= 0 and t < EARTH_FX.LEAP_LAND and sim.action_name(last_ints[o + 6]) == "earth_dodge":
+		if last_ints[o + 6] >= 0 and t < EARTH_FX.leap_land() and sim.action_name(last_ints[o + 6]) == "earth_dodge":
 			lifted = i
-			lift = LEAP.lift((t + 1.0) / EARTH_FX.LEAP_LAND) * LEAP_PEAK
+			lift = LEAP.lift((t + 1.0) / EARTH_FX.leap_land()) * LEAP_PEAK
 		break
 	pawn_material.set_shader_parameter("lifted", lifted)
 	pawn_material.set_shader_parameter("lift", lift)

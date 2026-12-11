@@ -29,7 +29,6 @@ func _init() -> void:
 	var shadow := PlaneMesh.new()
 	shadow.size = Vector2(1.3, 1.3)
 	var sm := _glow_mat(Color(0, 0, 0, 0.55), false)
-	sm.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
 	sm.render_priority = -1
 	_mesh(self, shadow, sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.004, 0)))
 	var glow := PlaneMesh.new()
@@ -91,8 +90,7 @@ func apply(q: Dictionary, col: Color, time: float) -> void:
 func _glow_mat(col: Color, billboard := true) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA # mix, not the lab's add: add leaves the transparent viewport's alpha at 0, so it never shows
 	if billboard:
 		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 		m.billboard_keep_scale = true

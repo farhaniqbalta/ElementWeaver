@@ -204,9 +204,8 @@ func _pause_mid_cast() -> void:
 	await _frames(30)
 	var base := _counts()
 	await _press("strike", Vector2(1, 0), 60)
-	await _frames(40) # the heavy's recovery no longer cancels into control (M6.4a)
 	await _press("control", Vector2(0, 1), 2)
-	await _frames(40) # crosswind windup 34 (M6.4a)
+	await _frames(10)
 	main.sim.set_paused(true)
 	holding = true
 	var held := _counts()

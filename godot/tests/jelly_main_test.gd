@@ -21,7 +21,7 @@ func _initialize() -> void:
 		root.add_child(one)
 		await _frames(2)
 		var cv = one.character_view
-		_expect(cv != null and (cv.enemies != null) == flags[1] and (cv._rig != null) == flags[0],
+		_expect(cv != null and (cv.enemies != null) == flags[1] and (cv.hero != null) == flags[0],
 			"character %s, enemies %s: only what was asked for mounts" % flags)
 		one.free()
 	main = load("res://main.tscn").instantiate()
@@ -96,7 +96,7 @@ func _initialize() -> void:
 	# Player death: the rig goes, the enemies stay drawn; a restart brings the rig back.
 	var v = main.character_view
 	await _frames(2)
-	_expect(v._rig.visible and v.visible, "the player's rig shows in a fresh world")
+	_expect(v.hero.visible and v.visible, "the player's rig shows in a fresh world")
 	for k in 30: # a ring of rushers defeats the standing player (the core has no friendly fire to do it faster)
 		main.sim.call("debug_spawn", "rusher", main.sim.player_position() + Vector2.from_angle(k * TAU / 30.0) * 120.0)
 	var dead := false
@@ -107,11 +107,11 @@ func _initialize() -> void:
 			break
 	if _expect(dead, "the player can be defeated for the check"):
 		await _frames(2)
-		_expect(not v._rig.visible, "a dead player's rig is hidden")
+		_expect(not v.hero.visible, "a dead player's rig is hidden")
 		_expect(v.visible and layer.live > 0, "the enemies are still drawn after the player's death (%d)" % layer.live)
 		main._stop()
 		await _frames(3)
-		_expect(v._rig.visible and v.visible, "a restart brings the rig back")
+		_expect(v.hero.visible and v.visible, "a restart brings the rig back")
 	_done()
 
 

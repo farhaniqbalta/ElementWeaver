@@ -231,6 +231,7 @@ func _ready() -> void:
 		var c: Color = ARCHETYPE_COLORS.get(sim.archetype_name(i), Color.WHITE)
 		if enemy_model and JELLY_KINDS.has(sim.archetype_name(i)):
 			c.a = 0.0 # drawn by the jelly layer instead
+			feedback.self_flashing[i] = true # and it flashes them itself (M6.4c): no 2D hit ring
 		colors.append(c)
 		archetype_names.append(sim.archetype_name(i))
 		var drops: String = sim.archetype_offer(i)

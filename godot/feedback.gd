@@ -48,6 +48,7 @@ var player_key := Vector2i(-1, -1)
 
 var trauma := 0.0
 var flashes := {} # entity key -> seconds left
+var self_flashing := {} # archetype index -> true: drawn by a layer with its own hit flash and death (the jellies)
 var trails := {} # entity key -> PackedVector2Array of recent positions
 var hitbox_cache := {} # action id -> Dictionary
 var players: Array[AudioStreamPlayer] = []
@@ -132,6 +133,7 @@ func update_frame(delta: float, events: PackedInt32Array, p_ints: PackedInt32Arr
 	player_key = p_player
 	var landed := 0
 	var strongest := 0.0
+	var felt := -1.0 # strongest hit this frame dealt or taken by the player (-1: none)
 	var dead := {} # key -> true, resolved against the previous frame below
 	for i in range(0, events.size(), EVENT_STRIDE):
 		var t := events[i]
@@ -143,7 +145,7 @@ func update_frame(delta: float, events: PackedInt32Array, p_ints: PackedInt32Arr
 			landed += 1
 			# Camera impulses only for hits the player deals or takes (readability in hordes).
 			if Vector2i(events[i + 3], events[i + 4]) == player_key or Vector2i(events[i + 1], events[i + 2]) == player_key:
-				trauma = minf(1.0, trauma + 0.25 + 0.5 * strength)
+				felt = maxf(felt, strength)
 		elif t == EV_DIED and defeat_rings:
 			dead[_key(events[i + 1], events[i + 2])] = true
 		elif t == EV_ACTION_STARTED and Vector2i(events[i + 1], events[i + 2]) == player_key:
@@ -152,6 +154,10 @@ func update_frame(delta: float, events: PackedInt32Array, p_ints: PackedInt32Arr
 		elif t == EV_REACTION or t == EV_MANIPULATE:
 			# Position travels in the event's c pair.
 			_cue(Vector2(events[i + 5], events[i + 6]), 0 if t == EV_REACTION else 1)
+	# One impulse a frame from its strongest such hit (M6.4c): a sweep through a crowd shakes like one
+	# hit, a finisher (strength 1) harder than a jab; the shake is trauma squared, so jabs barely nudge.
+	if felt >= 0.0:
+		trauma = minf(1.0, trauma + 0.2 + 0.6 * felt * felt)
 	if not dead.is_empty():
 		_spawn_pops(dead)
 	# Bounded audio: at most a few voices per frame; more simultaneous hits = louder.
@@ -205,8 +211,8 @@ func _draw_fields() -> void:
 func _spawn_pops(dead: Dictionary) -> void:
 	for r in prev_ints.size() / INT_STRIDE:
 		var o := r * INT_STRIDE
-		if not dead.has(_key(prev_ints[o], prev_ints[o + 1])):
-			continue
+		if not dead.has(_key(prev_ints[o], prev_ints[o + 1])) or self_flashing.has(prev_ints[o + 2]):
+			continue # the jelly layer stages its own deaths (dissolve and motes)
 		var f := r * FLOAT_STRIDE
 		var pop := [Vector2(prev_floats[f], prev_floats[f + 1]), prev_floats[f + 7], 0.0]
 		if pops.size() < MAX_POPS:
@@ -265,7 +271,7 @@ func _draw() -> void:
 		var max_hp := ints[o + 5]
 		var action := ints[o + 6]
 		var key := _key(ints[o], ints[o + 1])
-		var flashing := flashes.has(key)
+		var flashing := flashes.has(key) and not self_flashing.has(ints[o + 2])
 		var bar := health_bars_all or (health_bars and hp < max_hp)
 		if action < 0 and not flashing and not bar:
 			continue # common case in a horde: nothing to draw for this actor

@@ -29,6 +29,7 @@ func _initialize() -> void:
 	ok = _check_unseen_defeat() and ok
 	ok = _check_progressive_geometry() and ok
 	ok = _check_front_preview() and ok
+	ok = _check_shake_per_frame() and ok
 	print("FEEDBACK %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -136,4 +137,28 @@ func _check_front_preview() -> bool:
 	ok = _expect(aimed[0].is_equal_approx(Vector2(120, -140)) and aimed[1].is_equal_approx(Vector2(120, 140)), "curtain centered on the selected point %s" % aimed) and ok
 	ok = _expect(fb.aim_guide_end(Vector2.ZERO, Vector2(0.5, 0), curtain, aimed).is_equal_approx(Vector2(120, 0)), "curtain guide ends at the selected point") and ok
 	ok = _expect(fb.aim_guide_end(Vector2.ZERO, Vector2(1, 0), hb, along).is_equal_approx(Vector2(400, 0)), "a thrown front keeps the long guide") and ok
+	return ok
+
+
+## M6.4c: one camera impulse per frame, sized by its strongest hit on or by the player: a sweep
+## through ten enemies shakes like one hit, a finisher harder than a jab.
+func _check_shake_per_frame() -> bool:
+	var sim = ClassDB.instantiate("Sim")
+	var fb = _make_feedback(sim)
+	sim.start_sandbox("graybox", 1)
+	var me: Vector2i = sim.player_id()
+	var hits := func(n: int, amount: int) -> PackedInt32Array:
+		var ev := PackedInt32Array()
+		for i in n:
+			ev.append_array([2, 500 + i, 1, me.x, me.y, me.x, me.y, amount])
+		return ev
+	var trauma := func(ev: PackedInt32Array) -> float:
+		fb.trauma = 0.0
+		fb.update_frame(0.0, ev, sim.entity_ints(), sim.entity_floats(), me)
+		return fb.trauma
+	var one: float = trauma.call(hits.call(1, 12))
+	var ten: float = trauma.call(hits.call(10, 12))
+	var finisher: float = trauma.call(hits.call(1, 30))
+	var ok := _expect(one > 0.0 and is_equal_approx(ten, one), "ten hits in a frame shake like one (%.2f vs %.2f)" % [ten, one])
+	ok = _expect(finisher > one * 1.5 and finisher < 1.0, "a finisher shakes harder, short of the cap (%.2f vs %.2f)" % [finisher, one]) and ok
 	return ok

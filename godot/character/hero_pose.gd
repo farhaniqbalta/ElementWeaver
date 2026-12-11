@@ -80,8 +80,9 @@ static func pose(s: Dictionary) -> Dictionary:
 		"h2": BASE2 + Vector3(-0.02 * breath, 0.03 * sin(TAU * c / 1.7 - 1.3), 0.0) + Vector3(0.06, -0.06, -0.2) * m,
 		"lean": m * 13.0 + clampf(float(s.get("accel", 0.0)) * 0.006, -6.0, 6.0) * m,
 		"twist": 0.0, "squash": 1.0 + 0.02 * breath, "glow": 1.0 + 0.15 * sin(TAU * c / 1.1),
-		"move": m, "bob": 0.035 * breath * (1.0 - 0.6 * m)}
+		"move": m, "bob": 0.035 * breath * (1.0 - 0.6 * m), "name": ""}
 	var move := move_of(s.get("action", "")) if int(s.get("phase", 0)) > 0 else ""
+	q.name = move
 	if move != "":
 		var at := _p(s)
 		_apply(q, MOVES[move], at)

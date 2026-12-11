@@ -64,10 +64,10 @@ func _check_combo() -> void:
 	var strike := _slot("strike")
 	var crest_ok := true
 	var saw_breaker := false
-	for f in 200: # M6.4a timings: cancel windows open at 38 / 28 ticks
-		if f in [0, 42, 74]:
+	for f in 140:
+		if f in [0, 13, 26]:
 			main.sim.submit_slot_press(strike, Vector2(1, 0))
-		if f in [2, 44, 76]:
+		if f in [2, 15, 28]:
 			main.sim.submit_slot_release(strike)
 		await process_frame
 		var shown: bool = main.water_view.breaker_visible()

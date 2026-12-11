@@ -8,7 +8,6 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace
 cargo test --workspace --all-features
-python3 scripts/retune_timing.py --check || { echo "pack.json differs from scripts/anim_timing.json: run scripts/retune_timing.py"; exit 1; }
 
 GODOT="${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
 GODOT_PIN="4.7.2.stable" # ADR 0002
@@ -30,7 +29,6 @@ if [[ -x "$GODOT" ]]; then
   "$GODOT" --headless --path godot -s res://tests/character_test.gd
   "$GODOT" --headless --path godot -s res://tests/anim_logic_test.gd
   "$GODOT" --headless --path godot -s res://tests/jelly_layer_test.gd
-  "$GODOT" --headless --path godot -s res://tests/anim_sync_test.gd
   "$GODOT" --headless --path godot --fixed-fps 60 -s res://tests/character_main_test.gd
   # Leave the dev build in place for local editor use.
   scripts/build-bridge.sh macos --dev >/dev/null

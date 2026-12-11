@@ -31,9 +31,11 @@ const TOOLBAR_BOTTOM := 148.0 # two rows of dev buttons
 const OFFER_STRIDE := 5
 const OFFER_BLINK_TICKS := 300 # an orb blinks during its last 5 s
 const ARENA_VIEW := preload("res://arena/arena_view.gd")
-# M6.3 Arena 04: opt-in with --arena on every platform (iPad: devicectl ... ++ --arena). Without it the
-# game, its first fixture and its map are exactly as before.
-var ARENA_ON := "--arena" in OS.get_cmdline_user_args()
+# Arena 04 (M6.3): the meadow is the default map since M6.4c (the owner plays it from the iPad's home screen,
+# which cannot pass launch arguments). --graybox brings back the graybox map; test scripts (-s) keep it unless
+# they pass --arena, so their graybox-framed checks are unchanged.
+var ARENA_ON := "--arena" in OS.get_cmdline_user_args() or (not "--graybox" in OS.get_cmdline_user_args()
+	and not ("-s" in OS.get_cmdline_args() or "--script" in OS.get_cmdline_args()))
 var MAP := "meadow" if ARENA_ON else "graybox"
 const SLOT_KEYS := {"strike": KEY_J, "control": KEY_K, "manipulate": KEY_L, "dodge": KEY_SPACE, "ultimate": KEY_U}
 # Placeholder visual table (presentation data, not gameplay): archetype name -> colour.
@@ -94,7 +96,7 @@ var character_foot := Vector2.ZERO
 # Fire 14-17 lab effects over every Fire move (presentation only); off with --no-fire-vfx.
 var fire_vfx := not ("--no-fire-vfx" in OS.get_cmdline_user_args())
 var water_view: CanvasLayer
-var arena_view: Node # the Arena 04 layer, only with --arena
+var arena_view: Node # the Arena 04 layer, only on the meadow (default; not with --graybox)
 var pillar_height := PILLAR_HEIGHT # view px; the arena map's ruin columns are taller
 var field_names := {} # phenomenon def -> name
 var water_caster := Vector2.ZERO # last known player position, kept when the player is gone
@@ -180,8 +182,8 @@ const HORDE_WORKLOADS := ["horde300", "horde500", "concentrated300", "dense", "d
 # Quick sweep: only workloads whose content changed since the last device run (the M4
 # workloads are unchanged and already measured), one health-bar mode. ~50 s.
 # Quick mode runs only what changed since the last device run (spec v9: the four meadow
-# workloads, plus horde500 as an unchanged regression reference). Run them with and without
-# --arena, and with --no-water-vfx --no-earth-vfx --no-air-vfx --no-fire-vfx, to compare.
+# workloads, plus horde500 as an unchanged regression reference). Run them on the default meadow and with
+# --graybox, and with --no-water-vfx --no-earth-vfx --no-air-vfx --no-fire-vfx, to compare.
 const QUICK_WORKLOADS := ["horde500", "meadow300", "meadow500", "meadow_walls300", "meadow_walls500"]
 var bench_quick := false
 const HORDE_WARMUP := 3.0

@@ -1,10 +1,15 @@
 extends Node3D
-## The enemies as astral jellies (M6.4b; lab spike enemy-02). One MultiMesh instance per live enemy in the
+## The enemies as astral jellies (M6.4b; lab spike enemy-02, with Enemy 04's starry body since M6.4c). One MultiMesh instance per live enemy in the
 ## character layer's SubViewport, so they share the player's camera and light: a body and a contact shadow
 ## per variant (standard, heavy), a pooled dissolve for deaths and starlight motes. Presentation only: it
 ## reads the snapshot rows and events the game already has and never feeds the simulation.
-## Hit recoil is the shader's hit code (custom.z); it stays 0 here until M6.4c (game juice), and so does a
-## per-enemy hitstop freeze: a jelly in hitstop keeps hopping (M6.4c freezes the pose with recoil and flash).
+## M6.4c hit juice: each EV_DAMAGED gives the jelly a reaction, the shader's hit code (custom.z = profile +
+## push angle / TAU: 1 J01 standard, 2 J02 powerful) and age (custom.w, seconds): a flash, a squash along
+## the push and an elastic recoil. The core's per-entity hitstop holds the reaction's age (the contact
+## pose). A few starlight sparks from the motes' pool mark the contact side, capped per frame.
+## shortcut: the core has no impact event, so periodic damage (fields, statuses) also squashes a little;
+## upgrade with an Impact event in the core (elementweaver-enemy-juice-wip.patch) if that reads wrong.
+## The bodies are see-through (Enemy 04, 70%): they are written back to front (ground x + y).
 
 const BodyMesh := preload("res://enemy/body_mesh.gd")
 const PX := 100.0
@@ -26,6 +31,13 @@ const KINDS := {
 	"carrier_air": Color(0.78, 0.5, 0.3),
 }
 const SPRINGS := [[], [0.08, 0.85, 0.24, 30.0, 9.0, 0.1, 16.0], [0.13, 1.0, 0.38, 22.0, 6.0, 0.22, 10.0]]
+const REACTION_LIFE := [0.0, 0.45, 0.7] # seconds a J01 / J02 reaction lasts (lab enemy-04 SPRINGS[k][7])
+const EV_DAMAGED := 2 # snapshot contract v9: [type, target, owner, credited, amount]
+const POWERFUL_DAMAGE := 20 # presentation: a hit this strong plays J02 (finishers, heavies, ultimates)
+const RETRIGGER := 0.08 # s: a same-profile hit inside this merges into the running reaction
+const MAX_SPARK_HITS := 8 # hits a frame that get contact sparks; the rest still react
+const SPARKS := 3
+const SPARKS_STRONG := 6
 
 var kind_of := {} # archetype index -> kind name, from set_archetypes
 var layers := {} # variant -> {mm, mat, smm, smat, dmm, dmat, next}
@@ -37,6 +49,7 @@ var _last_ints := PackedInt32Array()
 var _last_floats := PackedFloat32Array()
 var _last_frac := 0.0
 var _clock := 0.0
+var _hits := {} # entity key -> [profile, push angle / TAU, age s]: the live hit reactions
 var live := 0 # bodies drawn this frame (diagnostics, tests)
 var dissolving := 0 # deaths started since the layer was made
 var _last_death := -INF # clock of the latest dissolve: the layer is busy until its motes are gone
@@ -109,6 +122,7 @@ func _add_layer(variant: String, mesh: Mesh, params: Dictionary) -> void:
 			mat.set_shader_parameter(k, params[k])
 		mats.append(mat)
 	mats[2].set_shader_parameter("dying", true)
+	mats[1].render_priority = -1 # contact shadows under the see-through bodies
 	var shadow := PlaneMesh.new()
 	shadow.size = Vector2(1.4, 1.4)
 	var smm := _multimesh(shadow, CAPACITY, mats[1]) # shadows first so the bodies draw over them
@@ -138,6 +152,7 @@ func reset() -> void:
 	for i in motes.instance_count:
 		motes.set_instance_custom_data(i, Color(0, 0, 0, 0))
 	_next_mote = 0
+	_hits.clear()
 	_last.clear()
 	_last_ints = PackedInt32Array()
 	_last_floats = PackedFloat32Array()
@@ -160,9 +175,16 @@ static func _xform(pos: Vector2, facing: float, diameter: float) -> Transform3D:
 func update(ints: PackedInt32Array, floats: PackedFloat32Array, int_stride: int, float_stride: int,
 		frac: float, clock: float, events: PackedInt32Array, event_stride: int, ev_died: int, skip: Vector2i) -> void:
 	var died := {}
+	var hit := {} # target key -> [amount, owner key]: this frame's damage on any entity
 	for o in range(0, events.size(), event_stride):
 		if events[o] == ev_died:
 			died[Vector2i(events[o + 1], events[o + 2])] = true
+		elif events[o] == EV_DAMAGED:
+			var t := Vector2i(events[o + 1], events[o + 2])
+			var prev: Array = hit.get(t, [0, Vector2i(-1, -1)])
+			if events[o + 7] >= prev[0]:
+				hit[t] = [events[o + 7], Vector2i(events[o + 3], events[o + 4])]
+	var dt := clampf(clock - _clock, 0.0, 0.1)
 	_clock = clock
 	var std: PackedFloat32Array = PackedFloat32Array()
 	var hvy: PackedFloat32Array = PackedFloat32Array()
@@ -173,7 +195,16 @@ func update(ints: PackedInt32Array, floats: PackedFloat32Array, int_stride: int,
 	var n_std := 0
 	var n_hvy := 0
 	var now := {} # entity key -> its row this frame (a death whose row is gone next frame reads _last)
-	# Hot loop, once per enemy per frame: no allocation in it beyond the key (measured, M6.4b hardening).
+	var order := PackedInt64Array() # back to front: (ground x + y) in the high bits, the row in the low 20
+	var owners := {} # attacker key -> its ground position, for the push direction
+	if not hit.is_empty():
+		for t in hit:
+			owners[hit[t][1]] = null
+		owners[skip] = null # the player: the fallback attacker
+		for i in ints.size() / int_stride:
+			var key := Vector2i(ints[i * int_stride], ints[i * int_stride + 1])
+			if owners.has(key):
+				owners[key] = Vector2(floats[i * float_stride], floats[i * float_stride + 1])
 	for i in ints.size() / int_stride:
 		var o := i * int_stride
 		var kind: String = kind_of.get(ints[o + 2], "")
@@ -183,8 +214,17 @@ func update(ints: PackedInt32Array, floats: PackedFloat32Array, int_stride: int,
 		if key == skip:
 			continue
 		now[key] = i
-		if died.has(key):
-			continue
+		if not died.has(key):
+			var depth := floats[i * float_stride] + floats[i * float_stride + 1]
+			order.append((int(depth * 4.0) + (1 << 24)) << 20 | i)
+	order.sort()
+	var sparked := 0
+	# Hot loop, once per enemy per frame: no allocation in it beyond a new reaction (measured, M6.4b hardening).
+	for k in order:
+		var i := k & 0xFFFFF
+		var o := i * int_stride
+		var kind: String = kind_of[ints[o + 2]]
+		var key := Vector2i(ints[o], ints[o + 1])
 		var f := i * float_stride
 		var px := lerpf(floats[f + 2], floats[f], frac) / PX
 		var pz := lerpf(floats[f + 3], floats[f + 1], frac) / PX
@@ -223,11 +263,37 @@ func update(ints: PackedInt32Array, floats: PackedFloat32Array, int_stride: int,
 		b[base + 15] = 1.0
 		b[base + 16] = float((ints[o] * 7 + ints[o + 1]) % 9973 + 1)
 		b[base + 17] = Vector2(floats[f + 4], floats[f + 5]).length()
+		var r = _hits.get(key)
+		if r != null and ints[o + 11] == 0: # the core's hitstop holds the contact pose
+			r[2] += dt
+			if r[2] > REACTION_LIFE[r[0]]:
+				_hits.erase(key)
+				r = null
+		if hit.has(key):
+			var profile := 2 if hit[key][0] >= POWERFUL_DAMAGE else 1
+			if r == null or profile > r[0] or (profile == r[0] and r[2] > RETRIGGER):
+				var from = owners.get(hit[key][1])
+				if from == null:
+					from = owners.get(skip)
+				var at := Vector2(floats[f], floats[f + 1])
+				var push: Vector2 = at - from if from != null else Vector2.RIGHT
+				r = [profile, fposmod(push.angle() / TAU, 1.0), 0.0]
+				_hits[key] = r
+				if sparked < MAX_SPARK_HITS:
+					sparked += 1
+					_spark(at - push.normalized() * floats[f + 7], push.angle(), floats[f + 7], KINDS[kind], profile, b[base + 16])
+		if r != null:
+			b[base + 18] = r[0] + r[1]
+			b[base + 19] = r[2]
 	for key in died:
 		if now.has(key):
 			_dissolve(_info(ints, floats, int_stride, float_stride, now[key], frac))
 		elif _last.has(key):
 			_dissolve(_info(_last_ints, _last_floats, int_stride, float_stride, _last[key], _last_frac))
+	if _hits.size() > now.size(): # reactions of entities gone (dead, despawned) are dropped
+		for key in _hits.keys():
+			if not now.has(key):
+				_hits.erase(key)
 	layers.standard.cap = std_cap
 	layers.heavy.cap = hvy_cap
 	live = n_std + n_hvy
@@ -240,6 +306,7 @@ func update(ints: PackedInt32Array, floats: PackedFloat32Array, int_stride: int,
 				L[k].instance_count = L.cap # reallocates: only when the crowd outgrows it
 			L[k].buffer = buf
 			L[k].visible_instance_count = count
+		L.buf = buf # this frame's body buffer (tests read it: the headless renderer keeps no instance data)
 		for k in ["mat", "smat"]:
 			L[k].set_shader_parameter("clock", clock)
 		L.dmat.set_shader_parameter("now", clock)
@@ -279,3 +346,15 @@ func _dissolve(info: Dictionary) -> void:
 		_next_mote = (_next_mote + 1) % motes.instance_count
 	dissolving += 1
 	_last_death = clock
+
+
+## Starlight sparks on the contact side of a hit, from the death motes' ring (a hit never takes more
+## than SPARKS_STRONG of them; MAX_SPARK_HITS hits a frame spark).
+func _spark(at: Vector2, push: float, radius: float, tint: Color, profile: int, seed: float) -> void:
+	var mx := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * radius / PX), Vector3(at.x / PX, radius * 0.6 / PX, at.y / PX))
+	for i in (SPARKS_STRONG if profile == 2 else SPARKS):
+		motes.set_instance_transform(_next_mote, mx)
+		motes.set_instance_color(_next_mote, tint.lightened(0.5))
+		motes.set_instance_custom_data(_next_mote, Color(seed * 7.0 + i, _clock + i * 0.01, push, 1.0))
+		_next_mote = (_next_mote + 1) % motes.instance_count
+	_last_death = maxf(_last_death, _clock - 0.4) # keep the view drawing until the sparks fade

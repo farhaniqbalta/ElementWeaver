@@ -14,6 +14,10 @@ var scarf := MeshInstance3D.new()
 var scarf_mat := StandardMaterial3D.new()
 var hands: Array = [] # [mesh, mesh material, halo, halo material]
 var glow_disc_mat: StandardMaterial3D
+var scarf_phase := 0.0 # the scarf's travelling wave, advanced by speed each frame (not clock × speed: that jumps late in a session)
+var _time := -1.0
+var _follow := {} # the shown h1, h2, lean, twist: eased toward each new pose so cancels and swaps never snap
+const FOLLOW := 0.05 # s to cover ~63% of a pose jump (3 ticks)
 var _dot := GradientTexture2D.new()
 
 
@@ -66,18 +70,24 @@ func _init() -> void:
 
 ## Pose the body and hands (`q`: HeroPose.pose()), colour everything `col`; `time` (s) runs the scarf.
 func apply(q: Dictionary, col: Color, time: float) -> void:
+	var dt := clampf(time - _time, 0.0, 0.1) if _time >= 0.0 else 0.0 # a new world's clock restarts: no step
+	_time = time
+	var k := 1.0 - exp(-dt / FOLLOW) if not _follow.is_empty() else 1.0
+	for key in ["h1", "h2", "lean", "twist"]:
+		_follow[key] = lerp(_follow.get(key, q[key]), q[key], k)
 	var sq: float = q.squash
-	body.transform = Transform3D(Basis.from_euler(Vector3(deg_to_rad(q.lean), deg_to_rad(q.twist), 0.0)).scaled(Vector3(1.0 / sqrt(sq), sq, 1.0 / sqrt(sq))),
+	body.transform = Transform3D(Basis.from_euler(Vector3(deg_to_rad(_follow.lean), deg_to_rad(_follow.twist), 0.0)).scaled(Vector3(1.0 / sqrt(sq), sq, 1.0 / sqrt(sq))),
 		Vector3(0.0, HOVER + q.bob, 0.0))
 	robe_mat.set_shader_parameter("element", Vector3(col.r, col.g, col.b))
 	glow_disc_mat.albedo_color = Color(col, 0.22 + 0.06 * q.glow)
 	scarf_mat.albedo_color = col.lerp(Color.WHITE, 0.2)
 	scarf_mat.emission = col
 	var m: float = q.move
-	scarf.mesh = Props.scarf(Vector3(0.0, 0.9, -0.14), 0.8 + 0.12 * m, 0.2, 16, time * (3.0 + 5.0 * m), lerpf(1.0, 0.45, m), lerpf(1.0, 0.25, m))
+	scarf_phase = fmod(scarf_phase + dt * (3.0 + 5.0 * m), TAU * 100.0)
+	scarf.mesh = Props.scarf(Vector3(0.0, 0.9, -0.14), 0.8 + 0.12 * m, 0.2, 16, scarf_phase, lerpf(1.0, 0.45, m), lerpf(1.0, 0.25, m))
 	for i in 2:
 		var h: Array = hands[i]
-		var at: Vector3 = q.h1 if i == 0 else q.h2
+		var at: Vector3 = _follow.h1 if i == 0 else _follow.h2
 		h[0].position = at
 		h[2].position = at
 		h[1].albedo_color = col.lerp(Color.WHITE, 0.45)

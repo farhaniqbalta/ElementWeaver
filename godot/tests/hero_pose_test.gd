@@ -65,6 +65,9 @@ func _initialize() -> void:
 	var busy := _s("fire_strike_1", 2, 18)
 	busy.swap_age = 0.4
 	_expect(P.pose(busy).h1 == push.h1, "a swap never overrides a running move")
+	var first := _s("fire_strike_1", 1, 0)
+	first.swap_age = 0.4
+	_expect(P.pose(first).h1.is_equal_approx(sp.h1), "a strike started mid-swap starts from the swap pose, no snap")
 
 	var hit := _s("")
 	hit.hit_age = 0.05

@@ -43,6 +43,25 @@ func _view_checks() -> void:
 	s.action = ""
 	view.show_hero(HeroPose.pose(s), fire, 0.6)
 	_expect(view.current_move == "", "idle has no move")
+	# The scarf's wave runs on its own phase: a speed change late in a long session never jumps it.
+	var q: Dictionary = HeroPose.pose(s)
+	q.move = 0.0
+	view.show_hero(q, fire, 1000.0)
+	var ph0: float = view.hero.scarf_phase
+	q.move = 1.0
+	view.show_hero(q, fire, 1000.0 + 1.0 / 60.0)
+	_expect(absf(view.hero.scarf_phase - ph0) < 0.2, "the scarf phase steps smoothly (%f)" % (view.hero.scarf_phase - ph0))
+	# A new move's first frame eases in over a few ticks instead of snapping (combo cancels, dodges).
+	q.lean = 0.0
+	view.show_hero(q, fire, 1001.0)
+	view.show_hero(q, fire, 1002.0)
+	q.lean = 20.0
+	view.show_hero(q, fire, 1002.0 + 1.0 / 60.0)
+	var lean: float = rad_to_deg(view.hero.body.rotation.x)
+	_expect(lean > 1.0 and lean < 19.0, "the lean eases toward a new pose (%f)" % lean)
+	for f in 30:
+		view.show_hero(q, fire, 1003.0 + f / 60.0)
+	_expect(absf(rad_to_deg(view.hero.body.rotation.x) - 20.0) < 0.5, "and reaches it")
 	# Without the hero (--no-character with enemies on) nothing is built and posing is a no-op.
 	var bare = View.new()
 	bare.hero_enabled = false

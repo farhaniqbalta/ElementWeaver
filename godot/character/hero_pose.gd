@@ -83,6 +83,8 @@ static func pose(s: Dictionary) -> Dictionary:
 		"move": m, "bob": 0.035 * breath * (1.0 - 0.6 * m), "name": ""}
 	var move := move_of(s.get("action", "")) if int(s.get("phase", 0)) > 0 else ""
 	q.name = move
+	if float(s.get("swap_age", INF)) < SWAP_TIME: # under any move: its open keys start and end at the swap pose
+		_apply(q, SWAP, s.swap_age)
 	if move != "":
 		var at := _p(s)
 		_apply(q, MOVES[move], at)
@@ -92,8 +94,6 @@ static func pose(s: Dictionary) -> Dictionary:
 			var sway := Vector3(0.0, 0.03 * sin(ct * 0.2), 0.02 * sin(ct * 0.13))
 			q.h1 += sway
 			q.h2 += sway
-	elif float(s.get("swap_age", INF)) < SWAP_TIME:
-		_apply(q, SWAP, s.swap_age)
 	var hit := float(s.get("hit_age", INF))
 	if hit < FLINCH_TIME:
 		var k := 1.0 - hit / FLINCH_TIME

@@ -1,4 +1,5 @@
-// Shared by the cloud beds: a scrolling cumulus heightfield, its shading and a soft depth fade.
+// Shared by the cloud beds: a scrolling cumulus heightfield and its shading (the slices' and the
+// plane's soft depth fade is in cloud_fade.gdshaderinc: the relief bed reads no depth texture).
 // Needs noise.gdshaderinc and meadow.gdshaderinc (edge_sdf, for clouds gathering at the cliffs).
 group_uniforms shape;
 // One field, domed once: the slow terms (masses, banks, cliffs) only lower the threshold the cellular
@@ -31,20 +32,23 @@ uniform float depth_tint : hint_range(0.0, 1.0) = 0.75;
 uniform float rim_light : hint_range(0.0, 1.0) = 0.6;
 uniform vec3 sun_dir = vec3(-0.6, 0.78, -0.12);
 uniform float opacity : hint_range(0.0, 1.0) = 1.0;
-uniform bool depth_fade = true;
-uniform float fade_distance = 1.5;    // metres: soft contact with cliffs
-uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 
 // Cloud-top height in 0..1.
 float cloud_top(vec2 p, float t) {
 	vec2 uv = p * scale + wind * t;
 	float lobes = mix(textureLod(cloud_noise, uv, softness_blur).r, textureLod(cloud_noise, uv * 0.71 + vec2(0.37, 0.71) + vec2(evolve * t), softness_blur).r, 0.35);
 	float mass = textureLod(cloud_noise, uv * mass_scale + vec2(0.21, 0.63) + vec2(evolve * t), softness_blur).r;
-	float bank = smoothstep(coverage - bank_edge, coverage + bank_edge, texture(cloud_noise, uv * bank_scale + vec2(evolve * t * 0.5)).g);
-	float d = texture(cloud_noise, p * detail_scale + wind * t * 1.6).b;
+	float bank = smoothstep(coverage - bank_edge, coverage + bank_edge, textureLod(cloud_noise, uv * bank_scale + vec2(evolve * t * 0.5), 0.0).g);
+	float d = textureLod(cloud_noise, p * detail_scale + wind * t * 1.6, 0.0).b;
 	float hug = 1.0 - smoothstep(0.0, hug_width, edge_sdf(p) - 1.0);
 	float field = lobes + mass * mass_weight + bank * bank_weight + hug * hug_weight + (d - 0.5) * detail_strength;
 	return dome_height * (sqrt(max(field - cut, 0.0) + 0.012) - 0.11); // finite rim slope: no torn, streaky edges
+}
+
+// The highest cloud_top can reach with the current shape uniforms (every texture term at 1).
+float cloud_ceiling() {
+	float field = 1.0 + max(mass_weight, 0.0) + max(bank_weight, 0.0) + max(hug_weight, 0.0) + 0.5 * abs(detail_strength);
+	return dome_height * (sqrt(max(field - cut, 0.0) + 0.012) - 0.11);
 }
 
 vec3 cloud_shade(vec3 n, float level, float below_top, float edge) {
@@ -53,19 +57,4 @@ vec3 cloud_shade(vec3 n, float level, float below_top, float edge) {
 	c = mix(c, highlight_color, smoothstep(0.4, 0.85, lit) * 0.9);
 	c = mix(c, deep_color, clamp(below_top * depth_tint + (1.0 - level) * depth_tint * 0.5, 0.0, 0.85));
 	return mix(c, highlight_color, edge * rim_light);
-}
-
-float soft_fade(vec2 screen_uv, vec3 vertex, mat4 inv_proj) {
-	if (!depth_fade) {
-		return 1.0;
-	}
-	float d = texture(depth_tex, screen_uv).r;
-#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
-	vec3 ndc = vec3(screen_uv, d) * 2.0 - 1.0;
-#else
-	vec3 ndc = vec3(screen_uv * 2.0 - 1.0, d);
-#endif
-	vec4 v = inv_proj * vec4(ndc, 1.0);
-	v.xyz /= v.w;
-	return clamp((vertex.z - v.z) / fade_distance, 0.0, 1.0);
 }

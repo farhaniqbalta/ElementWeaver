@@ -3,6 +3,9 @@ render_mode unshaded, blend_mix, depth_draw_always, cull_disabled, shadows_disab
 // Relief-marched cumulus bed: one plane at the bed's top; each pixel marches down the view ray
 // through the cloud heightfield, shades the hit and writes its true depth, so the island's
 // cliffs and the clouds overlap correctly. One pass, no slice banding, no stacked overdraw.
+// No depth texture (a depth copy and a split render pass on Mobile): where the island's top is in
+// front, the ray is known to be blocked from the baked rim distance; elsewhere the written depth
+// and the ordinary depth test sort the bed against cliffs, trees and islets.
 #include "res://arena/noise.gdshaderinc"
 #include "res://arena/meadow.gdshaderinc"
 #include "res://arena/cloud_common.gdshaderinc"
@@ -13,6 +16,7 @@ uniform int steps : hint_range(8, 96) = 48;
 uniform float edge_softness : hint_range(0.05, 6.0) = 2.8; // metres of cloud behind a silhouette before it is opaque
 uniform float crease_depth : hint_range(0.2, 4.0) = 0.6; // metres below the neighbours for full crease blue
 uniform float terminator : hint_range(0.0, 1.0) = 0.4;    // 0 soft painterly, 1 crisp anime light/shadow edge
+uniform float island_top_y = 0.0; // the island's flat top (arena_stage.gd), which hides the bed inside its rim
 varying vec3 wp;
 
 float surface(vec2 p) {
@@ -28,23 +32,22 @@ void fragment() {
 	if (PROJECTION_MATRIX[3][3] < 0.5) { // perspective
 		rd = normalize(wp - CAMERA_POSITION_WORLD);
 	}
-	if (depth_fade) { // skip the march where the island is already in front of the bed
-		float sd = texture(depth_tex, SCREEN_UV).r;
-#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
-		vec3 ndc = vec3(SCREEN_UV, sd) * 2.0 - 1.0;
-#else
-		vec3 ndc = vec3(SCREEN_UV * 2.0 - 1.0, sd);
-#endif
-		vec4 sv = INV_PROJECTION_MATRIX * vec4(ndc, 1.0);
-		if (sv.z / sv.w > VERTEX.z) {
-			discard;
-		}
+	// The island's top crosses this ray before the bed does: skip the march (10 cm inside the rim,
+	// edge_sdf is 1 at the rim; the thin band left is sorted by the depth test).
+	vec3 top_p = wp + rd * ((island_top_y - wp.y) / rd.y);
+	if (edge_sdf(top_p.xz) < 0.9) {
+		discard;
 	}
 	float span = (bed_bottom - wp.y) / rd.y;
 	float dt = span / float(steps);
-	float t = dt * hash21(FRAGCOORD.xy);
+	float h0 = hash21(FRAGCOORD.xy);
+	// No dome rises above cloud_ceiling(): begin at the first step that can reach one. The steps
+	// taken are the same ones as from the top, so the hit does not change.
+	float t_ceiling = (bed_bottom + cloud_ceiling() * bed_height - wp.y) / rd.y;
+	int first = clamp(int(floor(t_ceiling / dt)), 0, steps);
+	float t = (float(first) + h0) * dt;
 	bool hit = false;
-	for (int i = 0; i < steps; i++) {
+	for (int i = first; i < steps; i++) {
 		vec3 p = wp + rd * t;
 		if (p.y < surface(p.xz)) {
 			hit = true;

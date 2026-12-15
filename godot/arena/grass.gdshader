@@ -9,10 +9,11 @@ varying float contrast;
 void vertex() {
 	vec3 origin = MODEL_MATRIX[3].xyz;
 	h = VERTEX.y;
-	float w = wind_wave(origin.xz, TIME);
+	vec3 f = meadow_fields(origin.xz); // one fetch per vertex: the tuft's fields are its origin's
+	float w = wind_wave_at(origin.xz, f.b, TIME);
 	VERTEX.xz += WIND * (0.12 + 0.55 * w) * h * h; // instances are unrotated, so local x/z are world x/z
-	base = meadow_color(origin.xz, TIME);
-	contrast = mix(0.03, 0.24, smoothstep(-2.5, -0.5, edge_sdf(origin.xz))); // calm combat space, fuller rim
+	base = meadow_color_at(origin.xz, f, TIME);
+	contrast = mix(0.03, 0.24, smoothstep(-2.5, -0.5, f.r)); // calm combat space, fuller rim
 	NORMAL = vec3(0.0, 1.0, 0.0);
 }
 

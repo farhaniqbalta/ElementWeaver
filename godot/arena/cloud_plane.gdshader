@@ -4,6 +4,7 @@ render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabl
 #include "res://arena/noise.gdshaderinc"
 #include "res://arena/meadow.gdshaderinc"
 #include "res://arena/cloud_common.gdshaderinc"
+#include "res://arena/cloud_fade.gdshaderinc"
 group_uniforms plane;
 uniform float bed_height = 7.0;
 uniform float edge_softness : hint_range(0.01, 0.5) = 0.15;

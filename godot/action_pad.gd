@@ -3,7 +3,7 @@ extends Node2D
 ## (multitouch, and drags, which TouchScreenButton can't report).
 ##
 ## Gesture modes per slot (presentation settings, provisional until the iPad playtest):
-## - "press" (Strike, Dodge): fires on touch-down with assisted aim, so there is no
+## - "press" (Strike, Dodge, Ranged, Heavy): fires on touch-down with assisted aim, so there is no
 ##   recognition delay. Dragging past the threshold while held sends manual aim (re-aims
 ##   during windup; a held Strike's heavy upgrade uses it).
 ## - "release" (Control, Manipulate, Ultimate): touch-down shows aim, release fires; a drag
@@ -24,7 +24,7 @@ const ELEMENT_COLORS := {"fire": Color(1.0, 0.45, 0.15), "water": Color(0.25, 0.
 	"earth": Color(0.65, 0.5, 0.25), "air": Color(0.75, 0.95, 0.9)}
 
 # --- tunables (presentation settings; not final until the iPad playtest) ---
-var gesture := {"strike": "press", "dodge": "press", "control": "release", "manipulate": "release", "ultimate": "release"}
+var gesture := {"strike": "press", "dodge": "press", "ranged": "press", "heavy": "press", "control": "release", "manipulate": "release", "ultimate": "release"}
 var drag_threshold_px := 28.0 # below this a touch is a tap
 var max_drag_px := 120.0 # drag length that means 100% of a point action's range
 var corner_inset := Vector2(130, 130)
@@ -33,6 +33,10 @@ var radius := 50.0
 var arc_distance := 190.0
 # Frequency-based placement (degrees, y down): dodge right next to Strike, rarest furthest.
 var slot_angle := {"dodge": 172.0, "manipulate": 210.0, "control": 248.0, "ultimate": 288.0}
+# Simple off (M6.4e): an outer arc, clear of the inner one and of the Replace buttons.
+var outer_distance := 300.0
+var outer_angle := {"ranged": 205.0, "heavy": 232.0}
+var simple := true # Strike does it all: the outer buttons are hidden
 var swap_radius := 32.0
 var swap_distance := 110.0
 var swap_angle := 230.0
@@ -71,12 +75,32 @@ func setup(names: PackedStringArray, viewport_size: Vector2) -> void:
 			centers[i] = corner
 			radii[i] = primary_radius
 			continue
+		if outer_angle.has(names[i]):
+			centers[i] = corner + Vector2.from_angle(deg_to_rad(outer_angle[names[i]])) * outer_distance
+			radii[i] = radius
+			continue
 		var a: float = slot_angle.get(names[i], 160.0 - 30.0 * fallback)
 		if not slot_angle.has(names[i]):
 			fallback += 1
 		centers[i] = corner + Vector2.from_angle(deg_to_rad(a)) * arc_distance
 		radii[i] = radius
 	swap_center = corner + Vector2.from_angle(deg_to_rad(swap_angle)) * swap_distance
+
+
+## Simple on: only Strike. Off: Ranged and Heavy get their own buttons.
+func set_simple(on: bool) -> void:
+	simple = on
+	for finger in fingers.keys():
+		var slot: int = fingers[finger].slot
+		if _hidden(slot):
+			fingers.erase(finger)
+			if not is_down(slot):
+				slot_released.emit(slot)
+	queue_redraw()
+
+
+func _hidden(slot: int) -> bool:
+	return simple and outer_angle.has(slot_names[slot])
 
 
 func set_elements(names: PackedStringArray, active: int) -> void:
@@ -143,7 +167,7 @@ func is_down(slot: int) -> bool:
 
 func _slot_at(p: Vector2) -> int:
 	for i in centers.size():
-		if p.distance_to(centers[i]) <= radii[i]:
+		if not _hidden(i) and p.distance_to(centers[i]) <= radii[i]:
 			return i
 	return -1
 
@@ -208,6 +232,8 @@ func handle_input(event: InputEvent) -> bool:
 func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	for i in centers.size():
+		if _hidden(i):
+			continue
 		var c := centers[i]
 		var r := radii[i]
 		var ready := cooldown_ticks.size() <= i or cooldown_ticks[i] == 0

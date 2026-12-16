@@ -4,8 +4,10 @@ extends SceneTree
 
 const TIMING := {"windup": 10, "active": 8, "recovery": 12}
 const ANIMATED := {
-	"strike": ["fire_strike_1", "fire_strike_2", "water_strike_1", "water_strike_2", "earth_strike_1", "earth_strike_2", "air_strike_1", "air_strike_2"],
-	"finisher": ["fire_strike_3", "water_strike_3", "earth_strike_3", "air_strike_3"],
+	"strike": ["fire_strike_1", "fire_strike_2", "water_strike_1", "water_strike_2", "earth_strike_1", "earth_strike_2", "air_strike_1", "air_strike_2",
+		"fire_ranged_1", "fire_ranged_2", "water_ranged_1", "water_ranged_2", "earth_ranged_1", "earth_ranged_2", "air_ranged_1", "air_ranged_2"],
+	"finisher": ["fire_strike_3", "water_strike_3", "earth_strike_3", "air_strike_3",
+		"fire_ranged_3", "water_ranged_3", "earth_ranged_3", "air_ranged_3"],
 	"heavy": ["fire_strike_heavy", "water_strike_heavy", "earth_strike_heavy", "air_strike_heavy"],
 	"cast": ["fire_patch", "fire_vent", "water_surge", "water_draw", "earth_shock", "earth_fault", "air_crosswind", "air_carry"],
 	"ultimate": ["ult_fire", "ult_water", "ult_earth", "ult_air"],
@@ -28,7 +30,7 @@ func _initialize() -> void:
 		for a in ANIMATED[move]:
 			n += 1
 			_expect(P.move_of(a) == move, "%s is a %s (got %s)" % [a, move, P.move_of(a)])
-	_expect(n == 32, "all 32 animated actions mapped (%d)" % n)
+	_expect(n == 44, "all 44 animated actions mapped (%d)" % n)
 	_expect(P.move_of("swarm_bite") == "" and P.move_of("") == "", "other actions have no move")
 
 	var idle: Dictionary = P.pose(_s(""))

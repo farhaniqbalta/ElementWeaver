@@ -62,9 +62,9 @@ static func move_of(action: String) -> String:
 		return "dodge"
 	if action.ends_with("_strike_heavy"):
 		return "heavy"
-	if action.ends_with("_strike_3"):
+	if action.ends_with("_strike_3") or action.ends_with("_ranged_3"):
 		return "finisher"
-	if action.ends_with("_strike_1") or action.ends_with("_strike_2"):
+	if action.ends_with("_strike_1") or action.ends_with("_strike_2") or action.ends_with("_ranged_1") or action.ends_with("_ranged_2"):
 		return "strike"
 	if action in ["fire_patch", "fire_vent", "water_surge", "water_draw", "earth_shock", "earth_fault", "air_crosswind", "air_carry"]:
 		return "cast"

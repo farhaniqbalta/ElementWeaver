@@ -13,8 +13,9 @@ func _initialize() -> void:
 	_check_cancelled()
 	_check_stale_replacement()
 	_check_two_fingers_on_a_slot()
+	_check_simple()
 	await _check_toolbar()
-	_expect(finished == 6, "every check ran to the end")
+	_expect(finished == 7, "every check ran to the end")
 	print("PAD %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -187,6 +188,41 @@ func _check_two_fingers_on_a_slot() -> void:
 		_expect(got == [["slot", 0], ["slot", 0]], "slot still held (cancelled %s): %s" % [cancelled, got])
 		_touch(pad, pad.centers[0], false, 0)
 		_expect(got == [["slot", 0], ["slot", 0], ["released", 0]], "last finger releases once: %s" % [got])
+	finished += 1
+
+
+## M6.4e: Ranged and Heavy exist only with Simple off, and never overlap another button.
+func _check_simple() -> void:
+	var pad = load("res://action_pad.gd").new()
+	root.add_child(pad)
+	pad.setup(PackedStringArray(["strike", "control", "manipulate", "dodge", "ultimate", "ranged", "heavy"]), VIEW)
+	pad.set_elements(PackedStringArray(["fire", "water"]), 0)
+	pad.set_offer({"serial": 7, "element": "earth"})
+	var got: Array = []
+	pad.slot_pressed.connect(func(slot: int, _aim: Vector2) -> void: got.append(["slot", slot]))
+	pad.slot_released.connect(func(slot: int) -> void: got.append(["released", slot]))
+	pad.set_simple(true)
+	for slot in [5, 6]:
+		_expect(not _touch(pad, pad.centers[slot], true), "slot %d is not touchable with Simple on" % slot)
+		_touch(pad, pad.centers[slot], false)
+	_expect(got.is_empty(), "hidden buttons do nothing (%s)" % [got])
+	pad.set_simple(false)
+	for slot in [5, 6]:
+		got.clear()
+		_touch(pad, pad.centers[slot], true)
+		_touch(pad, pad.centers[slot], false)
+		_expect(got == [["slot", slot], ["released", slot]], "slot %d presses on touch-down (%s)" % [slot, got])
+		for i in pad.centers.size():
+			_expect(i == slot or pad.centers[slot].distance_to(pad.centers[i]) >= pad.radii[slot] + pad.radii[i], "slot %d clears slot %d" % [slot, i])
+		_expect(pad.centers[slot].distance_to(pad.swap_center) >= pad.radii[slot] + pad.swap_radius, "slot %d clears swap" % slot)
+		for r in pad.offer_rects:
+			var near: Vector2 = pad.centers[slot].clamp(r.position, r.end)
+			_expect(pad.centers[slot].distance_to(near) >= pad.radii[slot], "slot %d clears the orb buttons" % slot)
+	got.clear()
+	_touch(pad, pad.centers[5], true)
+	pad.set_simple(true)
+	_touch(pad, pad.centers[5], false)
+	_expect(got == [["slot", 5], ["released", 5]], "a held Ranged is let go once when it disappears (%s)" % [got])
 	finished += 1
 
 

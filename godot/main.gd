@@ -37,7 +37,7 @@ const ARENA_VIEW := preload("res://arena/arena_view.gd")
 var ARENA_ON := "--arena" in OS.get_cmdline_user_args() or (not "--graybox" in OS.get_cmdline_user_args()
 	and not ("-s" in OS.get_cmdline_args() or "--script" in OS.get_cmdline_args()))
 var MAP := "meadow" if ARENA_ON else "graybox"
-const SLOT_KEYS := {"strike": KEY_J, "control": KEY_K, "manipulate": KEY_L, "dodge": KEY_SPACE, "ultimate": KEY_U}
+const SLOT_KEYS := {"strike": KEY_J, "control": KEY_K, "manipulate": KEY_L, "dodge": KEY_SPACE, "ultimate": KEY_U, "ranged": KEY_I, "heavy": KEY_O}
 # Placeholder visual table (presentation data, not gameplay): archetype name -> colour.
 const JELLY_KINDS: Dictionary = preload("res://enemy/jelly_layer.gd").KINDS # the archetypes the jelly layer draws: only their discs are hidden
 const ARCHETYPE_COLORS := {
@@ -152,6 +152,7 @@ var carrier_elements := {} # archetype index -> element its orb carries
 var last_ints := PackedInt32Array()
 var last_floats := PackedFloat32Array()
 var shake_button: Button
+var simple_button: Button # M6.4e: one attack button (on), or Strike, Ranged and Heavy (off)
 var pair_button: Button
 # Sandbox/testing pair choice (M5b six-pair check); applies on restart.
 const PAIRS := [["fire", "water"], ["fire", "earth"], ["fire", "air"], ["water", "earth"], ["water", "air"], ["earth", "air"]]
@@ -335,6 +336,8 @@ func _ready() -> void:
 	feedback.setup(sim, camera, pad)
 	feedback.shake_scale = _load_setting("shake_scale", 1.0)
 	_update_shake_button()
+	# A test script (-s) starts from the default, whatever this machine has saved.
+	set_simple(get_tree().get_script() != null or _load_setting("simple_attack", 1.0) > 0.0)
 
 	var args := OS.get_cmdline_user_args()
 	var first := fixtures[0] if not fixtures.is_empty() else ""
@@ -402,6 +405,7 @@ func _build_ui() -> void:
 	select_button = _button(box, "Select: S1", _cycle_select)
 	hold_button = _button(box, "Hold: Heavy", _cycle_hold)
 	shake_button = _button(box, "Shake", _cycle_shake)
+	simple_button = _button(box, "Simple: on", _toggle_simple)
 	pair_button = _button(box, "Pair: Fire/Water", _cycle_pair)
 	_button(box, "Bench", _start_bench)
 	for spec in [["Dummy", _spawn_dummy], ["Pulse", _pulse]]:
@@ -618,6 +622,11 @@ func _set_field_styles() -> void:
 			"cataclysm": [Color(0.8, 0.65, 0.45), 1.0], "crater": [Color(0.9, 0.7, 0.4), 1.0],
 			# M6.1b heavies (untagged); ski_pool is wet and takes the wet ripple below.
 			"water_bolt": [Color(0.3, 0.6, 1.0), 1.0], "heaven_breath": [Color(0.85, 1.0, 0.95), 3.0],
+			# M6.4e ranged shots (untagged): plain discs in the element's colour until their effects land.
+			"fire_shot": [Color(1.0, 0.45, 0.1), 0.0], "fire_shot_big": [Color(1.0, 0.45, 0.1), 0.0], "fire_shot_burst": [Color(1.0, 0.45, 0.1), 0.0],
+			"water_shot": [Color(0.3, 0.6, 1.0), 1.0], "water_shot_big": [Color(0.3, 0.6, 1.0), 1.0], "water_shot_burst": [Color(0.3, 0.6, 1.0), 1.0],
+			"earth_shot": [Color(0.8, 0.65, 0.45), 1.0], "earth_shot_big": [Color(0.8, 0.65, 0.45), 1.0], "earth_shot_burst": [Color(0.8, 0.65, 0.45), 1.0],
+			"air_shot": [Color(0.85, 1.0, 0.95), 1.0], "air_shot_big": [Color(0.85, 1.0, 0.95), 1.0], "air_shot_burst": [Color(0.85, 1.0, 0.95), 1.0],
 			# EH01: the travelling monument (untagged); monument_wall takes the ground bands.
 			"monument": [Color(0.72, 0.6, 0.45), 3.0]}
 		if water_vfx and crest_hidden:
@@ -668,6 +677,17 @@ func _update_shake_button() -> void:
 	if shake_button:
 		var s: float = feedback.shake_scale
 		shake_button.text = "Shake: off" if s <= 0.0 else "Shake: %d%%" % int(round(s * 100.0))
+
+
+func _toggle_simple() -> void:
+	set_simple(not pad.simple)
+	_save_setting("simple_attack", 1.0 if pad.simple else 0.0)
+
+
+func set_simple(on: bool) -> void:
+	pad.set_simple(on)
+	sim.set_simple_attack(on)
+	simple_button.text = "Simple: on" if on else "Simple: off"
 
 
 func _load_setting(key: String, default_value: float) -> float:

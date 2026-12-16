@@ -86,6 +86,15 @@ func _add(mesh: Mesh, y: float) -> void:
 	add_child(mi)
 
 
+## Gives this bed a private copy of its material, for per-stage parameters such as the baked
+## meadow field: a viewport texture set on the shared sea_relief.tres stayed unbound (the bed
+## sampled the default white texture), and the stage should not edit the saved resource anyway.
+func own_material() -> void:
+	material = material.duplicate()
+	for c in get_children():
+		c.material_override = material
+
+
 ## Sets one look parameter (shader uniform) on the bed.
 func set_look(param: String, value: Variant) -> void:
 	material.set_shader_parameter(param, value)

@@ -13,6 +13,11 @@ const GAME_H := 1024.0 / ZOOM / 100.0 # 8.53 m visible height
 const OVERVIEW_H := 46.0
 const SUN := Vector3(0.75, -1.0, 0.15)
 const TOWARD_CAM := Vector2(0.70710678, 0.70710678)
+const FIELD_RECT := Rect2(-20.0, -20.0, 112.0, 88.0) # m: the baked meadow fields cover the island and the clouds' cliff hug
+const FIELD_PX := 8.0 # texels per metre
+const CHUNK := 6.0 # m: grass, flowers, foliage and rocks are one MultiMesh per cell, so the camera culls them
+const GRASS_SECTORS := 48 # the rim band's grass in arcs of ~3.5 m, one MultiMesh each: cheaper to bucket than 110k tufts by cell
+const SMALL_LOBE := 0.1 # m: vine clumps, blossoms and shrub lobes under this radius use the low-poly sphere
 const IVORY := Color("#CFC3A6")
 const GOLD := Color("#C9A85E")
 const STONE := Color("#8A8478")
@@ -40,9 +45,13 @@ var solids: Array = [] # props the player cannot walk through: [ground point in 
 var ground_mat: ShaderMaterial
 var cliff_mat: ShaderMaterial
 var cloud_mat: ShaderMaterial
+var field_tex: Texture2D # meadow_bake.gdshader's output: edge_sdf, broad fbm, wind-phase fbm
+var toon_cache := {}
 var sphere := SphereMesh.new()
+var small_sphere := SphereMesh.new()
 var drift: Array[Node3D] = []
-var petals: Array[MeshInstance3D] = []
+var petals: Array[Transform3D] = [] # one MultiMesh, moved on the CPU (bounded, see _process)
+var petal_mm := MultiMesh.new()
 
 
 func _ready() -> void:
@@ -53,9 +62,14 @@ func _ready() -> void:
 	sphere.height = 2.0
 	sphere.radial_segments = 24
 	sphere.rings = 12
+	small_sphere.radius = 1.0
+	small_sphere.height = 2.0
+	small_sphere.radial_segments = 12
+	small_sphere.rings = 6
 	_island_shape()
+	_bake_fields()
 	ground_mat = _shader("ground")
-	ground_mat.set_shader_parameter("island_rho", rho_tex)
+	_field_params(ground_mat)
 	cliff_mat = _shader("cliff")
 	cloud_mat = _shader("cloud")
 	cloud_mat.set_shader_parameter("sun_dir", -SUN.normalized())
@@ -87,18 +101,23 @@ func _process(delta: float) -> void:
 	elapsed += delta
 	for i in drift.size():
 		drift[i].position.x = drift_home[i] + DRIFT_SWAY * sin(elapsed * DRIFT_RATE)
+	if petals.is_empty():
+		return
+	var spin := Vector3(0.3, 1.0, 0.5).normalized()
 	for i in petals.size():
 		var p := petals[i]
-		p.position += Vector3(0.35, -0.12, 0.12) * delta
+		p.origin += Vector3(0.35, -0.12, 0.12) * delta
 		# Out of the box: re-enter on the opposite side (x, z) or at the top (y), so the count and
 		# density stay constant however long the game runs.
-		if p.position.x > player.x + PETAL_HALF:
-			p.position.x -= 2.0 * PETAL_HALF
-		if p.position.z > player.y + PETAL_HALF:
-			p.position.z -= 2.0 * PETAL_HALF
-		if p.position.y < PETAL_Y.x:
-			p.position.y = PETAL_Y.y
-		p.rotate(Vector3(0.3, 1.0, 0.5).normalized(), delta * (1.0 + i % 3))
+		if p.origin.x > player.x + PETAL_HALF:
+			p.origin.x -= 2.0 * PETAL_HALF
+		if p.origin.z > player.y + PETAL_HALF:
+			p.origin.z -= 2.0 * PETAL_HALF
+		if p.origin.y < PETAL_Y.x:
+			p.origin.y = PETAL_Y.y
+		p.basis = Basis(spin, delta * (1.0 + i % 3)) * p.basis # as Node3D.rotate
+		petals[i] = p
+		petal_mm.set_instance_transform(i, p)
 
 
 # --- island shape ---------------------------------------------------------------------
@@ -125,6 +144,31 @@ func _island_shape() -> void:
 		if o.dot(outline[i] - C) < 0.0:
 			o = -o
 		normals.append(o)
+
+
+## The ground, grass and cloud shaders' static fields, rendered once into a half-float target by
+## the same maths they used to run per pixel (meadow.gdshaderinc).
+func _bake_fields() -> void:
+	var vp := SubViewport.new()
+	vp.size = Vector2i(FIELD_RECT.size * FIELD_PX)
+	vp.use_hdr_2d = true # RGBA16F: signed distances and unclamped values
+	vp.disable_3d = true
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var m := ShaderMaterial.new()
+	m.shader = load(DIR + "meadow_bake.gdshader")
+	m.set_shader_parameter("island_rho", rho_tex)
+	m.set_shader_parameter("rect", Vector4(FIELD_RECT.position.x, FIELD_RECT.position.y, FIELD_RECT.size.x, FIELD_RECT.size.y))
+	var r := ColorRect.new()
+	r.size = Vector2(vp.size)
+	r.material = m
+	vp.add_child(r)
+	add_child(vp)
+	field_tex = vp.get_texture()
+
+
+func _field_params(m: ShaderMaterial) -> void:
+	m.set_shader_parameter("meadow_field", field_tex)
+	m.set_shader_parameter("meadow_field_rect", Vector4(FIELD_RECT.position.x, FIELD_RECT.position.y, FIELD_RECT.size.x, FIELD_RECT.size.y))
 
 
 ## Signed distance (m) to the movement boundary, 1 m inside the rim (same as meadow.gdshaderinc).
@@ -195,7 +239,15 @@ func _shader(n: String) -> ShaderMaterial:
 	return m
 
 
+## Shared per colour: the stage asks for the same few dozen colours hundreds of times.
 func _toon(c: Color) -> StandardMaterial3D:
+	var key := c.to_html()
+	if not toon_cache.has(key):
+		toon_cache[key] = _new_toon(c)
+	return toon_cache[key]
+
+
+func _new_toon(c: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = c
 	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
@@ -281,28 +333,59 @@ func _underside() -> void:
 		c.height = rng.randf_range(6.0, 16.0) * (1.2 - f * 0.6)
 		c.radial_segments = 9
 		c.rings = 3
-		_mesh(c, Vector3(p.x, -5.5 - c.height * 0.5, p.y), cliff_mat, Basis(Vector3.UP, rng.randf() * TAU))
+		var mi := _mesh(c, Vector3(p.x, -5.5 - c.height * 0.5, p.y), cliff_mat, Basis(Vector3.UP, rng.randf() * TAU))
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF # already under the island's own shadow
 
 
 func _rocks(list: Array, c: Color) -> void:
 	if list.is_empty():
 		return
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
 	var m := SphereMesh.new()
 	m.radial_segments = 7
 	m.rings = 4
 	m.radius = 1.0
 	m.height = 2.0
-	mm.mesh = m
-	mm.instance_count = list.size()
+	var cells := {}
 	for i in list.size():
 		var r: float = list[i][1]
-		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(r * 1.3, r * 0.6, r)), list[i][0]))
-	var mi := MultiMeshInstance3D.new()
-	mi.multimesh = mm
-	mi.material_override = _toon(c)
-	world.add_child(mi)
+		_bucket(cells, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(r * 1.3, r * 0.6, r)), list[i][0]))
+	_chunked(m, cells, false, _toon(c), true)
+
+
+## Instances bucketed by CHUNK cell (of their origin) as they are made: cell -> [transforms, colours].
+func _bucket(cells: Dictionary, x: Transform3D, c := Color.WHITE) -> void:
+	var key := Vector2i(floori(x.origin.x / CHUNK), floori(x.origin.z / CHUNK))
+	var cell = cells.get(key)
+	if cell == null:
+		var xs: Array[Transform3D] = []
+		var cs: Array[Color] = []
+		cell = [xs, cs]
+		cells[key] = cell
+	cell[0].append(x)
+	cell[1].append(c)
+
+
+## One MultiMesh per cell (cell -> [Array[Transform3D], Array[Color]]), so each has a tight AABB
+## and the camera and the shadow pass skip the cells they cannot see.
+func _chunked(mesh: Mesh, cells: Dictionary, colored: bool, mat: Material, shadows: bool) -> void:
+	for key in cells:
+		var xs: Array[Transform3D] = cells[key][0]
+		var cs: Array[Color] = cells[key][1]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = colored
+		mm.mesh = mesh
+		mm.instance_count = xs.size()
+		for j in xs.size(): # the engine's per-instance setters beat a buffer filled float by float in GDScript
+			mm.set_instance_transform(j, xs[j])
+			if colored:
+				mm.set_instance_color(j, cs[j])
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = mat
+		if not shadows:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		world.add_child(mi)
 
 
 ## Hanging growth: a chain of leaf clumps, sometimes ending in wisteria-like blossom.
@@ -340,7 +423,10 @@ func _grass() -> void:
 		st.add_vertex(-side)
 		st.add_vertex(side)
 		st.add_vertex(Vector3(0, 1, 0) + lean)
-	var xs: Array[Transform3D] = []
+	var sectors := []
+	for s in GRASS_SECTORS:
+		var a: Array[Transform3D] = []
+		sectors.append(a)
 	for k in 150000:
 		var i := rng.randi() % RHO_N
 		var p := outline[i] - normals[i] * rng.randf_range(0.05, 4.5) + Vector2(normals[i].y, -normals[i].x) * rng.randf_range(-0.2, 0.2)
@@ -350,20 +436,14 @@ func _grass() -> void:
 		var e := smoothstep(-3.0, -0.2, d)
 		var w := lerpf(0.07, 0.13, e) * rng.randf_range(0.8, 1.2)
 		var h := lerpf(0.07, 0.22, e) * rng.randf_range(0.7, 1.3)
-		xs.append(Transform3D(Basis.from_scale(Vector3(w, h, w)), Vector3(p.x, 0.0, p.y)))
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = st.commit()
-	mm.instance_count = xs.size()
-	for i in xs.size():
-		mm.set_instance_transform(i, xs[i])
-	var mi := MultiMeshInstance3D.new()
-	mi.multimesh = mm
+		sectors[i * GRASS_SECTORS / RHO_N].append(Transform3D(Basis.from_scale(Vector3(w, h, w)), Vector3(p.x, 0.0, p.y)))
 	var m := _shader("grass")
-	m.set_shader_parameter("island_rho", rho_tex)
-	mi.material_override = m
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	world.add_child(mi)
+	_field_params(m)
+	var cells := {}
+	for s in GRASS_SECTORS:
+		var none: Array[Color] = []
+		cells[s] = [sectors[s], none]
+	_chunked(st.commit(), cells, false, m, false)
 
 
 func _flowers() -> void:
@@ -382,26 +462,17 @@ func _flowers() -> void:
 		var q := Vector2(rng.randf_range(0, MAP.x), rng.randf_range(0, MAP.y))
 		if sdf(q) < -1.0:
 			items.append([Vector3(q.x, 0.07, q.y), rng.randf_range(0.02, 0.028), palette[2 + rng.randi() % 2]])
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
 	var m := SphereMesh.new()
 	m.radial_segments = 6
 	m.rings = 3
 	m.radius = 1.0
 	m.height = 1.2
-	mm.mesh = m
-	mm.instance_count = items.size()
-	for i in items.size():
-		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * items[i][1]), items[i][0]))
-		mm.set_instance_color(i, items[i][2])
-	var mi := MultiMeshInstance3D.new()
-	mi.multimesh = mm
-	var mat := _toon(Color.WHITE)
+	var cells := {}
+	for it in items:
+		_bucket(cells, Transform3D(Basis.from_scale(Vector3.ONE * it[1]), it[0]), it[2])
+	var mat := _new_toon(Color.WHITE) # not the shared white: this one takes the instance colour
 	mat.vertex_color_use_as_albedo = true
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	world.add_child(mi)
+	_chunked(m, cells, true, mat, false)
 
 
 # --- water ----------------------------------------------------------------------------
@@ -616,19 +687,17 @@ func _canopy(c: Vector3, r: float, cols: Array, n: int) -> void:
 		lobes.append([c + Vector3(d.x * r * 0.78, d.y * r * 0.55, d.z * r * 0.78), r * rng.randf_range(0.26, 0.4), col])
 
 
+## Lobes under SMALL_LOBE (a few screen pixels) use a 12 x 6 sphere instead of 24 x 12 and cast
+## no shadow; the canopies keep the full sphere and their shadows.
 func _foliage() -> void:
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	mm.mesh = sphere
-	mm.instance_count = lobes.size()
-	for i in lobes.size():
-		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * lobes[i][1]), lobes[i][0]))
-		mm.set_instance_color(i, lobes[i][2])
-	var mi := MultiMeshInstance3D.new()
-	mi.multimesh = mm
-	mi.material_override = _shader("foliage")
-	world.add_child(mi)
+	var mat := _shader("foliage")
+	var big := {}
+	var small := {}
+	for l in lobes:
+		var r: float = l[1]
+		_bucket(small if r < SMALL_LOBE else big, Transform3D(Basis.from_scale(Vector3.ONE * r), l[0]), l[2])
+	_chunked(sphere, big, true, mat, true)
+	_chunked(small_sphere, small, true, mat, false)
 
 
 func _ancient_tree(at: Vector3) -> void:
@@ -725,13 +794,16 @@ func _fragment(at: Vector3, s: float) -> void:
 	c.height = s * 2.0
 	c.radial_segments = 7
 	c.rings = 2
-	_mesh(c, at, cliff_mat, Basis(Vector3.UP, rng.randf() * TAU))
+	# Small and off the island, over an unshaded cloud bed: their shadows land on nothing visible.
+	var rock := _mesh(c, at, cliff_mat, Basis(Vector3.UP, rng.randf() * TAU))
+	rock.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var g := CylinderMesh.new()
 	g.top_radius = s * 0.95
 	g.bottom_radius = s
 	g.height = 0.06
 	g.radial_segments = 7
-	_mesh(g, at + Vector3.UP * s, _toon(Color("#5F8F52")))
+	var turf := _mesh(g, at + Vector3.UP * s, _toon(Color("#5F8F52")))
+	turf.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _islet(at: Vector3, r: float, haze: float) -> void:
@@ -782,7 +854,8 @@ func _clouds() -> void:
 	var keep: Array = {"plane": ["SeaPlane"], "slices": ["Sea"], "relief": ["SeaRelief"], "hybrid": ["SeaRelief", "Haze"]}[cloud_mode]
 	for bed in beds.get_children():
 		if bed.name in keep:
-			bed.material.set_shader_parameter("island_rho", rho_tex)
+			bed.own_material()
+			_field_params(bed.material)
 			bed.material.set_shader_parameter("sun_dir", -SUN.normalized())
 		else:
 			bed.free()
@@ -842,6 +915,15 @@ func _petals() -> void:
 		var p := player + Vector2(rng.randf_range(-9, 9), rng.randf_range(-9, 9))
 		if p.distance_to(player) < 1.5:
 			continue
-		var pt := _mesh(q, Vector3(p.x, rng.randf_range(0.3, 2.2), p.y), m, Basis(Vector3(rng.randf(), rng.randf(), rng.randf()).normalized(), rng.randf() * TAU))
-		pt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		petals.append(pt)
+		var at := Vector3(p.x, rng.randf_range(0.3, 2.2), p.y)
+		petals.append(Transform3D(Basis(Vector3(rng.randf(), rng.randf(), rng.randf()).normalized(), rng.randf() * TAU), at))
+	petal_mm.transform_format = MultiMesh.TRANSFORM_3D
+	petal_mm.mesh = q
+	petal_mm.instance_count = petals.size()
+	for i in petals.size():
+		petal_mm.set_instance_transform(i, petals[i])
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = petal_mm
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	world.add_child(mi)

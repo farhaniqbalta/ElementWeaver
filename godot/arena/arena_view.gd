@@ -12,9 +12,15 @@ var surface := Node2D.new()
 var rect := TextureRect.new()
 var stage: Node3D
 var active := false # drawing and syncing only while the running map is MAP_ID
+## 3D render size relative to the window's pixels. The layer is a painted background in its own
+## viewport, so this leaves the 2D world, pawns and VFX at full resolution. --arena-scale=0.75
+var render_scale := 1.0
 
 
 func mount(world_canvas: Node2D) -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--arena-scale="):
+			render_scale = clampf(float(a.trim_prefix("--arena-scale=")), 0.25, 1.0)
 	viewport.own_world_3d = true
 	viewport.msaa_3d = Viewport.MSAA_2X
 	add_child(viewport)
@@ -41,7 +47,7 @@ func set_active(on: bool) -> void:
 func sync_camera(xform: Transform2D, visible: Vector2, pixels: Vector2i) -> void:
 	if not active:
 		return
-	var render := Vector2i(roundi(visible.x * pixels.y / visible.y), pixels.y)
+	var render := Vector2i(roundi(visible.x * pixels.y / visible.y * render_scale), roundi(pixels.y * render_scale))
 	if viewport.size != render:
 		viewport.size = render
 	rect.size = visible

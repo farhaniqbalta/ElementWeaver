@@ -8,6 +8,9 @@ use crate::pack::Pack;
 use crate::world::World;
 use std::sync::Arc;
 
+/// v11 (M6.4d): action timing back to the pre-M6.4a pack (the owner's "faster one"; the rigged
+/// character it was retuned for is gone), so the move and magic workloads play v9's tick patterns
+/// again; the arena-edge slide from v10 stays.
 /// v10 (M6.4a): action timing follows the character animation (windup, active start, recovery and
 /// cancel windows of every element action, see docs/presentation/animation/timing.md). The move and
 /// magic workloads therefore play different tick patterns than v9 and earlier; graybox horde
@@ -39,7 +42,7 @@ use std::sync::Arc;
 /// v1 (PR #7 review): same workloads and windows; AI behaviour corrected (reservations,
 /// clear-path attacks, encounter teardown) and device metrics corrected (per-tick samples,
 /// whole-window frame stats). v0 results are historical.
-pub const WORKLOAD_SPEC_VERSION: u32 = 10;
+pub const WORKLOAD_SPEC_VERSION: u32 = 11;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Workload {

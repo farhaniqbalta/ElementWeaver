@@ -93,7 +93,7 @@ func _render(at: Vector2, zoom: float, shake: Vector2) -> Image:
 			cv.enemies.visible = _jellies_on
 		if _char_at.x >= 0.0:
 			cv.place(_char_at, PI / 2.0) # facing the camera (+y)
-			cv.show_pose("guard", 0.0)
+			cv.show_hero(preload("res://character/hero_pose.gd").pose({}), Color(1.0, 0.45, 0.15), 0.0)
 		view.show_character(cv.viewport.get_texture() if _char_at.x >= 0.0 else null, _char_at)
 	await process_frame
 	await RenderingServer.frame_post_draw

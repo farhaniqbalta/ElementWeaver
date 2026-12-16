@@ -9,8 +9,8 @@ extends Node3D
 const HOLDOUT := preload("res://vfx/holdout.gdshader")
 const PX := 64.0
 ## The character stand-in's silhouette bounds in px (ground width, height above the foot): room for the
-## model at character_view.MODEL_SCALE with its arms out, raised, or lifted by the leap.
-const CHARACTER_BOX := Vector2(140.0, 150.0)
+## wanderer at character_view.HERO_SCALE with its hands out or raised, its scarf and its lean.
+const CHARACTER_BOX := Vector2(80.0, 70.0)
 const LAYERS := 1 | 4 # the raised effects and the flame tongues (flame.gd FLAME_LAYER), not the ground pass or the storm cloud
 
 var _pawns := MultiMeshInstance3D.new()

@@ -106,7 +106,7 @@ func _check_move_hold_and_replace() -> void:
 	_expect(_elements() == ["fire", "earth"], "Replace works while two fingers are down: %s" % [_elements()])
 	_touch(3, strike, true)
 	_touch(3, strike, false)
-	var repeats := await _starts_over(180) # animation-length strikes (M6.4a)
+	var repeats := await _starts_over(90)
 	_expect(repeats >= 3, "a second finger lifting keeps the hold repeating (%d)" % repeats)
 	var from: Vector2 = main.sim.player_position()
 	_drag(0, stick + Vector2(-120, 0))

@@ -62,15 +62,15 @@ func _check_strike_and_cyclone() -> void:
 	main.sim.call("debug_spawn", "dummy", main.sim.player_position() + Vector2(70, 0))
 	await _frames(2)
 	await _press("strike", Vector2(1, 0), 2)
-	await _frames(30) # strike windup 17 (M6.4a)
+	await _frames(12)
 	_expect(_keys("veil:1:").size() == 1, "a landed strike shows one Wind Sweep (%d)" % _keys("veil:1:").size())
-	await _frames(80)
+	await _frames(60)
 	await _press("control", Vector2(0, 1), 2)
 	var found := false
 	var fits := false
 	var air_view = main.water_view.air
 	_expect(air_view.air_root.scale.y < air_view.air_root.scale.x, "Air effects use a lower vertical scale")
-	for f in 60: # crosswind windup 34 (M6.4a)
+	for f in 30:
 		await process_frame
 		var r: PackedFloat32Array = main.feedback.fields
 		for i in r.size() / 14:
@@ -86,7 +86,7 @@ func _check_strike_and_cyclone() -> void:
 
 func _check_heavy_and_dodge() -> void:
 	main.sim.submit_slot_press(_slot("strike"), Vector2(0, -1))
-	await _frames(24) # strike_1 lead-in + heavy windup 22 (M6.4a)
+	await _frames(30)
 	_expect(main.water_view.air.effect_for("breath") != null, "a held heavy shows the torrent")
 	main.sim.submit_slot_release(_slot("strike"))
 	await _frames(70)

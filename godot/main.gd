@@ -89,8 +89,14 @@ var character_model := not ("--no-character" in OS.get_cmdline_user_args()) # th
 var enemy_model := not ("--no-enemy-model" in OS.get_cmdline_user_args()) # enemies as astral jellies (M6.4b)
 var archetype_names: Array = []
 var character_view: CanvasLayer
-var anim_logic := preload("res://character/anim_logic.gd").new()
-var character_serial := -1
+const HeroPose := preload("res://character/hero_pose.gd")
+const ActionTiming := preload("res://vfx/action_timing.gd")
+var hero_element := -1 # the player's active element last frame: a change starts the swap gesture
+var hero_swap_at := -1.0 # game clock (s) of the last swap / hit on the player, -1 none
+var hero_hit_at := -1.0
+var hero_speed := 0.0 # last frame's speed and clock, for the glide's acceleration lean
+var hero_accel := 0.0
+var hero_clock := -1.0
 var character_index := -1 # pawn instance drawn as the 3D character this frame, -1 none
 var character_foot := Vector2.ZERO
 # Fire 14-17 lab effects over every Fire move (presentation only); off with --no-fire-vfx.
@@ -198,7 +204,7 @@ var bench_snap := PackedFloat32Array()
 var bench_fb := PackedFloat32Array()
 var bench_events := PackedFloat32Array()
 var bench_live := PackedFloat32Array()
-var bench_char := PackedFloat32Array() # µs a frame posing the rig and building the jelly buffers (M6.4b)
+var bench_char := PackedFloat32Array() # µs a frame posing the hero and building the jelly buffers (M6.4b)
 var bench_gpu := PackedFloat32Array() # ms a frame of GPU render: the screen plus the 3D views
 var bench_jellies := PackedFloat32Array()
 var bench_workloads: Array = [] # --bench-workloads=a,b: run only these (changed configs first)
@@ -289,7 +295,7 @@ func _ready() -> void:
 	if character_model or enemy_model:
 		character_view = preload("res://character/character_view.gd").new()
 		character_view.enemy_model = enemy_model
-		character_view.rig_enabled = character_model
+		character_view.hero_enabled = character_model
 		add_child(character_view) # under the effects layer, over the 2D world
 		if enemy_model:
 			character_view.enemies.set_archetypes(archetype_names)
@@ -450,8 +456,8 @@ func _update_lift() -> void:
 
 ## Placeholder field styles from phenomenon tags (presentation data, not gameplay):
 ## hot = orange jagged edge, hot + wet = pale puffs, wet = blue ripple.
-## Poses the player's 3D character from the snapshot: the core's action, phase and tick pick the clip
-## (anim_logic.gd); nothing here feeds back into the simulation. Without the rig the disc stays.
+## Poses the player's 3D character from the snapshot: the core's action, phase and tick pick the pose
+## (hero_pose.gd); nothing here feeds back into the simulation. Without the hero the disc stays.
 func _update_character(events: PackedInt32Array) -> void:
 	if character_view == null:
 		return
@@ -463,8 +469,8 @@ func _update_character(events: PackedInt32Array) -> void:
 	if enemies != null:
 		enemies.update(last_ints, last_floats, INT_STRIDE, FLOAT_STRIDE, water_tick_frac, clock, events, EVENT_STRIDE, EV_DIED, player_key)
 	var player := shown and _pose_player(events)
-	# The rig shows only while the player's entity is in the snapshot; the shared view renders while the
-	# rig or any jelly (live or dissolving) needs it.
+	# The hero shows only while the player's entity is in the snapshot; the shared view renders while the
+	# hero or any jelly (live or dissolving) needs it.
 	character_view.set_player_shown(player)
 	character_view.set_shown(player or (enemies != null and not enemies.idle(clock)))
 	if character_view.visible:
@@ -472,27 +478,42 @@ func _update_character(events: PackedInt32Array) -> void:
 		character_view.sync_camera(get_viewport().get_canvas_transform() * transform, get_viewport_rect().size, get_window().size)
 
 
-## Poses the rig from the player's snapshot row; false when the player's entity is gone (dead, no world).
+## Poses the hero from the player's snapshot row; false when the player's entity is gone (dead, no world).
 func _pose_player(events: PackedInt32Array) -> bool:
+	var clock: float = (sim.tick() + water_tick_frac) / 60.0
 	for o in range(0, events.size(), EVENT_STRIDE):
-		if events[o] == EV_ACTION_STARTED and Vector2i(events[o + 1], events[o + 2]) == player_key:
-			character_serial = events[o + 5]
+		if events[o] == EV_DAMAGED and Vector2i(events[o + 1], events[o + 2]) == player_key:
+			hero_hit_at = clock
+	var element: int = sim.player_active_element()
+	if hero_element >= 0 and element != hero_element:
+		hero_swap_at = clock
+	hero_element = element
 	for i in last_ints.size() / INT_STRIDE:
 		var o := i * INT_STRIDE
 		if Vector2i(last_ints[o], last_ints[o + 1]) != player_key:
 			continue
 		var f := i * FLOAT_STRIDE
 		var facing := last_floats[f + 6]
-		var vel := Vector2(last_floats[f + 4], last_floats[f + 5])
+		var speed := Vector2(last_floats[f + 4], last_floats[f + 5]).length()
+		var dt := clock - hero_clock if hero_clock >= 0.0 else 0.0
+		if dt > 0.0: # the snapshot's speed steps per tick: smooth the lean it drives
+			hero_accel = lerpf(hero_accel, (speed - hero_speed) / dt, 0.2)
+		hero_speed = speed
+		hero_clock = clock
 		var action := ""
 		if last_ints[o + 6] >= 0:
 			action = sim.action_name(last_ints[o + 6])
-		var pick: Dictionary = anim_logic.pick({"action": action, "phase": last_ints[o + 7], "t": last_ints[o + 8],
-			"speed": vel.length(), "dir": anim_logic.dodge_dir(vel, facing), "serial": character_serial,
-			"ct": sim.player_channel_ticks(), "tick": sim.tick() + water_tick_frac})
+		var w := ActionTiming.windup(action)
+		var a := ActionTiming.active_end(action)
+		var pose: Dictionary = HeroPose.pose({"action": action, "phase": last_ints[o + 7], "t": last_ints[o + 8],
+			"ct": sim.player_channel_ticks(), "timing": {"windup": w, "active": a - w, "recovery": ActionTiming.total(action) - a},
+			"speed": speed, "accel": hero_accel, "time": clock,
+			"swap_age": clock - hero_swap_at if hero_swap_at >= 0.0 else INF, "hit_age": clock - hero_hit_at if hero_hit_at >= 0.0 else INF})
+		var els: PackedStringArray = sim.player_elements()
+		var col: Color = pad.ELEMENT_COLORS.get(els[element] if element >= 0 and element < els.size() else "", Color.WHITE)
 		var at := Vector2(last_floats[f + 2], last_floats[f + 3]).lerp(Vector2(last_floats[f], last_floats[f + 1]), water_tick_frac)
 		character_view.place(at, facing)
-		character_view.show_pose(pick.clip, pick.seconds)
+		character_view.show_hero(pose, col, clock)
 		pawn_material.set_shader_parameter("hidden_body", i)
 		character_index = i
 		character_foot = at
@@ -715,8 +736,10 @@ func _cycle_pressure() -> void:
 func _after_world_change() -> void:
 	if character_view != null and character_view.enemies != null:
 		character_view.enemies.reset() # the new world's clock restarts: no old dissolve or record may carry over
-	anim_logic.reset() # a new world's serials and ticks restart: no chain or clock carries over
-	character_serial = -1
+	hero_element = -1 # a new world's clock restarts: no gesture or flinch carries over
+	hero_swap_at = -1.0
+	hero_hit_at = -1.0
+	hero_clock = -1.0
 	if water_view != null: # the new world's tick restarts at 0: no effect may carry over
 		water_chain = preload("res://vfx/water/water_chain.gd").new()
 		water_view.reset()

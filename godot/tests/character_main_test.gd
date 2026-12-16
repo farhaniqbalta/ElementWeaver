@@ -1,5 +1,5 @@
 extends SceneTree
-## M6.4a: the player's 3D character in the real main scene (sandbox, headless, --fixed-fps 60).
+## M6.4a/M6.4d: the player's 3D character (the wanderer) in the real main scene (sandbox, headless, --fixed-fps 60).
 
 var main
 var ok := true
@@ -24,40 +24,42 @@ func _initialize() -> void:
 	main._stop()
 	await _frames(3)
 	var v = main.character_view
-	_expect(v != null and v.available, "the character layer mounts and the rig loads")
+	_expect(v != null and v.available, "the character layer mounts and the hero is built")
 	if v == null:
 		_done()
 		return
-	_expect(v.current_clip == "guard", "idle is the guard pose (%s)" % v.current_clip)
+	_expect(v.current_move == "", "idle hovers (%s)" % v.current_move)
 	_expect(main.pawn_material.get_shader_parameter("hidden_body") >= 0, "the player's disc body is hidden")
+	_expect(_robe(v).is_equal_approx(_rgb(main.pad.ELEMENT_COLORS.fire)), "the robe glows Fire (%s)" % _robe(v))
 	main.sim.submit_slot_press(_slot("strike"), Vector2(1, 0))
 	await _frames(2)
 	main.sim.submit_slot_release(_slot("strike"))
-	var clip := ""
+	var move := ""
 	for i in 8:
 		await process_frame
-		if v.current_clip.begins_with("f0"):
-			clip = v.current_clip
-	_expect(clip == "f01_flame_fist", "a strike plays Flame Fist (%s)" % clip)
+		if v.current_move != "":
+			move = v.current_move
+	_expect(move == "strike", "a strike plays the strike move (%s)" % move)
 	await _frames(90)
-	_expect(v.current_clip == "guard", "back to guard after the chain window (%s)" % v.current_clip)
-	# A held heavy (Dragon's Breath): the core pins its action tick, the channel clock keeps the
-	# loop moving; the release plays the out clip.
+	_expect(v.current_move == "", "back to the hover after the strike (%s)" % v.current_move)
+	# A held heavy: the core pins its action tick, the channel ticks keep the hands gathering.
 	main.sim.submit_slot_press(_slot("strike"), Vector2(1, 0))
-	await _frames(100)
-	var at0: float = v._player.current_animation_position
+	await _frames(60)
+	var at0: Vector3 = v.hero.hands[0][0].position
 	await _frames(10)
-	_expect(v.current_clip == "fh01_loop", "a held heavy loops (%s)" % v.current_clip)
-	_expect(not is_equal_approx(v._player.current_animation_position, at0), "the held loop keeps moving (%.3f)" % at0)
+	_expect(v.current_move == "heavy", "a held heavy gathers (%s)" % v.current_move)
+	_expect(not v.hero.hands[0][0].position.is_equal_approx(at0), "the held pose keeps moving")
 	main.sim.submit_slot_release(_slot("strike"))
-	var out := false
-	for i in 12:
-		await process_frame
-		out = out or v.current_clip == "fh01_out"
-	_expect(out, "the release plays the out clip")
-	# A world change forgets the old world's animation state.
+	await _frames(90)
+	_expect(v.current_move == "", "the release ends the heavy (%s)" % v.current_move)
+	# A swap turns the robe to the new element.
+	main.sim.submit_cycle_element()
+	await _frames(4)
+	_expect(_robe(v).is_equal_approx(_rgb(main.pad.ELEMENT_COLORS.water)), "a swap turns the robe Water (%s)" % _robe(v))
+	_expect(main.hero_swap_at > 0.0, "the swap starts the swap gesture")
+	# A world change forgets the old world's reaction clocks.
 	main._stop()
-	_expect(main.anim_logic._serial == -1 and main.anim_logic._last_ended == "" and main.character_serial == -1, "a world change resets the animation state")
+	_expect(main.hero_swap_at < 0.0 and main.hero_hit_at < 0.0 and main.hero_element == -1, "a world change resets the hero's clocks")
 	v.set_shown(false)
 	_expect(v.viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED, "a hidden character renders nothing")
 	await _frames(2)
@@ -95,6 +97,14 @@ func _expect(cond: bool, what: String) -> void:
 	if not cond:
 		ok = false
 		printerr("CHARACTER MAIN FAIL: ", what)
+
+
+func _robe(v) -> Vector3:
+	return v.hero.robe_mat.get_shader_parameter("element")
+
+
+func _rgb(c: Color) -> Vector3:
+	return Vector3(c.r, c.g, c.b)
 
 
 func _done() -> void:

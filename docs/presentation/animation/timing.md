@@ -1,5 +1,7 @@
 # Animation timing (generated)
 
+> **Superseded by M6.4d (2026-12-11):** the rig and its clips are gone and the pack is back to its pre-M6.4a timing; `scripts/retune_timing.py` and `scripts/anim_timing.json` were removed. The hero's poses follow whatever the pack says (`godot/character/hero_pose.gd`). Kept as the M6.4a record. See [work/0040](../../work/0040-m6.4d-hero.md).
+
 Source: `scripts/anim_timing.json`; apply with `python3 scripts/retune_timing.py` (`--check` verifies the pack). W/A/R = windup/active/recovery ticks at 60 Hz. Rule: windup = contact, active unchanged, recovery = total − contact − active.
 
 | action | old W/A/R | new W/A/R | total |

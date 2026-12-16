@@ -1,25 +1,23 @@
 extends CanvasLayer
-## The player's 3D character, drawn over the 2D world (M6.4a). A transparent SubViewport with an
+## The player's 3D character (M6.4d: the Hero 02 wanderer), drawn over the 2D world (M6.4a). A transparent SubViewport with an
 ## orthographic camera laid out exactly like the game's world transform (the water_view.sync_camera
 ## maths), 100 px per metre. Presentation only: the simulation never reads it.
 
-const ClipLibrary := preload("res://character/clip_library.gd")
+const Hero := preload("res://character/hero.gd")
 const STAND_INS := preload("res://vfx/depth_stand_ins.gd")
 const PX := 100.0
-const MODEL_SCALE := 0.42 # ~76 px tall on screen, 2.7x the 28 px collision disc: the effects read larger than the body; presentation only
+const HERO_SCALE := 0.28 # the lab's game-camera wanderer: a 28 px hem (the collision disc), ~50 px tall; presentation only
 
-var rig_path := "res://character/rig/Superhero_Male_FullBody.gltf"
-var available := false # false when the rig or its clips failed to load: the disc stays
-var rig_enabled := true
+var available := false # false without the hero (--no-character): the disc stays
+var hero_enabled := true
 var enemy_model := true # the enemies' jelly layer shares this viewport, camera and light (M6.4b)
 var enemies: Node3D # the jelly layer, when enemy_model
-var current_clip := ""
+var current_move := "" # the HeroPose move shown, for tests
 
 var viewport := SubViewport.new()
 var camera := Camera3D.new()
 var rect := TextureRect.new()
-var _rig: Node3D
-var _player: AnimationPlayer
+var hero: Node3D # hero.gd, when hero_enabled
 var stand_ins: Node3D = STAND_INS.new() # the map's cover in depth only: walls in front of the model hide it
 
 
@@ -59,28 +57,11 @@ func _ready() -> void:
 		enemies = preload("res://enemy/jelly_layer.gd").new()
 		viewport.add_child(enemies)
 		_show_view()
-	if rig_enabled:
-		_load_rig()
-
-
-func _load_rig() -> void:
-	var scene := load(rig_path) as PackedScene if ResourceLoader.exists(rig_path) else null
-	if scene == null:
-		return
-	_rig = scene.instantiate()
-	var sk := _skeleton(_rig)
-	if sk == null:
-		_rig.free()
-		_rig = null
-		return
-	viewport.add_child(_rig)
-	_player = AnimationPlayer.new()
-	_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL # we seek every frame
-	_rig.add_child(_player)
-	_player.root_node = _player.get_path_to(_rig)
-	_player.add_animation_library("", ClipLibrary.build(sk, str(_rig.get_path_to(sk))))
-	available = true
-	_show_view()
+	if hero_enabled:
+		hero = Hero.new()
+		viewport.add_child(hero)
+		available = true
+		_show_view()
 
 
 func _show_view() -> void:
@@ -88,30 +69,20 @@ func _show_view() -> void:
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 
 
-static func _skeleton(n: Node) -> Skeleton3D:
-	if n is Skeleton3D:
-		return n
-	for c in n.get_children():
-		var s := _skeleton(c)
-		if s != null:
-			return s
-	return null
-
-
 ## The map's cover (depth_stand_ins.gd set_cover): the 2D cover shows where it is nearer than the model.
 func set_cover(colliders: Array, wall_height: float, pillar_height: float) -> void:
 	stand_ins.set_cover(colliders, wall_height, pillar_height)
 
 
-## Show or hide the player's rig alone (the jellies in the same view are unaffected).
+## Show or hide the player's hero alone (the jellies in the same view are unaffected).
 func set_player_shown(on: bool) -> void:
-	if _rig != null:
-		_rig.visible = on
+	if hero != null:
+		hero.visible = on
 
 
 ## Show or hide the character; hidden, its viewport stops rendering.
 func set_shown(on: bool) -> void:
-	var drives := available or enemies != null # the rig or the jellies render through the viewport
+	var drives := available or enemies != null # the hero or the jellies render through the viewport
 	if on == visible and (not drives or (viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS) == on):
 		return # unchanged: no visibility or render-mode change
 	visible = on
@@ -139,25 +110,18 @@ func sync_camera(xform: Transform2D, visible: Vector2, pixels: Vector2i) -> void
 
 ## Put the character at ground point `pos` (px) facing `facing` (radians, the sim's).
 func place(pos: Vector2, facing: float) -> void:
-	if _rig == null:
+	if hero == null:
 		return
 	var dir := Vector2.from_angle(facing)
-	_rig.transform = Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.y)).scaled(Vector3.ONE * MODEL_SCALE), Vector3(pos.x / PX, 0.0, pos.y / PX)) # the rig faces +Z
+	hero.transform = Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.y)).scaled(Vector3.ONE * HERO_SCALE), Vector3(pos.x / PX, 0.0, pos.y / PX)) # the hero faces +Z
 
 
-## Pose `clip` at `seconds` (clamped to its length; looping clips wrap). A clip the library lacks
-## plays the guard loop instead of leaving the last pose frozen.
-func show_pose(clip: String, seconds: float) -> void:
-	if _player == null:
+## Pose the hero (`pose`: HeroPose.pose()) in element colour `col`; `time` (s) runs its scarf.
+func show_hero(pose: Dictionary, col: Color, time: float) -> void:
+	if hero == null:
 		return
-	if not _player.has_animation(clip):
-		clip = "guard"
-	current_clip = clip
-	if _player.current_animation != clip:
-		_player.play(clip)
-		_player.pause()
-	var anim := _player.get_animation(clip)
-	_player.seek(fposmod(seconds, anim.length) if anim.loop_mode != Animation.LOOP_NONE else clampf(seconds, 0.0, anim.length), true)
+	current_move = pose.get("name", "")
+	hero.apply(pose, col, time)
 
 
 ## Where `pos` (a ground point, px) lands in the logical (visible) space; for tests.

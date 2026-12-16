@@ -45,6 +45,9 @@ pub enum CommandKind {
     CycleElement,
     /// Take orb `serial`, giving up the element at loadout index `replace`.
     AcceptOffer { serial: u32, replace: u8 },
+    /// Turn the archetype's `simple` rule on or off for `actor` (M6.4e). A change drops held
+    /// slots, the buffered press and the combo.
+    SetSimpleAttack { on: bool },
     /// Release all held slots, drop the input buffer and zero the move intent
     /// (app pause/resume, focus loss).
     ClearInput,
@@ -122,6 +125,10 @@ impl CommandKind {
                 mix(13);
                 mix(serial as u64);
                 mix(replace as u64);
+            }
+            CommandKind::SetSimpleAttack { on } => {
+                mix(14);
+                mix(on as u64);
             }
         }
     }

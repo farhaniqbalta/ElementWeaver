@@ -342,12 +342,16 @@ impl World {
         Some(self.pack.action_def(base)?.variant_for(base, element))
     }
 
-    /// Whether the actor's base action for `slot` has a hold upgrade.
-    fn slot_has_hold(&self, actor: EntityId, slot: SlotId) -> bool {
+    /// Whether holding `slot` can repeat it: its base action has a hold upgrade, or it is
+    /// the ranged slot of a simple rule.
+    fn slot_can_repeat(&self, actor: EntityId, slot: SlotId) -> bool {
         self.entities
             .get(actor)
             .and_then(|e| self.pack.archetype_def(e.archetype))
-            .is_some_and(|a| has_hold(&self.pack, &a.slots, slot))
+            .is_some_and(|a| {
+                has_hold(&self.pack, &a.slots, slot)
+                    || a.simple.is_some_and(|r| slot == r.slot || slot == r.far)
+            })
     }
 
     /// Ticks until `slot_variant` is off cooldown (0 = ready or no such slot).
@@ -834,13 +838,13 @@ impl World {
             };
             let (slot, raw) = match st.buffer {
                 Some(b) => (b.slot, b.aim),
-                None if repeat && st.held != 0 => {
-                    let Some(r) = pack.archetype_def(e.archetype).and_then(|a| a.simple) else {
-                        continue;
-                    };
-                    (r.slot, st.held_aim)
+                None => {
+                    let arch = pack.archetype_def(e.archetype).expect("pack archetype");
+                    match held_repeat(st, &pack, arch, repeat) {
+                        Some(press) => press,
+                        None => continue,
+                    }
                 }
-                None => continue,
             };
             if let Some(far) = self.picks_far(id, slot, raw) {
                 far_picks.push((id.index, far));
@@ -902,6 +906,7 @@ impl World {
                     r.slot == cur.slot && archetype.slots[r.far.0 as usize] == Some(cur.base)
                 });
                 let hold = match went_far {
+                    _ if split_rule(st, archetype).is_some() => None, // its own button
                     Some(r) => archetype.slots[r.slot.0 as usize]
                         .and_then(|a| pack.action_def(a))
                         .and_then(|d| d.hold),
@@ -925,17 +930,12 @@ impl World {
             }
             // Repeat mode: a held slot presses again as soon as a tap could. One tick of
             // buffer, so it never displaces or outlives a real press.
-            if repeat && st.buffer.is_none() {
-                let held = (0..archetype.slots.len() as u8)
-                    .map(SlotId)
-                    .find(|&s| st.is_held(s) && has_hold(&pack, &archetype.slots, s));
-                if let Some(slot) = held {
-                    st.buffer = Some(Buffered {
-                        slot,
-                        aim: st.held_aim,
-                        ticks_left: 1,
-                    });
-                }
+            if st.buffer.is_none() {
+                st.buffer = held_repeat(st, &pack, archetype, repeat).map(|(slot, aim)| Buffered {
+                    slot,
+                    aim,
+                    ticks_left: 1,
+                });
             }
             if let Some(b) = st.buffer {
                 let far = far_picks.iter().find(|p| p.0 == idx).map(|p| p.1);
@@ -1368,9 +1368,12 @@ impl World {
     /// way is beyond the melee reach. None when the simple rule doesn't apply to the press.
     fn picks_far(&self, actor: EntityId, slot: SlotId, raw: Vec2) -> Option<bool> {
         let e = self.entities.get(actor)?;
-        let st = e.actions.as_ref().filter(|s| s.simple_attack)?;
+        let st = e.actions.as_ref()?;
         let arch = self.pack.archetype_def(e.archetype)?;
         let rule = arch.simple.filter(|r| r.slot == slot)?;
+        if !st.simple_attack {
+            return Some(false);
+        }
         let element = e.loadout.as_ref().and_then(|l| l.active());
         let first = |s: SlotId| {
             let base = arch.slots[s.0 as usize]?;
@@ -1481,7 +1484,7 @@ impl World {
                     && aim_x.is_finite()
                     && aim_y.is_finite();
                 let buffer_ticks = self.pack.rules().input_buffer_ticks.max(1);
-                let holds = valid && self.slot_has_hold(c.actor, slot);
+                let holds = valid && self.slot_can_repeat(c.actor, slot);
                 if let Some(st) = self
                     .entities
                     .get_mut(c.actor)
@@ -1491,6 +1494,7 @@ impl World {
                     st.held |= 1 << slot.0;
                     if holds {
                         st.held_aim = Vec2::new(aim_x, aim_y);
+                        st.held_aim_slot = Some(slot);
                     }
                     st.buffer = Some(Buffered {
                         slot,
@@ -1526,15 +1530,17 @@ impl World {
                     .filter(|cur| cur.slot == slot)
                     .and_then(|cur| self.pack.action_def(cur.action))
                     .is_some_and(|d| d.channel.is_some());
-                let holds = self.slot_has_hold(c.actor, slot);
+                let holds = self.slot_can_repeat(c.actor, slot);
                 if let Some(st) = self
                     .entities
                     .get_mut(c.actor)
                     .and_then(|e| e.actions.as_mut())
                 {
-                    // The held aim belongs to the hold slot only; a channel keeps its own.
-                    if holds {
+                    // The held aim belongs to the slot that repeats; a channel keeps its own.
+                    let other = st.held_aim_slot.is_some_and(|s| s != slot && st.is_held(s));
+                    if holds && !other {
                         st.held_aim = raw;
+                        st.held_aim_slot = Some(slot);
                     }
                     if let Some(cur) = st.current.as_mut().filter(|_| channel) {
                         cur.steer = raw;
@@ -1580,12 +1586,19 @@ impl World {
                 if let Some(e) = self.entities.get_mut(c.actor) {
                     e.move_intent = Vec2::ZERO;
                     if let Some(st) = e.actions.as_mut() {
-                        st.held = 0;
-                        st.buffer = None;
-                        if let Some(cur) = st.current.as_mut() {
-                            cur.held = false;
-                        }
+                        st.drop_held_input();
                     }
+                }
+            }
+            CommandKind::SetSimpleAttack { on } => {
+                let st = self
+                    .entities
+                    .get_mut(c.actor)
+                    .and_then(|e| e.actions.as_mut());
+                if let Some(st) = st.filter(|st| st.simple_attack != on) {
+                    st.simple_attack = on;
+                    st.drop_held_input();
+                    st.combo = None;
                 }
             }
             CommandKind::SetObstacle { index, enabled } => {
@@ -1823,6 +1836,7 @@ impl World {
                     mix(a.held as u64);
                     mix(a.held_aim.x.to_bits() as u64);
                     mix(a.held_aim.y.to_bits() as u64);
+                    mix(a.held_aim_slot.map_or(u64::MAX, |s| s.0 as u64));
                     mix(a.meter.to_bits() as u64);
                     mix(a.simple_attack as u64);
                     match &a.current {
@@ -1918,6 +1932,40 @@ fn slot_action(
         return Some(cb.next);
     }
     slots.get(slot.0 as usize).copied().flatten()
+}
+
+/// The archetype's `simple` rule while it is switched off: its slots are separate buttons.
+fn split_rule(
+    st: &crate::action::ActionState,
+    arch: &Archetype,
+) -> Option<crate::pack::SimpleRule> {
+    arch.simple.filter(|_| !st.simple_attack)
+}
+
+/// The press a held slot repeats: the last pressed one with its aim, else another held one
+/// with an assisted aim. `repeat`: the world's hold mode (`WorldConfig::strike_hold` 1).
+fn held_repeat(
+    st: &crate::action::ActionState,
+    pack: &Pack,
+    arch: &Archetype,
+    repeat: bool,
+) -> Option<(SlotId, Vec2)> {
+    if st.held == 0 {
+        return None;
+    }
+    let split = split_rule(st, arch);
+    let repeats = |s: SlotId| {
+        st.is_held(s)
+            && (split.is_some_and(|r| s == r.slot || s == r.far)
+                || repeat && has_hold(pack, &arch.slots, s))
+    };
+    if let Some(s) = st.held_aim_slot.filter(|&s| repeats(s)) {
+        return Some((s, st.held_aim));
+    }
+    (0..arch.slots.len() as u8)
+        .map(SlotId)
+        .find(|&s| repeats(s))
+        .map(|s| (s, Vec2::ZERO))
 }
 
 /// The combo step `slot` is on: its running action, or the next one inside the window.

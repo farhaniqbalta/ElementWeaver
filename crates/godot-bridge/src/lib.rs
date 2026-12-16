@@ -57,6 +57,8 @@ struct Sim {
     manipulate_select: u8,
     /// Hold mode for the next world start (M6): 0 heavy, 1 repeat.
     strike_hold: u8,
+    /// Simple attack setting (M6.4e): applied at once, and to every player spawned later.
+    simple_attack: bool,
     offer_floats: Vec<f32>,
     field_floats: Vec<f32>,
     field_styles: Vec<multimesh::FieldStyle>,
@@ -92,6 +94,7 @@ impl IRefCounted for Sim {
             run_max: [0; 3],
             manipulate_select: 0,
             strike_hold: 0,
+            simple_attack: true,
             offer_floats: Vec::new(),
             field_floats: Vec::new(),
             field_styles: Vec::new(),
@@ -117,6 +120,7 @@ impl Sim {
             let els = self.player_elements.clone();
             self.world.set_loadout(self.player, &els);
         }
+        self.set_simple_attack(self.simple_attack);
     }
 
     /// Replace the world (fresh clock, no workload).
@@ -650,6 +654,23 @@ impl Sim {
             .and_then(|i| self.pack.archetype_def(ArchetypeId(i)))
             .and_then(|a| a.offers_element);
         element.map_or_else(GString::new, |e| self.element_name(e.0 as i64))
+    }
+
+    /// One button for melee, ranged and heavy (on), or a slot for each (off). Applies on the
+    /// next tick and stays for later worlds.
+    #[func]
+    fn set_simple_attack(&mut self, on: bool) {
+        self.simple_attack = on;
+        self.submit(self.player, CommandKind::SetSimpleAttack { on });
+    }
+
+    /// The player's current setting; without a player, the one the next player gets.
+    #[func]
+    fn simple_attack(&self) -> bool {
+        self.world
+            .entity(self.player)
+            .and_then(|e| e.actions.as_ref())
+            .map_or(self.simple_attack, |a| a.simple_attack)
     }
 
     /// Hold mode for the next world start: 0 = heavy, 1 = repeat.

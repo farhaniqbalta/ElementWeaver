@@ -360,3 +360,125 @@ fn simple_rule_is_validated() {
     let err = Pack::from_json(&unmapped).unwrap_err();
     assert!(format!("{err:?}").contains("simple"), "{err:?}");
 }
+
+// --- Simple off: Strike, Ranged and Heavy are separate ---
+
+fn set_simple(w: &mut World, p: EntityId, on: bool) {
+    cmd(w, p, CommandKind::SetSimpleAttack { on });
+}
+
+/// A world with Simple off and a dummy at 400 px.
+fn split_world(element: &str) -> (World, EntityId) {
+    let (mut w, p) = world(element);
+    dummy(&mut w, 400.0, 0.0);
+    set_simple(&mut w, p, false);
+    w.step();
+    (w, p)
+}
+
+#[test]
+fn split_strike_stays_melee() {
+    for element in ELEMENTS {
+        let (mut w, p) = split_world(element);
+        assert_eq!(strike_starts(&mut w, p), [format!("{element}_strike_1")]);
+    }
+}
+
+#[test]
+fn split_hold_repeats_and_never_upgrades() {
+    for (slot, kind) in [("strike", "strike"), ("ranged", "ranged")] {
+        let (mut w, p) = split_world("fire");
+        press(&mut w, p, slot);
+        let names = starts(&mut w, p, 120);
+        let want: Vec<String> = (1..=3).map(|i| format!("fire_{kind}_{i}")).collect();
+        assert_eq!(names[..3], want, "{names:?}");
+        assert!(
+            names.len() > 3 && !names.iter().any(|n| n.contains("heavy")),
+            "{names:?}"
+        );
+        release(&mut w, p, slot);
+        assert_eq!(starts(&mut w, p, 60).len(), 0, "released");
+    }
+}
+
+#[test]
+fn split_both_held_last_press_wins() {
+    let (mut w, p) = split_world("fire");
+    let aim = |w: &World| {
+        let st = w.entity(p).unwrap().actions.as_ref().unwrap();
+        st.current.as_ref().unwrap().aim
+    };
+    let south = Vec2::new(0.0, 1.0);
+    press(&mut w, p, "strike");
+    steps(&mut w, 20);
+    press_at(&mut w, p, "ranged", south);
+    steps(&mut w, 60);
+    let names = starts(&mut w, p, 60);
+    assert!(
+        !names.is_empty() && names.iter().all(|n| n.contains("ranged")),
+        "{names:?}"
+    );
+    assert!(aim(&w).dot(south) > 0.99, "its own aim");
+    // A drag on the other finger must not steer it.
+    let strike = w.pack().slot("strike").unwrap();
+    cmd(
+        &mut w,
+        p,
+        CommandKind::SlotAim {
+            slot: strike,
+            aim_x: -1.0,
+            aim_y: 0.0,
+        },
+    );
+    steps(&mut w, 60);
+    assert!(aim(&w).dot(south) > 0.99, "still its own aim");
+    release(&mut w, p, "ranged");
+    steps(&mut w, 60);
+    let names = starts(&mut w, p, 60);
+    assert!(
+        !names.is_empty() && names.iter().all(|n| n.contains("strike")),
+        "{names:?}"
+    );
+}
+
+#[test]
+fn switching_drops_held_input() {
+    let (mut w, p) = split_world("fire");
+    press(&mut w, p, "strike");
+    steps(&mut w, 5);
+    set_simple(&mut w, p, true);
+    assert_eq!(starts(&mut w, p, 60).len(), 0);
+
+    let (mut w, p) = split_world("fire");
+    press(&mut w, p, "heavy");
+    steps(&mut w, 60);
+    assert_eq!(action(&w, p).as_deref(), Some("fire_strike_heavy"));
+    set_simple(&mut w, p, true);
+    steps(&mut w, 20);
+    assert_eq!(action(&w, p), None, "the channel ended");
+}
+
+#[test]
+fn switching_mid_shot_gives_melee_next() {
+    let (mut w, p) = world("fire");
+    dummy(&mut w, 400.0, 0.0);
+    assert_eq!(strike_starts(&mut w, p), ["fire_ranged_1"]);
+    set_simple(&mut w, p, false);
+    assert_eq!(strike_starts(&mut w, p), ["fire_strike_1"]);
+}
+
+#[test]
+fn switching_is_replayed() {
+    let run = |switch: bool| {
+        let (mut w, p) = world("fire");
+        dummy(&mut w, 400.0, 0.0);
+        if switch {
+            set_simple(&mut w, p, false);
+        }
+        press(&mut w, p, "strike");
+        steps(&mut w, 40);
+        w.state_hash()
+    };
+    assert_eq!(run(true), run(true));
+    assert_ne!(run(true), run(false));
+}

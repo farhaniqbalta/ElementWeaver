@@ -1052,10 +1052,12 @@ pub struct ActionState {
     pub buffer: Option<Buffered>,
     /// Bitmask of held slots.
     pub held: u32,
-    /// Latest aim given for the slot with a hold upgrade; repeats use it (zero = assisted).
-    /// Pack validation allows an archetype one such slot, so it needs no owner. A press of
-    /// that slot resets it, so aim never carries from one hold into the next.
+    /// Latest aim given for a slot that can repeat; repeats use it (zero = assisted). A press
+    /// of such a slot resets it, so aim never carries from one hold into the next.
     pub held_aim: Vec2,
+    /// The slot `held_aim` belongs to: the last one pressed, which is the one that repeats.
+    /// Two slots can repeat with Simple off (M6.4e).
+    pub held_aim_slot: Option<SlotId>,
     /// (action, first tick it is ready again), sorted by action id.
     pub cooldowns: Vec<(ActionId, u64)>,
     pub combo: Option<Combo>,
@@ -1076,6 +1078,15 @@ impl ActionState {
         match self.cooldowns.binary_search_by_key(&action, |&(a, _)| a) {
             Ok(i) => self.cooldowns[i].1 = tick,
             Err(i) => self.cooldowns.insert(i, (action, tick)),
+        }
+    }
+
+    /// Forget every held slot and the buffered press; a running channel ends.
+    pub fn drop_held_input(&mut self) {
+        self.held = 0;
+        self.buffer = None;
+        if let Some(cur) = self.current.as_mut() {
+            cur.held = false;
         }
     }
 

@@ -143,6 +143,15 @@ func _check_horde(sim) -> bool:
 	sim.start_sandbox("graybox", 1)
 	ok = _expect(sim.strike_hold() == 1, "hold mode applies at world start") and ok
 	sim.set_strike_hold(0)
+	# M6.4e: Simple applies at once and survives a restart.
+	ok = _expect(sim.simple_attack(), "Simple is on by default") and ok
+	sim.set_simple_attack(false)
+	sim.advance(DT + 0.001)
+	ok = _expect(not sim.simple_attack(), "Simple off applies on the next tick") and ok
+	sim.start_sandbox("graybox", 1)
+	sim.advance(DT + 0.001)
+	ok = _expect(not sim.simple_attack(), "Simple off survives a restart") and ok
+	sim.set_simple_attack(true)
 	sim.set_player_elements(PackedStringArray(["earth", "air"]))
 	sim.start_sandbox("graybox", 1)
 	ok = _expect(sim.player_elements() == PackedStringArray(["earth", "air"]), "pair selector applies at world start") and ok

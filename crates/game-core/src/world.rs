@@ -1401,6 +1401,58 @@ impl World {
         Some(gap > reach + if in_melee { rule.margin } else { 0.0 })
     }
 
+    /// A drag on the simple slot while its first hit winds up: the press went out before the
+    /// drag, so melee or ranged is chosen again with its aim. When the choice changes, the
+    /// first hit is dropped and the press buffered anew; true then.
+    fn drag_rechooses(&mut self, actor: EntityId, slot: SlotId, raw: Vec2) -> bool {
+        let buffer_ticks = self.pack.rules().input_buffer_ticks.max(1);
+        let Some(e) = self.entities.get_mut(actor) else {
+            return false;
+        };
+        let rule = self.pack.archetype_def(e.archetype).and_then(|a| {
+            a.simple
+                .map(|r| (a.slots[slot.0 as usize], a.slots[r.far.0 as usize], r))
+        });
+        let Some((near, far, _)) = rule.filter(|(_, _, r)| r.slot == slot) else {
+            return false;
+        };
+        let Some(st) = e.actions.as_mut().filter(|st| st.simple_attack) else {
+            return false;
+        };
+        let pack = &self.pack;
+        let Some(cur) = st.current.take_if(|c| {
+            c.slot == slot
+                && (Some(c.base) == near || Some(c.base) == far)
+                && pack.action_def(c.action).and_then(|d| d.phase_at(c.t)) == Some(Phase::Windup)
+        }) else {
+            return false;
+        };
+        // Without the running hit, so a swing gets no margin for being "in a combo".
+        let goes_far = self.picks_far(actor, slot, raw);
+        let changed = goes_far.is_some_and(|f| f != (Some(cur.base) == far));
+        let st = self
+            .entities
+            .get_mut(actor)
+            .and_then(|e| e.actions.as_mut());
+        let st = st.expect("checked");
+        if !changed {
+            st.current = Some(cur);
+            return false;
+        }
+        st.buffer = Some(Buffered {
+            slot,
+            aim: raw,
+            ticks_left: buffer_ticks,
+        });
+        self.events.push(Event::ActionEnded {
+            actor,
+            action: cur.action,
+            interrupted: true,
+            serial: cur.serial,
+        });
+        true
+    }
+
     /// Nearest enemy-team entity within `range` inside a cone of `cone_deg` around `around`.
     /// Linear scan: only called on action starts and once per frame for the preview.
     fn nearest_enemy(
@@ -1520,6 +1572,9 @@ impl World {
             CommandKind::SlotAim { slot, aim_x, aim_y } => {
                 let raw = Vec2::new(aim_x, aim_y);
                 if !(aim_x.is_finite() && aim_y.is_finite()) || raw.length_squared() <= 1e-12 {
+                    return;
+                }
+                if self.drag_rechooses(c.actor, slot, raw) {
                     return;
                 }
                 let channel = self

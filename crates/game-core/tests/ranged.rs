@@ -283,6 +283,97 @@ fn drag_decides_the_direction() {
     assert_eq!(full - hp(&w, side), 8, "the shot follows the drag");
 }
 
+/// The touch pad presses on touch-down with no aim; the drag follows as `SlotAim`.
+#[test]
+fn late_drag_chooses_again() {
+    let south = Vec2::new(0.0, 1.0);
+    let drag = |w: &mut World, p: EntityId, after: u32| {
+        press(w, p, "strike");
+        let mut names = starts(w, p, after);
+        let slot = w.pack().slot("strike").unwrap();
+        cmd(
+            w,
+            p,
+            CommandKind::SlotAim {
+                slot,
+                aim_x: south.x,
+                aim_y: south.y,
+            },
+        );
+        release(w, p, "strike");
+        names.extend(starts(w, p, 12));
+        names
+    };
+    for element in ELEMENTS {
+        // Near one ahead, far one at the side: the swing becomes a shot.
+        let (mut w, p) = world(element);
+        dummy(&mut w, 60.0, 0.0);
+        let side = dummy(&mut w, 0.0, 400.0);
+        let full = hp(&w, side);
+        let (swing, shot) = (format!("{element}_strike_1"), format!("{element}_ranged_1"));
+        assert_eq!(drag(&mut w, p, 2), [swing.clone(), shot.clone()]);
+        steps(&mut w, 60);
+        assert!(hp(&w, side) < full, "{element}: the shot follows the drag");
+        // Far one ahead, near one at the side: the shot becomes a swing.
+        let (mut w, p) = world(element);
+        dummy(&mut w, 400.0, 0.0);
+        dummy(&mut w, 0.0, 60.0);
+        assert_eq!(drag(&mut w, p, 2), [shot, swing.clone()]);
+        // Same choice: the swing turns and goes on, as before.
+        let (mut w, p) = world(element);
+        dummy(&mut w, 60.0, 0.0);
+        dummy(&mut w, 0.0, 60.0);
+        assert_eq!(drag(&mut w, p, 2), [swing]);
+    }
+}
+
+/// A surrounded player's shot must not start beyond the enemy it aims at.
+#[test]
+fn shots_hit_an_enemy_in_contact() {
+    for element in ELEMENTS {
+        for n in 1..=3 {
+            let (mut w, p) = world(element);
+            set_simple(&mut w, p, false);
+            press_at(&mut w, p, "ranged", Vec2::new(1.0, 0.0));
+            let name = format!("{element}_ranged_{n}");
+            for _ in 0..120 {
+                if action(&w, p).as_deref() == Some(&name) {
+                    break;
+                }
+                w.step();
+            }
+            assert_eq!(action(&w, p).as_deref(), Some(&*name));
+            release(&mut w, p, "ranged");
+            let small = w.pack().archetype("swarm").unwrap();
+            let at = w.entity(p).unwrap().pos + Vec2::new(24.0, 0.0);
+            let e = w.spawn_actor(small, at);
+            let full = hp(&w, e);
+            steps(&mut w, 20);
+            assert!(hp(&w, e) < full, "{name}");
+        }
+    }
+}
+
+/// Every move that cancels into Strike cancels into the two buttons split from it.
+#[test]
+fn strike_cancels_include_ranged_and_heavy() {
+    let (w, _) = world("fire");
+    let slot = |n: &str| w.pack().slot(n).unwrap();
+    for a in w.pack().actions() {
+        for t in 0..a.total() {
+            if a.can_cancel_into(t, slot("strike")) {
+                for s in ["ranged", "heavy"] {
+                    assert!(
+                        a.can_cancel_into(t, slot(s)),
+                        "{} tick {t} into {s}",
+                        a.name
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn melee_combo_survives_knockback() {
     for (past, want) in [(40.0, "fire_strike_2"), (80.0, "fire_ranged_1")] {

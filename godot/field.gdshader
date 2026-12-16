@@ -1,6 +1,6 @@
 // Placeholder phenomena look (presentation only), drawn as one MultiMesh.
 // INSTANCE_CUSTOM: x = pattern kind (0 hot jagged edge, 1 wet ripple, 2 steam puffs,
-// 3 ground line: rupture / seam band, 4 rainstorm, 5 cyclone), y = lifetime fade,
+// 3 ground line: rupture / seam band, 4 rainstorm, 5 cyclone, 6 solid shot), y = lifetime fade,
 // z = drawing (moving under Draw).
 shader_type canvas_item;
 
@@ -30,7 +30,11 @@ void fragment() {
 			discard;
 		}
 		float a = atan(p.y, p.x);
-		if (kind < 0.5) {
+		if (kind > 5.5) {
+			// Solid shot (M6.4e): a filled disc with a bright rim, readable on the meadow.
+			alpha = 0.75;
+			edge = smoothstep(0.7, 0.95, d);
+		} else if (kind < 0.5) {
 			// Hot: flickering jagged edge.
 			float r = 0.93 + 0.05 * sin(a * 7.0 + TIME * 9.0);
 			if (d > r + 0.03) {

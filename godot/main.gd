@@ -622,11 +622,11 @@ func _set_field_styles() -> void:
 			"cataclysm": [Color(0.8, 0.65, 0.45), 1.0], "crater": [Color(0.9, 0.7, 0.4), 1.0],
 			# M6.1b heavies (untagged); ski_pool is wet and takes the wet ripple below.
 			"water_bolt": [Color(0.3, 0.6, 1.0), 1.0], "heaven_breath": [Color(0.85, 1.0, 0.95), 3.0],
-			# M6.4e ranged shots (untagged): plain discs in the element's colour until their effects land.
-			"fire_shot": [Color(1.0, 0.45, 0.1), 0.0], "fire_shot_big": [Color(1.0, 0.45, 0.1), 0.0], "fire_shot_burst": [Color(1.0, 0.45, 0.1), 0.0],
-			"water_shot": [Color(0.3, 0.6, 1.0), 1.0], "water_shot_big": [Color(0.3, 0.6, 1.0), 1.0], "water_shot_burst": [Color(0.3, 0.6, 1.0), 1.0],
-			"earth_shot": [Color(0.8, 0.65, 0.45), 1.0], "earth_shot_big": [Color(0.8, 0.65, 0.45), 1.0], "earth_shot_burst": [Color(0.8, 0.65, 0.45), 1.0],
-			"air_shot": [Color(0.85, 1.0, 0.95), 1.0], "air_shot_big": [Color(0.85, 1.0, 0.95), 1.0], "air_shot_burst": [Color(0.85, 1.0, 0.95), 1.0],
+			# M6.4e ranged shots (untagged): solid discs (kind 6) in the element's colour until their effects land.
+			"fire_shot": [Color(1.0, 0.45, 0.1), 6.0], "fire_shot_big": [Color(1.0, 0.45, 0.1), 6.0], "fire_shot_burst": [Color(1.0, 0.45, 0.1), 6.0],
+			"water_shot": [Color(0.3, 0.6, 1.0), 6.0], "water_shot_big": [Color(0.3, 0.6, 1.0), 6.0], "water_shot_burst": [Color(0.3, 0.6, 1.0), 6.0],
+			"earth_shot": [Color(0.8, 0.65, 0.45), 6.0], "earth_shot_big": [Color(0.8, 0.65, 0.45), 6.0], "earth_shot_burst": [Color(0.8, 0.65, 0.45), 6.0],
+			"air_shot": [Color(0.85, 1.0, 0.95), 6.0], "air_shot_big": [Color(0.85, 1.0, 0.95), 6.0], "air_shot_burst": [Color(0.85, 1.0, 0.95), 6.0],
 			# EH01: the travelling monument (untagged); monument_wall takes the ground bands.
 			"monument": [Color(0.72, 0.6, 0.45), 3.0]}
 		if water_vfx and crest_hidden:

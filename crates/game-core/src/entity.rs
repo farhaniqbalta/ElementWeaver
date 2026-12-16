@@ -95,11 +95,10 @@ impl Entity {
                 }
                 l
             }),
-            actions: def
-                .slots
-                .iter()
-                .any(Option::is_some)
-                .then(ActionState::default),
+            actions: def.slots.iter().any(Option::is_some).then(|| ActionState {
+                simple_attack: true,
+                ..Default::default()
+            }),
             hitstop: 0,
             brain: def.ai.as_ref().map(|_| Brain::default()),
             group: None,

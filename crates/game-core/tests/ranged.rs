@@ -207,3 +207,156 @@ fn aim_range_is_validated() {
         assert!(!err.contains("unknown field"), "{err}");
     }
 }
+
+// --- Simple on: Strike picks by distance ---
+
+/// Reach of each element's first strike, from the pack.
+fn reach(w: &World, element: &str) -> f32 {
+    let a = w.pack().action(&format!("{element}_strike_1")).unwrap();
+    w.pack().action_def(a).unwrap().hitbox.unwrap().reach()
+}
+
+/// A dummy dead ahead whose near edge is `gap` away from the player's centre.
+fn dummy_at_gap(w: &mut World, gap: f32) -> EntityId {
+    dummy(w, gap + 18.0, 0.0)
+}
+
+fn kill(w: &mut World, by: EntityId, target: EntityId) {
+    cmd(
+        w,
+        by,
+        CommandKind::Damage {
+            target,
+            amount: 9999,
+        },
+    );
+}
+
+/// What one tap on Strike starts within a few ticks.
+fn strike_starts(w: &mut World, p: EntityId) -> Vec<String> {
+    tap(w, p, "strike");
+    starts(w, p, 12)
+}
+
+#[test]
+fn simple_picks_by_melee_reach() {
+    for element in ELEMENTS {
+        for (past, want) in [(-5.0, "strike"), (5.0, "ranged")] {
+            let (mut w, p) = world(element);
+            let r = reach(&w, element);
+            dummy_at_gap(&mut w, r + past);
+            assert_eq!(strike_starts(&mut w, p), [format!("{element}_{want}_1")]);
+        }
+    }
+}
+
+#[test]
+fn simple_swings_when_nobody_is_there() {
+    let (mut w, p) = world("fire");
+    assert_eq!(strike_starts(&mut w, p), ["fire_strike_1"]);
+    let (mut w, p) = world("fire");
+    dummy(&mut w, 520.0, 0.0);
+    assert_eq!(strike_starts(&mut w, p), ["fire_strike_1"]);
+    let (mut w, p) = world("fire");
+    dummy(&mut w, -400.0, 0.0);
+    assert_eq!(strike_starts(&mut w, p), ["fire_strike_1"], "behind");
+}
+
+#[test]
+fn near_enemy_wins_over_far() {
+    let (mut w, p) = world("fire");
+    dummy(&mut w, 400.0, 0.0);
+    dummy(&mut w, 100.0, 20.0);
+    assert_eq!(strike_starts(&mut w, p), ["fire_strike_1"]);
+}
+
+#[test]
+fn drag_decides_the_direction() {
+    let (mut w, p) = world("fire");
+    dummy(&mut w, 60.0, 0.0);
+    let side = dummy(&mut w, 0.0, 400.0);
+    let full = hp(&w, side);
+    press_at(&mut w, p, "strike", Vec2::new(0.0, 1.0));
+    release(&mut w, p, "strike");
+    assert_eq!(starts(&mut w, p, 12), ["fire_ranged_1"]);
+    steps(&mut w, 60);
+    assert_eq!(full - hp(&w, side), 8, "the shot follows the drag");
+}
+
+#[test]
+fn melee_combo_survives_knockback() {
+    for (past, want) in [(40.0, "fire_strike_2"), (80.0, "fire_ranged_1")] {
+        let (mut w, p) = world("fire");
+        let near = dummy(&mut w, 60.0, 0.0);
+        let r = reach(&w, "fire");
+        dummy_at_gap(&mut w, r + past);
+        assert_eq!(strike_starts(&mut w, p), ["fire_strike_1"]);
+        kill(&mut w, p, near);
+        assert_eq!(strike_starts(&mut w, p), [want], "gap reach + {past}");
+    }
+}
+
+#[test]
+fn ranged_to_melee_restarts() {
+    let (mut w, p) = world("fire");
+    dummy(&mut w, 400.0, 0.0);
+    assert_eq!(strike_starts(&mut w, p), ["fire_ranged_1"]);
+    dummy(&mut w, 60.0, 0.0);
+    assert_eq!(strike_starts(&mut w, p), ["fire_strike_1"]);
+}
+
+#[test]
+fn strike_runs_the_whole_ranged_combo() {
+    for element in ELEMENTS {
+        let (mut w, p) = world(element);
+        dummy(&mut w, 400.0, 0.0);
+        let want: Vec<String> = (1..=3).map(|i| format!("{element}_ranged_{i}")).collect();
+        assert_eq!(full_combo(&mut w, p, "strike"), want);
+    }
+}
+
+#[test]
+fn hold_at_range_becomes_the_heavy() {
+    let (mut w, p) = world("fire");
+    dummy(&mut w, 400.0, 0.0);
+    let shot = w.pack().phenomenon("fire_shot").unwrap();
+    press(&mut w, p, "strike");
+    assert_eq!(starts(&mut w, p, 12), ["fire_ranged_1"]);
+    let shots = w.fields().iter().filter(|(_, f)| f.def == shot).count();
+    assert_eq!(shots, 1, "the shot left first");
+    assert_eq!(starts(&mut w, p, 2), ["fire_strike_heavy"]);
+    steps(&mut w, 60);
+    assert_eq!(action(&w, p).as_deref(), Some("fire_strike_heavy"));
+}
+
+#[test]
+fn preview_matches_the_start() {
+    let (mut w, p) = world("fire");
+    let d = dummy(&mut w, 400.0, 0.0);
+    let slot = w.pack().slot("strike").unwrap();
+    assert_eq!(w.preview_aim(p, slot).unwrap().target, Some(d));
+}
+
+#[test]
+fn no_rule_no_change() {
+    let (mut w, p) = world_of("bench_mage", "fire");
+    dummy(&mut w, 400.0, 0.0);
+    assert_eq!(strike_starts(&mut w, p), ["fire_strike_1"]);
+}
+
+#[test]
+fn simple_rule_is_validated() {
+    let good = r#""simple": { "slot": "strike", "far": "ranged", "margin": 60 }"#;
+    assert!(SHIPPED.contains(good));
+    for bad in [
+        r#""simple": { "slot": "strike", "far": "nope", "margin": 60 }"#,
+        r#""simple": { "slot": "strike", "far": "strike", "margin": 60 }"#,
+        r#""simple": { "slot": "strike", "far": "ranged", "margin": -1 }"#,
+    ] {
+        let err = Pack::from_json(&SHIPPED.replace(good, bad)).unwrap_err();
+        assert!(format!("{err:?}").contains("simple"), "{bad}: {err:?}");
+    }
+    let unmapped = SHIPPED.replace(r#""ranged": "ranged_1", "#, "");
+    let err = Pack::from_json(&unmapped).unwrap_err();
+    assert!(format!("{err:?}").contains("simple"), "{err:?}");
+}

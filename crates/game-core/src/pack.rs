@@ -84,6 +84,24 @@ impl Default for Rules {
     }
 }
 
+/// One button for melee and ranged (M6.4e): while `ActionState::simple_attack` is on, a press
+/// of `slot` starts `far`'s combo when the nearest enemy is beyond `slot`'s melee reach.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SimpleRule {
+    pub slot: SlotId,
+    pub far: SlotId,
+    /// Extra distance (px) before a running melee combo switches to `far`.
+    pub margin: f32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawSimple {
+    slot: String,
+    far: String,
+    margin: f32,
+}
+
 #[derive(Clone, Debug)]
 pub struct Archetype {
     pub name: String,
@@ -95,6 +113,7 @@ pub struct Archetype {
     pub elements: Vec<ElementId>,
     /// Base action per slot (index = SlotId); None = slot unused by this archetype.
     pub slots: Vec<Option<ActionId>>,
+    pub simple: Option<SimpleRule>,
     /// A special enemy: dying from damage leaves an orb of this element (M6).
     pub offers_element: Option<ElementId>,
     /// Present for AI-driven archetypes.
@@ -276,6 +295,8 @@ struct RawArchetype {
     /// slot name -> base action id
     #[serde(default)]
     slots: BTreeMap<String, String>,
+    #[serde(default)]
+    simple: Option<RawSimple>,
     #[serde(default)]
     ai: Option<RawAi>,
 }
@@ -465,6 +486,29 @@ impl Pack {
                     "{at}: at most one slot may have a hold upgrade, found {holds}"
                 ));
             }
+            let simple = a.simple.as_ref().and_then(|r| {
+                let mapped = |name: &str| {
+                    let si = raw.slots.iter().position(|s| s == name)?;
+                    slots[si].map(|_| SlotId(si as u8))
+                };
+                match (mapped(&r.slot), mapped(&r.far)) {
+                    (Some(slot), Some(far))
+                        if slot != far && (0.0..=1024.0).contains(&r.margin) =>
+                    {
+                        Some(SimpleRule {
+                            slot,
+                            far,
+                            margin: r.margin,
+                        })
+                    }
+                    _ => {
+                        errors.push(format!(
+                            "{at}: simple needs two different slots with actions and margin in [0, 1024]"
+                        ));
+                        None
+                    }
+                }
+            });
             let ai = a.ai.as_ref().map(|r| {
                 let nav = nav_names.iter().position(|n| *n == r.nav_class);
                 let slot = raw.slots.iter().position(|s| *s == r.attack_slot);
@@ -543,6 +587,7 @@ impl Pack {
                 base_stats: base,
                 loadout_capacity: a.loadout_capacity,
                 slots,
+                simple,
             });
         }
         let map_names: Vec<String> = raw.maps.iter().map(|m| m.id().to_string()).collect();

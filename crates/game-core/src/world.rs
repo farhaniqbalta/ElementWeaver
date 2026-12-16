@@ -7,7 +7,7 @@ use crate::command::{Command, CommandKind, CommandQueue};
 use crate::entity::{Entities, Entity, EntityId, Motion};
 use crate::loadout::Loadout;
 use crate::map::Collider;
-use crate::pack::{ArchetypeId, ElementId, Pack, TeamId};
+use crate::pack::{Archetype, ArchetypeId, ElementId, Pack, TeamId};
 use crate::rng::Rng;
 use crate::spatial::Grid;
 use crate::stats::{ModOp, StatId};
@@ -826,6 +826,27 @@ impl World {
             }
         }
 
+        // Melee or ranged for each simple press (M6.4e), from start-of-tick positions.
+        let mut far_picks: Vec<(u32, bool)> = Vec::new();
+        for (id, e) in self.entities.iter() {
+            let Some(st) = e.actions.as_ref().filter(|_| e.hitstop == 0) else {
+                continue;
+            };
+            let (slot, raw) = match st.buffer {
+                Some(b) => (b.slot, b.aim),
+                None if repeat && st.held != 0 => {
+                    let Some(r) = pack.archetype_def(e.archetype).and_then(|a| a.simple) else {
+                        continue;
+                    };
+                    (r.slot, st.held_aim)
+                }
+                None => continue,
+            };
+            if let Some(far) = self.picks_far(id, slot, raw) {
+                far_picks.push((id.index, far));
+            }
+        }
+
         // A) own-state transitions only.
         for idx in 0..self.entities.capacity() as u32 {
             let Some(actor) = self.entities.id_at(idx) else {
@@ -876,7 +897,17 @@ impl World {
             if let Some(cur) = &st.current {
                 // From the base: element variants don't carry their own hold upgrade.
                 let def = pack.action_def(cur.base).expect("pack action");
-                if let Some(h) = def.hold.filter(|h| !repeat && cur.held && cur.t >= h.ticks) {
+                // A press that went ranged keeps its slot's own upgrade (M6.4e).
+                let went_far = archetype.simple.filter(|r| {
+                    r.slot == cur.slot && archetype.slots[r.far.0 as usize] == Some(cur.base)
+                });
+                let hold = match went_far {
+                    Some(r) => archetype.slots[r.slot.0 as usize]
+                        .and_then(|a| pack.action_def(a))
+                        .and_then(|d| d.hold),
+                    None => def.hold,
+                };
+                if let Some(h) = hold.filter(|h| !repeat && cur.held && cur.t >= h.ticks) {
                     let action = variant(h.into);
                     if ready(st, &pack, action, tick) {
                         starts.push(StartRequest {
@@ -907,16 +938,17 @@ impl World {
                 }
             }
             if let Some(b) = st.buffer {
-                let next = slot_action(st, &pack, &archetype.slots, b.slot, tick);
+                let far = far_picks.iter().find(|p| p.0 == idx).map(|p| p.1);
+                let next = press_action(st, &pack, archetype, b.slot, tick, far);
                 let can_cancel = st.current.as_ref().is_none_or(|c| {
                     pack.action_def(c.action)
                         .is_some_and(|d| d.can_cancel_into(c.t, b.slot))
                 });
                 match next
-                    .map(|base| (base, variant(base)))
-                    .filter(|&(_, a)| can_cancel && ready(st, &pack, a, tick))
+                    .map(|(base, continuity)| (base, variant(base), continuity))
+                    .filter(|&(_, a, _)| can_cancel && ready(st, &pack, a, tick))
                 {
-                    Some((base, action)) => {
+                    Some((base, action, continuity)) => {
                         st.buffer = None;
                         starts.push(StartRequest {
                             idx,
@@ -925,7 +957,7 @@ impl World {
                             action,
                             base,
                             raw_aim: b.aim,
-                            continuity: continuity_target(st, b.slot, tick),
+                            continuity,
                         });
                     }
                     None if b.ticks_left <= 1 => st.buffer = None,
@@ -1325,9 +1357,45 @@ impl World {
         let e = self.entities.get(actor)?;
         let st = e.actions.as_ref()?;
         let arch = self.pack.archetype_def(e.archetype)?;
-        let action = slot_action(st, &self.pack, &arch.slots, slot, self.tick)?;
-        let continuity = continuity_target(st, slot, self.tick);
+        let far = self.picks_far(actor, slot, Vec2::ZERO);
+        let (base, continuity) = press_action(st, &self.pack, arch, slot, self.tick, far)?;
+        let element = e.loadout.as_ref().and_then(|l| l.active());
+        let action = self.pack.action_def(base)?.variant_for(base, element);
         Some(self.resolve_aim(actor, action, Vec2::ZERO, continuity))
+    }
+
+    /// Whether a press of `slot` aimed at `raw` goes ranged (M6.4e): the nearest enemy that
+    /// way is beyond the melee reach. None when the simple rule doesn't apply to the press.
+    fn picks_far(&self, actor: EntityId, slot: SlotId, raw: Vec2) -> Option<bool> {
+        let e = self.entities.get(actor)?;
+        let st = e.actions.as_ref().filter(|s| s.simple_attack)?;
+        let arch = self.pack.archetype_def(e.archetype)?;
+        let rule = arch.simple.filter(|r| r.slot == slot)?;
+        let element = e.loadout.as_ref().and_then(|l| l.active());
+        let first = |s: SlotId| {
+            let base = arch.slots[s.0 as usize]?;
+            let def = self.pack.action_def(base)?;
+            Some((base, self.pack.action_def(def.variant_for(base, element))?))
+        };
+        let (near_base, near) = first(rule.slot)?;
+        let (_, far) = first(rule.far)?;
+        let rules = self.pack.rules();
+        let (around, cone) = if raw.length_squared() > 1e-12 {
+            (raw.normalize_or(Vec2::ZERO), rules.aim_assist_cone_deg)
+        } else {
+            let facing = Vec2::from_angle(e.facing);
+            (e.move_intent.normalize_or(facing), rules.auto_aim_cone_deg)
+        };
+        let range = far.aim_range.unwrap_or(rules.auto_aim_range);
+        let Some(t) = self.nearest_enemy(actor, around, range, cone) else {
+            return Some(false);
+        };
+        let gap = t.dist - self.entities.get(t.id).map_or(0.0, |o| o.radius());
+        // Knockback must not break a melee combo off: it needs more distance to switch.
+        let in_melee =
+            running_base(st, slot, self.tick).is_some_and(|b| in_combo(&self.pack, near_base, b));
+        let reach = near.hitbox.map_or(0.0, |h| h.reach());
+        Some(gap > reach + if in_melee { rule.margin } else { 0.0 })
     }
 
     /// Nearest enemy-team entity within `range` inside a cone of `cone_deg` around `around`.
@@ -1756,6 +1824,7 @@ impl World {
                     mix(a.held_aim.x.to_bits() as u64);
                     mix(a.held_aim.y.to_bits() as u64);
                     mix(a.meter.to_bits() as u64);
+                    mix(a.simple_attack as u64);
                     match &a.current {
                         None => mix(u64::MAX),
                         Some(c) => {
@@ -1849,6 +1918,44 @@ fn slot_action(
         return Some(cb.next);
     }
     slots.get(slot.0 as usize).copied().flatten()
+}
+
+/// The combo step `slot` is on: its running action, or the next one inside the window.
+fn running_base(st: &crate::action::ActionState, slot: SlotId, tick: u64) -> Option<ActionId> {
+    let current = st.current.as_ref().filter(|c| c.slot == slot);
+    let pending = st.combo.filter(|cb| cb.slot == slot && tick <= cb.until);
+    current.map(|c| c.base).or(pending.map(|cb| cb.next))
+}
+
+/// Whether `action` is in the combo that starts at `first`.
+fn in_combo(pack: &Pack, first: ActionId, action: ActionId) -> bool {
+    let next = |a: &ActionId| pack.action_def(*a).and_then(|d| d.combo_next);
+    std::iter::successors(Some(first), next)
+        .take(pack.actions().len()) // a combo may loop
+        .any(|a| a == action)
+}
+
+/// The base action a press of `slot` starts and the target it should prefer. `far`
+/// (`World::picks_far`) chooses the combo; the other one's progress is dropped.
+fn press_action(
+    st: &crate::action::ActionState,
+    pack: &Pack,
+    arch: &Archetype,
+    slot: SlotId,
+    tick: u64,
+    far: Option<bool>,
+) -> Option<(ActionId, Option<EntityId>)> {
+    let next = slot_action(st, pack, &arch.slots, slot, tick)?;
+    let first = match (far, arch.simple) {
+        (Some(true), Some(r)) => arch.slots[r.far.0 as usize]?,
+        (Some(false), _) => arch.slots[slot.0 as usize]?,
+        _ => return Some((next, continuity_target(st, slot, tick))),
+    };
+    Some(if in_combo(pack, first, next) {
+        (next, continuity_target(st, slot, tick))
+    } else {
+        (first, None)
+    })
 }
 
 /// Target a combo continuation should prefer: the running action's target when the press

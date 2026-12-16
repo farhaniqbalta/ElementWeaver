@@ -1240,7 +1240,9 @@ fn shipped_strike_world(
     element: &str,
     dummies: &[(f32, f32)],
 ) -> (World, EntityId, Vec2, Vec<EntityId>) {
-    let pack = std::sync::Arc::new(game_core::Pack::from_json(SHIPPED).unwrap());
+    let pack = std::sync::Arc::new(
+        game_core::Pack::from_json(&game_core::testing::without_simple_rule(SHIPPED)).unwrap(),
+    );
     let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
     let start = w.map().unwrap().player_start;
     let p = w.spawn_actor(pack.archetype("player").unwrap(), start);

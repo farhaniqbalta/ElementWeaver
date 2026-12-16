@@ -1060,6 +1060,8 @@ pub struct ActionState {
     pub cooldowns: Vec<(ActionId, u64)>,
     pub combo: Option<Combo>,
     pub meter: f32,
+    /// The archetype's `simple` rule applies (M6.4e). On at spawn; no effect without a rule.
+    pub simple_attack: bool,
 }
 
 impl ActionState {

@@ -8,9 +8,11 @@ use std::sync::Arc;
 const SHIPPED: &str = include_str!("../../../packs/gameplay/elemental/pack.json");
 const EAST: Vec2 = Vec2::new(1.0, 0.0);
 
-/// Shipped graybox world, player holding `element` at the map start.
+/// Shipped graybox world, player holding `element` at the map start. No Simple rule: these
+/// test the moves themselves at any distance.
 fn world(element: &str) -> (World, EntityId, Vec2) {
-    let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
+    let pack =
+        Arc::new(Pack::from_json(&game_core::testing::without_simple_rule(SHIPPED)).unwrap());
     let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
     let start = w.map().unwrap().player_start;
     let p = w.spawn_actor(pack.archetype("player").unwrap(), start);

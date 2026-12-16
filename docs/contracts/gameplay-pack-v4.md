@@ -282,3 +282,4 @@ Ranged basic attack ([design](../superpowers/specs/2026-12-16-m6.4e-ranged-desig
 | Field | Meaning |
 | --- | --- |
 | action `aim_range` | Target search distance in (0, 1024], in place of `rules.auto_aim_range`. Only with `aim` `enemy`. |
+| archetype `simple` | `{slot, far, margin}`: one button for two combos. While the actor's `simple_attack` state is on (the default), a press of `slot` starts `far`'s combo when the nearest enemy that way is beyond the reach of `slot`'s first hit (its edge, for the active element) and within `far`'s `aim_range`; otherwise `slot`'s own. A running `slot` combo switches only `margin` px further out. Switching starts the other combo at its first hit. A held press keeps `slot`'s `hold` upgrade either way. Both slots need an action; `margin` in [0, 1024]. |

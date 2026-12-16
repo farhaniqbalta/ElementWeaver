@@ -248,3 +248,13 @@ pub fn entity_at(pos: Vec2) -> Entity {
     let id = pack.archetype("bouncer").unwrap();
     Entity::from_archetype(id, pack.archetype_def(id).unwrap(), pos)
 }
+
+/// `pack_json` with every archetype's `simple` rule removed (M6.4e): Strike is melee at any
+/// distance, for tests of the strikes and heavies themselves against far enemies.
+pub fn without_simple_rule(pack_json: &str) -> String {
+    let mut json: serde_json::Value = serde_json::from_str(pack_json).expect("valid JSON");
+    for a in json["archetypes"].as_array_mut().expect("archetypes") {
+        a.as_object_mut().expect("archetype").remove("simple");
+    }
+    json.to_string()
+}

@@ -1,0 +1,146 @@
+extends SceneTree
+## M6.4e step 2: the ranged effects on synthetic records, headless.
+## 1. Tracker: casts and shots follow the player's action and the field records; a shot ends where
+##    the core says, with its burst's radius; an interrupted cast leaves nothing.
+## 2. Earth: three stones rise and orbit, each shot throws one, it flies on the record and shatters at
+##    the burst's radius; the rest crumble when the combo stops; a pause holds everything.
+
+const SHOTS := "res://vfx/ranged/shots.gd"
+const NAMES := {0: "fire_shot", 1: "fire_shot_big", 2: "fire_shot_burst", 3: "water_shot", 4: "water_shot_big", 5: "water_shot_burst",
+	6: "earth_shot", 7: "earth_shot_big", 8: "earth_shot_burst", 9: "air_shot", 10: "air_shot_big", 11: "air_shot_burst"}
+const FIRST := {"fire": 0, "water": 3, "earth": 6, "air": 9}
+const AT := Vector2(600, 600)
+var ok := true
+var done := 0 # checks that ran to their end: a script error only leaves its function
+
+
+func _initialize() -> void:
+	await process_frame
+	_check_tracker()
+	_check_earth()
+	_expect(done == 2, "every check ran (%d)" % done)
+	print("RANGED VFX %s" % ("OK" if ok else "FAIL"))
+	quit(0 if ok else 1)
+
+
+func _expect(cond: bool, what: String) -> bool:
+	if not cond:
+		printerr("RANGED VFX FAIL: ", what)
+		ok = false
+	return cond
+
+
+func _player(action := "", t := 0, serial := -1) -> Dictionary:
+	return {"action": action, "phase": 1, "t": t, "pos": AT, "prev": AT, "aim": Vector2.RIGHT, "aim_point": AT + Vector2(300, 0),
+		"serial": serial, "manips": [], "spawned": {}, "ended": {}}
+
+
+## One phenomena record (snapshot v9, stride 14) moving `step` px a tick along +X.
+func _rec(key: Vector2i, def: int, pos: Vector2, step: float, radius: float, age: float) -> PackedFloat32Array:
+	return PackedFloat32Array([key.x, key.y, def, 0, pos.x, pos.y, pos.x - step, pos.y, radius, 40 - age, age, 0, 0.0, 0])
+
+
+## Plays one whole shot: the windup, `flight` ticks at `step` px from 40 px ahead, a hit. Calls
+## `each` after every tick with the tick; returns the tick it ended on.
+func _shoot(fx, el: String, n: int, tick: int, w: int, flight: int, splash: float, each := Callable()) -> int:
+	var action := "%s_ranged_%d" % [el, n]
+	var def: int = FIRST[el] + (1 if n == 3 else 0)
+	var step := 9.0 if n == 3 else 12.0
+	var key := Vector2i(n, tick)
+	for t in w:
+		fx.update(PackedFloat32Array(), NAMES, _player(action, t, tick), float(tick + t))
+		if each.is_valid():
+			each.call(tick + t)
+	for a in flight:
+		var p := _player(action, w, tick) if a < 10 else _player()
+		if a == 0:
+			p.spawned = {key: {"action": tick, "parent": Vector2i(-1, -1), "mine": true}}
+		fx.update(_rec(key, def, AT + Vector2(40 + step * a, 0), step, 18.0, a), NAMES, p, float(tick + w + a))
+		if each.is_valid():
+			each.call(tick + w + a)
+	var end := tick + w + flight
+	var last := _player()
+	last.ended = {key: {"reason": 1, "pos": AT + Vector2(40 + step * flight, 0)}}
+	var burst := PackedFloat32Array()
+	if splash > 0.0:
+		last.spawned = {Vector2i(90, tick): {"action": -1, "parent": key, "mine": false}}
+		burst = _rec(Vector2i(90, tick), FIRST[el] + 2, AT + Vector2(40 + step * flight, 0), 0.0, splash, 0)
+	fx.update(burst, NAMES, last, float(end))
+	if each.is_valid():
+		each.call(end)
+	return end
+
+
+func _check_tracker() -> void:
+	var fx = load(SHOTS).new()
+	fx.element = "fire"
+	root.add_child(fx)
+	fx.update(PackedFloat32Array(), NAMES, _player("fire_ranged_2", 3, 7), 103.0)
+	_expect(fx.cast.n == 2 and is_equal_approx(fx.cast.t, 3.0) and fx.cast.w == 6, "the cast follows the action (%s)" % fx.cast)
+	fx.update(PackedFloat32Array(), NAMES, _player(), 104.0)
+	_expect(fx.cast.is_empty() and fx.count() == 0, "an interrupted cast leaves nothing")
+	fx.update(PackedFloat32Array(), NAMES, _player("water_ranged_1", 3, 8), 105.0)
+	_expect(fx.cast.is_empty(), "another element's cast is not its own")
+	var end := _shoot(fx, "fire", 3, 200, 16, 20, 70.0)
+	var s: Dictionary = fx.shots.values()[0]
+	_expect(s.n == 3 and s.ended == float(end) and s.hit, "the shot ended on the core's tick (%s)" % s)
+	_expect(s.pos.distance_to(AT + Vector2(220, 0)) < 0.01, "at the core's end position (%s)" % s.pos)
+	_expect(is_equal_approx(s.splash, 70.0), "with its burst's radius (%s)" % s.splash)
+	_expect(s.from.distance_to(AT + Vector2(fx.HAND, 0)) < 0.01, "from the hand (%s)" % s.from)
+	_expect(fx.count() == 1 and fx.dissipating() == 1, "it dissipates")
+	fx.update(PackedFloat32Array(), NAMES, _player(), end + fx.after + 1.0)
+	_expect(fx.count() == 0, "then it is gone")
+	# two at once, half a tick in
+	var both := _rec(Vector2i(1, 0), 0, AT + Vector2(100, 0), 12, 12, 5) + _rec(Vector2i(2, 0), 0, AT + Vector2(40, 0), 12, 12, 0)
+	fx.update(both, NAMES, _player(), 400.5)
+	_expect(fx.shots.size() == 2, "two shots at once")
+	_expect(fx.shots[Vector2i(1, 0)].pos.distance_to(AT + Vector2(94, 0)) < 0.01, "drawn between ticks (%s)" % fx.shots[Vector2i(1, 0)].pos)
+	# gone without an end event (dropped frames): it fades where it was
+	fx.update(PackedFloat32Array(), NAMES, _player(), 402.0)
+	_expect(fx.dissipating() == 2 and not fx.shots[Vector2i(1, 0)].hit, "a lost record fades")
+	fx.reset()
+	_expect(fx.count() == 0, "reset clears it")
+	fx.free()
+	done += 1
+
+
+func _game(node: Node3D) -> Vector2:
+	return Vector2(node.global_position.x, node.global_position.z) * 64.0
+
+
+func _check_earth() -> void:
+	var fx = load("res://vfx/ranged/earth_shots.gd").new()
+	root.add_child(fx)
+	var seen := {"most": 0, "off": 0.0}
+	var watch := func(tick: int) -> void:
+		seen.most = maxi(seen.most, fx._nodes.filter(func(n): return n.visible).size())
+		for s in fx.shots.values():
+			if s.ended < 0.0:
+				var near := INF
+				for node in fx._nodes:
+					if node.visible:
+						near = minf(near, _game(node).distance_to(s.pos))
+				seen.off = maxf(seen.off, near)
+	var end := _shoot(fx, "earth", 1, 100, 9, 18, 56.0, watch)
+	_expect(seen.most == 3, "three stones (%d)" % seen.most)
+	_expect(seen.off < 1.0, "the thrown stone is on its record (%.2f px off)" % seen.off)
+	_expect(fx.ring.filter(func(r): return r >= 0.0).size() == 2, "two still orbit")
+	_expect(fx._marks.any(func(m): return m.wave == 56.0 and m.at.distance_to(AT + Vector2(40 + 18 * 12, 0)) < 0.01), "it shatters at the core's end, 56 px wide")
+	var held: Transform3D = fx._nodes[0].transform
+	fx.update(PackedFloat32Array(), NAMES, _player(), float(end))
+	_expect(fx._nodes[0].transform == held, "a pause holds it")
+	for t in 40:
+		fx.update(PackedFloat32Array(), NAMES, _player(), float(end + 1 + t))
+	_expect(fx.ring.max() < 0.0, "unthrown stones crumble")
+	for t in 80:
+		fx.update(PackedFloat32Array(), NAMES, _player(), float(end + 41 + t))
+	_expect(fx.count() == 0 and fx._bits.is_empty(), "nothing is left (%d)" % fx.count())
+	# a whole combo throws all three
+	var at := 1000
+	for n in [1, 2, 3]:
+		at = _shoot(fx, "earth", n, at, 16 if n == 3 else 9, 5, 56.0)
+	_expect(fx.ring.max() < 0.0, "the combo throws all three")
+	fx.reset()
+	_expect(fx.count() == 0, "reset clears Earth")
+	fx.free()
+	done += 1

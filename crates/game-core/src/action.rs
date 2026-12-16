@@ -398,6 +398,8 @@ pub struct Action {
     pub aim: AimMode,
     /// Max target distance for `AimMode::Point`.
     pub point_range: f32,
+    /// Target search distance for `AimMode::Enemy` in place of `rules.auto_aim_range` (M6.4e).
+    pub aim_range: Option<f32>,
     pub on_hit: OnHit,
     /// Element-specific versions of this action (element -> action). Starting this action
     /// with that element active starts the variant instead; combos keep following the base.
@@ -506,6 +508,8 @@ pub(crate) struct RawAction {
     aim: AimMode,
     #[serde(default)]
     point_range: f32,
+    #[serde(default)]
+    aim_range: Option<f32>,
     #[serde(default)]
     on_hit: OnHit,
     #[serde(default)]
@@ -770,6 +774,13 @@ pub(crate) fn build_actions(
                 "{at}: aim \"point\" requires point_range in (0, 1024]"
             ));
         }
+        if a.aim_range
+            .is_some_and(|r| a.aim != AimMode::Enemy || !(r > 0.0 && r <= 1024.0))
+        {
+            errors.push(format!(
+                "{at}: aim_range must be in (0, 1024] and needs aim \"enemy\""
+            ));
+        }
         if a.on_hit.hitstop > 30 || !(0.0..=5000.0).contains(&a.on_hit.knockback) {
             errors.push(format!(
                 "{at}: on_hit hitstop <= 30 ticks and knockback in [0, 5000]"
@@ -953,6 +964,7 @@ pub(crate) fn build_actions(
             meter_cost: a.meter_cost,
             aim: a.aim,
             point_range: a.point_range,
+            aim_range: a.aim_range,
             on_hit: a.on_hit,
             channel: a.channel,
         });
@@ -1189,6 +1201,7 @@ mod tests {
             meter_cost: 0.0,
             aim: AimMode::Enemy,
             point_range: 0.0,
+            aim_range: None,
             on_hit: OnHit::default(),
             variants: Vec::new(),
             outputs: Vec::new(),

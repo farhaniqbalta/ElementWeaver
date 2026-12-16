@@ -40,7 +40,7 @@ func _init() -> void:
 	ok = _expect(sim.player_position().x > 500.0, "player moved right") and ok
 
 	# Slots and actions (both build flavors): tap strike -> action_started for the player.
-	ok = _expect(sim.slot_count() == 5 and sim.slot_name(0) == "strike", "pack slots") and ok
+	ok = _expect(sim.slot_count() == 7 and sim.slot_name(0) == "strike", "pack slots") and ok
 	sim.submit_slot_press(0, Vector2.ZERO)
 	sim.submit_slot_release(0)
 	sim.advance(DT + 0.001)

@@ -275,3 +275,10 @@ Monument Drive ([design](../superpowers/specs/2026-12-04-eh01-monument-drive-des
 | `projectile.impulse_spread_deg` | 0–90. The push turns away from the field's centre line by up to this angle, in proportion to the target's offset along the field's long axis (0: straight along the velocity, as before). |
 | `phenomena[].settle` | `{ into }`. A travelling field is replaced by `into`, at its position and angle and with its owner, team, credit and lineage, when it stops: at rest, at its last clear position in front of a solid field, a map collider or the arena edge (it never enters one, and the replacement lies wholly inside the arena), when its lifetime ends or when its hit cap is spent. A field consumed by a reaction or Manipulate does not settle. The replacement goes through the normal spawn path (rising-wall clearing); the settling field's slot is freed first. The replacement's `max_per_owner` is enforced when the settling field launches, so the owner's older ones end then — only if the launch is placed (a refused launch ends nothing), and they never block that launch's placement. The field's hits on its last tick land before it is replaced; the replacement is placed only if its whole shape lies inside the arena, clear of map colliders and solid fields. A settling output with no clear room in front of the caster (solid fields, map colliders, arena edge) is not placed. Needs a projectile that is not a `source` or `solid`; `into` must exist and may not settle. |
 
+## M6.4e additions (optional fields; schema stays 4)
+
+Ranged basic attack ([design](../superpowers/specs/2026-12-16-m6.4e-ranged-design.md)). The shipped pack adds the slots `ranged` and `heavy`.
+
+| Field | Meaning |
+| --- | --- |
+| action `aim_range` | Target search distance in (0, 1024], in place of `rules.auto_aim_range`. Only with `aim` `enemy`. |

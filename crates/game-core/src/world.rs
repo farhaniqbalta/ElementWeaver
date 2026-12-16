@@ -1256,7 +1256,7 @@ impl World {
         let range = if point {
             def.point_range
         } else {
-            rules.auto_aim_range
+            def.aim_range.unwrap_or(rules.auto_aim_range)
         };
         if def.aim == AimMode::Movement {
             return ResolvedAim {

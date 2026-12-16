@@ -4,6 +4,7 @@ render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabl
 #include "res://arena/noise.gdshaderinc"
 #include "res://arena/meadow.gdshaderinc"
 #include "res://arena/cloud_common.gdshaderinc"
+#include "res://arena/cloud_fade.gdshaderinc"
 group_uniforms slices;
 uniform float bed_bottom = -14.0; // set by cloud_slices.gd
 uniform float bed_height = 11.0;

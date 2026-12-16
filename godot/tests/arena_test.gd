@@ -104,7 +104,7 @@ func _initialize() -> void:
 		stage._process(0.1)
 	var bounded := true
 	for p in stage.petals:
-		bounded = bounded and absf(p.position.x - spot.x) <= stage.PETAL_HALF + 0.5 and absf(p.position.z - spot.y) <= stage.PETAL_HALF + 0.5 and p.position.y >= 0.0 and p.position.y <= 2.3
+		bounded = bounded and absf(p.origin.x - spot.x) <= stage.PETAL_HALF + 0.5 and absf(p.origin.z - spot.y) <= stage.PETAL_HALF + 0.5 and p.origin.y >= 0.0 and p.origin.y <= 2.3
 	check(bounded and stage.petals.size() > 0, "petals stay in their box after an hour (%d petals)" % stage.petals.size())
 	var drifted := true
 	for i in stage.drift.size():

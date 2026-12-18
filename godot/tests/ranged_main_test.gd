@@ -30,7 +30,12 @@ func _check_element(element: String) -> void:
 	var started := await _tap("strike")
 	_expect(started == element + "_ranged_1", "Simple on: Strike shoots at 350 px (%s)" % started)
 	_expect(main.character_view == null or main.character_view.current_move == "strike", "%s: the hero casts the shot" % element)
-	var lost := await _lost(70)
+	var drawn := 0 # M6.4e step 2: the element's ranged effect follows the shot (its 2D disc is hidden by *_VFX_FIELDS)
+	for i in 25:
+		await process_frame
+		drawn = maxi(drawn, _shots(element).shots.size())
+	_expect(drawn > 0, "%s: the ranged effect draws the shot" % element)
+	var lost := await _lost(45)
 	_expect(lost > 0, "%s: the shot lands" % element)
 	main.set_simple(false)
 	await _frames(2)
@@ -95,6 +100,12 @@ func _tap(slot: String) -> String:
 		if not a.is_empty() and a[6] >= 0:
 			return main.sim.action_name(a[6])
 	return ""
+
+
+## The element's ranged effect driver in the overlay.
+func _shots(element: String) -> Node3D:
+	var view = main.water_view
+	return {"water": view.water_shots, "earth": view.earth.shots, "air": view.air.shots, "fire": view.fire.shots}[element]
 
 
 func _ints_of(key: Vector2i) -> PackedInt32Array:

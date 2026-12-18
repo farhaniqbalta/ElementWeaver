@@ -10,6 +10,7 @@ const COMBO := preload("res://vfx/fire/combo.gd")
 const BREATH := preload("res://vfx/fire/dragons_breath.gd")
 const JET := preload("res://vfx/fire/flame_jet.gd")
 const ABILITIES := preload("res://vfx/fire/abilities.gd")
+const SHOTS := preload("res://vfx/ranged/fire_shots.gd")
 const STRIDE := 14 # phenomena record, snapshot-v9.md
 const PX := 64.0
 const PXM := 30.0 # px per metre of the lab's fire
@@ -26,6 +27,7 @@ var effects := {}
 var flame: Node3D
 var abilities: RefCounted
 var fire_root := Node3D.new()
+var shots: Node3D = SHOTS.new() # the ranged combo (Fire 22), in overlay units
 # The player's current action instance: the core's serial (contract v9) names it.
 var _act := {"start": 0.0, "serial": -1}
 var _last := -1.0 # the last whole game tick stepped
@@ -41,6 +43,8 @@ func _ready() -> void:
 	flame = FLAME.new()
 	fire_root.add_child(flame)
 	abilities = ABILITIES.new(flame)
+	shots.flame = flame
+	add_child(shots)
 
 
 func bind(camera: Camera3D) -> void:
@@ -112,6 +116,7 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 					e.node.advance(1.0 / 60.0)
 		_windup(player)
 		flame.simulate(1.0 / 60.0)
+	shots.update(fields, names, player, tick)
 	flame.draw()
 	for key in effects.keys():
 		var e: Dictionary = effects[key]
@@ -265,12 +270,13 @@ func reset() -> void:
 	_wave_of.clear()
 	_drawn.clear()
 	flame.clear()
+	shots.reset()
 	_act = {"start": 0.0, "serial": -1}
 	_last = -1.0
 
 
 func count() -> int:
-	return effects.size() + (1 if flame.live() else 0)
+	return effects.size() + (1 if flame.live() else 0) + shots.count()
 
 
 ## Effects playing out after their field or action ended (diagnostics).
@@ -278,4 +284,4 @@ func dissipating() -> int:
 	var n := 0
 	for key in effects:
 		n += 1 if (key is String and (key.begins_with("wall~") or key.begins_with("vent:"))) or effects[key].get("serial", _now) != _now else 0
-	return n
+	return n + shots.dissipating()

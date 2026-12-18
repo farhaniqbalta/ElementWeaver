@@ -8,6 +8,8 @@ extends SceneTree
 ##    radius, a pause holds the wind, and it all dies away.
 ## 4. Water: water gathers in the palm, the stream's head is on the record and its tail in the hand, the
 ##    crown, ring and puddle are where the core ended it, as wide as the burst; then it is all gone.
+## 5. Fire: fire gathers in the palm, the blast's head is on the record with a body behind it, the strike
+##    bursts, scorches and throws sparks into the shared flame system, which stays drawn while it burns.
 
 const SHOTS := "res://vfx/ranged/shots.gd"
 const NAMES := {0: "fire_shot", 1: "fire_shot_big", 2: "fire_shot_burst", 3: "water_shot", 4: "water_shot_big", 5: "water_shot_burst",
@@ -24,7 +26,8 @@ func _initialize() -> void:
 	_check_earth()
 	_check_air()
 	_check_water()
-	_expect(done == 4, "every check ran (%d)" % done)
+	_check_fire()
+	_expect(done == 5, "every check ran (%d)" % done)
 	print("RANGED VFX %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -231,4 +234,45 @@ func _check_water() -> void:
 	_expect(fx.count() == 0 and fx._sets.all(func(set): return not set.stream.visible and not set.floor.visible), "it is all gone (%d)" % fx.count())
 	fx.reset()
 	fx.free()
+	done += 1
+
+
+func _check_fire() -> void:
+	var flame = load("res://vfx/fire/flame.gd").new()
+	root.add_child(flame)
+	var fx = load("res://vfx/ranged/fire_shots.gd").new()
+	fx.flame = flame
+	root.add_child(fx)
+	var seen := {"ball": 0.0, "off": 0.0, "body": 0.0, "guests": 0, "burst": false}
+	var watch := func(tick: int) -> void:
+		if fx._cast.visible:
+			seen.ball = maxf(seen.ball, fx._cast.material_override.get_shader_parameter("gather"))
+		seen.guests = maxi(seen.guests, flame.guests)
+		for i in fx.shots.size():
+			var s: Dictionary = fx.shots.values()[i]
+			var p: ShaderMaterial = fx._blasts[i].material_override
+			if s.ended < 0.0:
+				var o: Vector3 = p.get_shader_parameter("origin")
+				var d: Vector2 = p.get_shader_parameter("dir")
+				var tip: Vector2 = Vector2(o.x, o.z) * 64.0 + d * p.get_shader_parameter("head") * 64.0
+				seen.off = maxf(seen.off, tip.distance_to(s.pos))
+				seen.body = maxf(seen.body, p.get_shader_parameter("body") * 64.0)
+			elif p.get_shader_parameter("age") >= 0.0 and fx._blasts[i].visible:
+				seen.burst = true
+	var end := _shoot(fx, "fire", 3, 100, 16, 30, 70.0, watch)
+	for t in 30:
+		fx.update(PackedFloat32Array(), NAMES, _player(), float(end + 1 + t))
+		watch.call(end + 1 + t)
+	_expect(seen.ball > 0.1, "fire gathers in the palm (%.2f)" % seen.ball)
+	_expect(seen.off < 0.5, "the blast's head is on its record (%.2f px off)" % seen.off)
+	_expect(seen.body > 100.0, "a body of flame trails the head (%.0f px)" % seen.body)
+	_expect(seen.burst, "the strike bursts")
+	_expect(flame.marks.size() == 1 and flame.embers.size() >= 40, "it scorches and throws sparks (%d marks, %d sparks)" % [flame.marks.size(), flame.embers.size()])
+	_expect(seen.guests > 0, "the flame buffer is kept drawing while it burns")
+	for t in 60:
+		fx.update(PackedFloat32Array(), NAMES, _player(), float(end + 31 + t))
+	_expect(fx.count() == 0 and flame.guests == 0 and fx._blasts.all(func(b): return not b.visible), "it is all gone (%d)" % fx.count())
+	fx.reset()
+	fx.free()
+	flame.free()
 	done += 1

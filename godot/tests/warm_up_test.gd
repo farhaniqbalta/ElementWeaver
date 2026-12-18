@@ -24,7 +24,7 @@ func _initialize() -> void:
 	for i in 10:
 		await process_frame
 	_expect(not view.warming and _cover(main) == null, "the cover is gone")
-	var left: Array = view.viewport.get_children().filter(func(c) -> bool: return c.get_script() in view.WARM_UP)
+	var left: Array = view.viewport.get_children().filter(func(c) -> bool: return c.get_script() in view.WARM_UP and c != view.water_shots) # water_shots: the overlay's own ranged driver
 	_expect(left.is_empty(), "every warm-up effect is freed (%d left)" % left.size())
 	_expect(not view.rect.visible and view.fire.flame.flames.is_empty(), "the overlay idles")
 	var tick1: int = main.sim.tick()

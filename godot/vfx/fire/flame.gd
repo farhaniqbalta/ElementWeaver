@@ -81,13 +81,14 @@ var draws := 0 # frames drawn
 var dropped := 0 # decorative puffs refused at MAX_FLAME (diagnostics)
 var dropped_hazard := 0 # hazard puffs refused because the shared pool was full: starved (diagnostics)
 var hazard_live := 0 # live hazard puffs
+var guests := 0 # tongue sets other effects draw into this buffer this frame (the ranged blasts)
 
 
 ## Uploads the particles and keeps the density buffer in step with the scene camera; once per frame.
 func draw() -> void:
 	draws += 1
 	_upload()
-	var on := not (flames.is_empty() and smokes.is_empty())
+	var on := not (flames.is_empty() and smokes.is_empty()) or guests > 0
 	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
 	layer.visible = on
 	sv.size = get_viewport().get_visible_rect().size

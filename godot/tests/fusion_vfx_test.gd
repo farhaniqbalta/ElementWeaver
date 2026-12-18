@@ -5,6 +5,8 @@ extends SceneTree
 ##    a field found mid-life starts with no fusion moment; two fusions keep their own partners.
 ## 2. Magma: the heat runs the seam's length, its parts stay on the seam, a pause holds them, a vent
 ##    erupts, and after its record it cools and is gone; the round pool stays round its middle.
+## 4. Mud: the water soaks the trench's length and it opens, its mud stays on it, a pause holds it; it dries
+##    and is gone after its record; the round pool stays round its middle.
 ## Where parts are drawn (MultiMesh instances) is only kept by a real renderer: those checks run when the test
 ## has a window (run it without --headless) and are reported as skipped in CI's headless run.
 ## 3. Steam: the cloud stays on its record, follows Draw the same frame, bursts see-through at a vent
@@ -24,7 +26,8 @@ func _initialize() -> void:
 	await _check_driver()
 	_check_magma()
 	_check_steam()
-	_expect(done == 3, "every check ran (%d)" % done)
+	_check_mud()
+	_expect(done == 4, "every check ran (%d)" % done)
 	print("FUSION VFX %s%s" % ["OK" if ok else "FAIL", "" if drawn else " (positions skipped: headless)"])
 	quit(0 if ok else 1)
 
@@ -321,4 +324,47 @@ func _check_steam() -> void:
 	_expect(calm.finished() and t > 480, "it thins away after its 8 s (%d)" % t)
 	e.free()
 	calm.free()
+	done += 1
+
+
+func _check_mud() -> void:
+	var at := Vector2(500, 300)
+	var e: Node3D = load("res://vfx/fusion/mud.gd").new()
+	root.add_child(e)
+	e.begin(at, 0.3, true, 140, 44, at - Vector2.from_angle(0.3) * 40.0, true, 30, 0)
+	var half := 140.0 / 64.0
+	_expect(e.transform.origin.is_equal_approx(Vector3(at.x, 0, at.y) / 64.0), "on the record")
+	_expect(e.shake > 0.3, "the fusion thumps (%.2f)" % e.shake)
+	for t in range(0, 41):
+		e.follow(at, t)
+	_expect(e._floor.get_shader_parameter("open") >= half + 40.0 / 64.0, "the trench has opened its length by 40")
+	for t in range(41, 201):
+		e.follow(at, t)
+	var parts := _parts(e)
+	_expect(parts.size() > 20, "the trench is alive at 200 (%d parts)" % parts.size())
+	var off := parts.filter(func(p: Vector3) -> bool: return absf(p.x) > half + 1.5 or absf(p.z) > 22.0 / 64.0 + 1.5)
+	_expect(not drawn or off.is_empty(), "every part on the trench (%d off)" % off.size())
+	var before := parts
+	e.follow(at, 200)
+	_expect(_parts(e) == before, "a pause holds it")
+	for t in range(201, 360):
+		e.follow(at, t)
+	_expect(e._floor.get_shader_parameter("dry") > 0.9, "it has dried by the end of its life")
+	e.end(360)
+	var t := 360
+	while not e.finished() and t < 360 + 41:
+		e.follow(at, t)
+		t += 1
+	_expect(e.finished(), "gone within 40 ticks of its end (%d)" % t)
+	_expect(Array(_mags(e)).max() == 0 and e._floor.get_shader_parameter("fade") == 0.0, "nothing left drawn: %s" % _mags(e))
+	var pool: Node3D = load("res://vfx/fusion/mud.gd").new()
+	root.add_child(pool)
+	pool.begin(at, 0.0, false, 64, 0, at, false, 30, 0)
+	for t2 in range(0, 201):
+		pool.follow(at, t2)
+	parts = _parts(pool)
+	off = parts.filter(func(p: Vector3) -> bool: return Vector2(p.x, p.z).length() > 1.6)
+	_expect(parts.size() > 10 and (not drawn or off.is_empty()), "the pool's parts round its middle (%d, %d off)" % [parts.size(), off.size()])
+	e.free()
+	pool.free()
 	done += 1

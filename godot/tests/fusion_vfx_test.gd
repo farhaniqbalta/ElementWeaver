@@ -3,6 +3,8 @@ extends SceneTree
 ## 1. Driver: a transform starts one effect where the two touched, in the right order; it follows its
 ##    record (Water Draw), hears its Vent, ends with its record and passes on the vent's wet ground;
 ##    a field found mid-life starts with no fusion moment; two fusions keep their own partners.
+## 2. Magma: the heat runs the seam's length, its parts stay on the seam, a pause holds them, a vent
+##    erupts, and after its record it cools and is gone; the round pool stays round its middle.
 
 const FX := "res://vfx/fusion/fusion_fx.gd"
 const STUB := preload("res://tests/fusion_stub.gd")
@@ -15,7 +17,8 @@ var done := 0 # checks that ran to their end: a script error only leaves its fun
 func _initialize() -> void:
 	await process_frame
 	await _check_driver()
-	_expect(done == 1, "every check ran (%d)" % done)
+	_check_magma()
+	_expect(done == 2, "every check ran (%d)" % done)
 	print("FUSION VFX %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -156,4 +159,85 @@ func _check_driver() -> void:
 	_expect(contacts.size() == 2 and Vector2(310, 1000) in contacts and Vector2(590, 1000) in contacts,
 		"each seam its own contact: %s" % [contacts])
 	fx.free()
+	done += 1
+
+
+## Every visible instance of the effect's MultiMeshes, in the effect's own frame (+X along a line).
+func _parts(e: Node3D) -> Array:
+	var out := []
+	for kid in e.get_children():
+		if kid is MultiMeshInstance3D:
+			var mm: MultiMesh = kid.multimesh
+			for i in mm.visible_instance_count:
+				out.append(kid.transform * mm.get_instance_transform(i).origin)
+	return out
+
+
+func _mags(e: Node3D) -> PackedInt32Array:
+	var n := PackedInt32Array()
+	for kid in e.get_children():
+		if kid is MultiMeshInstance3D:
+			n.append(kid.multimesh.visible_instance_count)
+	return n
+
+
+func _check_magma() -> void:
+	var at := Vector2(500, 300)
+	var e: Node3D = load("res://vfx/fusion/magma.gd").new()
+	root.add_child(e)
+	e.begin(at, 0.3, true, 140, 44, at + Vector2.from_angle(0.3) * 40.0, false, 30, 0)
+	var half := 140.0 / 64.0
+	var xf: Transform3D = e.transform
+	_expect(xf.origin.is_equal_approx(Vector3(at.x, 0, at.y) / 64.0), "on the record (%s)" % xf.origin)
+	for t in range(0, 41):
+		e.follow(at, t)
+	var open: float = e._floor.get_shader_parameter("open")
+	var contact := 40.0 / 64.0
+	_expect(open >= half + contact, "the heat has run the seam's length by 40 (%.2f)" % open)
+	for t in range(41, 201):
+		e.follow(at, t)
+	var parts := _parts(e)
+	_expect(parts.size() > 50, "the seam is alive at 200 (%d parts)" % parts.size())
+	var off := parts.filter(func(p: Vector3) -> bool: return absf(p.x) > half + 1.5 or absf(p.z) > 22.0 / 64.0 + 1.5)
+	_expect(off.is_empty(), "every part on the seam (%d off, e.g. %s)" % [off.size(), off.slice(0, 3)])
+	var before := parts
+	e.follow(at, 200)
+	_expect(_parts(e) == before, "a pause holds it")
+	# the same seam, vented at 250, and one left alone
+	var calm: Node3D = load("res://vfx/fusion/magma.gd").new()
+	root.add_child(calm)
+	calm.begin(at, 0.3, true, 140, 44, at, false, 30, 0)
+	for t in range(201, 251):
+		e.follow(at, t)
+	e.vent(250)
+	e.end(250)
+	_expect(e.shake > 0.5, "the vent shakes the camera (%.2f)" % e.shake)
+	for t in range(251, 266):
+		e.follow(at, t)
+	calm.follow(at, 265)
+	var fountain: int = _mags(e)[1] - _mags(calm)[1]
+	_expect(fountain > 20, "the vent throws up a fountain (%d more molten blobs)" % fountain)
+	var t := 266
+	while not e.finished() and t < 250 + 121:
+		e.follow(at, t)
+		t += 1
+	_expect(e.finished(), "cooled and finished within 120 ticks of its end (%d)" % t)
+	_expect(Array(_mags(e)).max() == 0 and e._floor.get_shader_parameter("fade") == 0.0, "nothing left drawn: %s" % _mags(e))
+	calm.end(420)
+	t = 420
+	while not calm.finished() and t < 420 + 121:
+		calm.follow(at, t)
+		t += 1
+	_expect(calm.finished(), "a seam that ran out finishes within 120 ticks (%d)" % t)
+	# the round pool
+	var pool: Node3D = load("res://vfx/fusion/magma.gd").new()
+	root.add_child(pool)
+	pool.begin(at, 0.0, false, 64, 0, at, true, 30, 0)
+	for t2 in range(0, 201):
+		pool.follow(at, t2)
+	parts = _parts(pool)
+	off = parts.filter(func(p: Vector3) -> bool: return Vector2(p.x, p.z).length() > 1.6)
+	_expect(parts.size() > 30 and off.is_empty(), "the pool's parts round its middle (%d, %d off)" % [parts.size(), off.size()])
+	for n in [e, calm, pool]:
+		n.free()
 	done += 1

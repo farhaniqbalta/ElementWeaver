@@ -16,6 +16,7 @@ const MAX_FLAME := 3000
 const HAZARD_RESERVE := 1200
 const MAX_SMOKE := 320
 const MAX_EMBER := 900
+const SCORCH := preload("res://vfx/fire/scorch.gdshader") # loading it at the first mark stalled ~8 ms
 const FLAME_LAYER := 4 # render layer bit of the flame tongues (the Water storm's cloud uses 2)
 
 @export var intensity := 1.0          ## puff emission density
@@ -255,7 +256,7 @@ func mark(p: Vector3, sz: float, life: float, rate := 1.0) -> Dictionary:
 	var q := PlaneMesh.new()
 	q.size = Vector2(r * 2.0, r * 2.0)
 	var mat := ShaderMaterial.new()
-	mat.shader = load("res://vfx/fire/scorch.gdshader")
+	mat.shader = SCORCH
 	mat.set_shader_parameter("life", life)
 	mat.set_shader_parameter("seed", rng.randf() * 50.0)
 	q.material = mat

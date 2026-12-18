@@ -18,10 +18,12 @@ var cast := {} # the running cast {n (1-3), serial, t (its tick), w (windup), at
 ## key -> {n, from, dir, pos, travelled (px from `from`), step (px a tick), radius, born, ended (tick, -1 live), hit, splash}
 var shots := {}
 var now := 0.0 # sim tick + fraction
+var cost := 0 # µs the last update took (diagnostics: the 2 ms budget)
 var _n_of := {} # cast serial -> its n
 
 
 func update(records: PackedFloat32Array, names: Dictionary, player: Dictionary, tick: float) -> void:
+	var started := Time.get_ticks_usec()
 	var ticks := clampi(int(floorf(tick) - floorf(now)), 0, MAX_STEP)
 	now = tick
 	var frac := tick - floorf(tick)
@@ -65,6 +67,7 @@ func update(records: PackedFloat32Array, names: Dictionary, player: Dictionary, 
 		elif s.ended >= 0.0 and tick - s.ended > after:
 			shots.erase(key)
 	_draw(ticks)
+	cost = Time.get_ticks_usec() - started
 
 
 func _place(s: Dictionary, pos: Vector2) -> void:

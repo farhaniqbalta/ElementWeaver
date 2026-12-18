@@ -14,16 +14,17 @@ const POINTS := 8 # trail points drawn at most
 const STREAM := 0.32 # the stream's radius over the shot's visual radius
 const VEIL_LENGTH := 3.2
 const VEIL_WIDTH := 1.8
-const VEIL_POINTS := 16
+const VEIL_POINTS := 12
 const VEIL_ROWS := 4
 const RING_HEIGHT := 0.16
 const LOOK := 2.5 # visual radius over the shot's hit radius (the lab drew 40 and 60 px)
 const AFTER := 52
-const MAX_TRACERS := 220
+const MAX_TRACERS := 150 # sustained fire keeps up to 5 shots live: the script budget (2 ms a frame) caps it
 const DUST := Color("#d9c6a5")
 const LEAF := Color("#a9b48f")
 const PALE := Color("#c9f1ff")
 const POOL := Color("#8ad0f4")
+var _eye := Vector3(0, 0.616, 0.788) # the view in this node's frame, once a frame
 
 static var _wisp_texture: ImageTexture
 static var _radial: GradientTexture2D
@@ -145,7 +146,7 @@ func _add(kind: int, look: String, from: Vector3, age: float, life: float, extra
 	_key += 1
 	var tr := {"kind": kind, "look": look, "p": from, "age": age, "life": life, "pts": PackedVector3Array(), "key": _key,
 		"width": _rng.randf_range(0.011, 0.02) if kind in [CAST, FLOW, WAKE, RING] else _rng.randf_range(0.022, 0.036),
-		"alpha": _rng.randf_range(0.6, 1.0)}
+		"alpha": _rng.randf_range(0.6, 1.0), "seeds": Color(_hash(_key, 1), _hash(_key, 2), _hash(_key, 3)), "extra": Vector2(_hash(_key, 4), _hash(_key, 5))}
 	tr.merge(extra)
 	tracers.append(tr)
 
@@ -289,6 +290,7 @@ func velocity(tr: Dictionary, p: Vector3) -> Vector3:
 # ---------------------------------------------------------------- drawing
 
 func _render() -> void:
+	_eye = _view()
 	var used := {"leaf": 0, "puff": 0, "glow": 0, "pool": 0}
 	for tr in tracers:
 		if tr.age <= 0.0 or tr.pts.size() < 2:
@@ -313,7 +315,7 @@ func _render() -> void:
 				_put("puff", used, Transform3D(Basis(Vector3.BACK, _hash(tr.key, 6) * TAU).scaled(Vector3.ONE * 0.34 * (0.7 + tr.age / tr.life)),
 					head + Vector3.UP * 0.05), Color(DUST, 0.2 * fade))
 			_:
-				_stroke(pts, tr.width, tr.alpha * fade, tr.key, tr.kind == FLOOR)
+				_stroke(pts, tr.width, tr.alpha * fade, tr, tr.kind == FLOOR)
 	if not cast.is_empty() and not _gust.is_empty() and _gust.launched < 0.0: # the gathering glow, the light on the floor
 		var charge := clampf(cast.t / cast.w, 0.0, 1.0)
 		_put("pool", used, _flat(_gust.at, 1.2 * _gust.size), Color(POOL, 0.26 * charge))
@@ -393,7 +395,7 @@ func _band(pts: PackedVector3Array, sides: PackedVector3Array, width: float, alp
 	var seeds := Color(_hash(key, 1), _hash(key, 2), _hash(key, 3), minf(alpha, 1.0))
 	var extra := Vector2(_hash(key, 4), _hash(key, 5))
 	var base := _wv.size()
-	var view := _view()
+	var view := _eye
 	for i in count:
 		var u := float(i) / (count - 1)
 		var prof := minf(1.0, minf(u / 0.45, (1.0 - u) / 0.12))
@@ -414,11 +416,16 @@ func _band(pts: PackedVector3Array, sides: PackedVector3Array, width: float, alp
 	for i in count - 1:
 		for row in VEIL_ROWS:
 			var k := base + i * stride + row
-			_wi.append_array([k, k + 1, k + stride, k + 1, k + stride + 1, k + stride])
+			_wi.append(k)
+			_wi.append(k + 1)
+			_wi.append(k + stride)
+			_wi.append(k + 1)
+			_wi.append(k + stride + 1)
+			_wi.append(k + stride)
 
 
 ## A wind line along pts (Air 06's kind 0): tapered at both ends; flat ones lie on the floor.
-func _stroke(all: PackedVector3Array, width: float, alpha: float, key: int, flat: bool) -> void:
+func _stroke(all: PackedVector3Array, width: float, alpha: float, tr: Dictionary, flat: bool) -> void:
 	if alpha <= 0.004:
 		return
 	var pts := all
@@ -428,24 +435,35 @@ func _stroke(all: PackedVector3Array, width: float, alpha: float, key: int, flat
 		for i in range((all.size() - 1) % every, all.size(), every):
 			pts.append(all[i])
 	var count := pts.size()
-	var seeds := Color(_hash(key, 1), _hash(key, 2), _hash(key, 3), minf(alpha, 1.0))
-	var extra := Vector2(_hash(key, 4), _hash(key, 5))
+	var seeds: Color = tr.seeds
+	seeds.a = minf(alpha, 1.0)
+	var extra: Vector2 = tr.extra
 	var base := _wv.size()
-	var view := _view()
+	var view := _eye
 	for i in count:
 		var side := (pts[mini(i + 1, count - 1)] - pts[maxi(i - 1, 0)]).cross(Vector3.UP if flat else view)
 		side = side.normalized() if side.length_squared() > 1e-12 else Vector3.BACK
 		var u := float(i) / (count - 1)
 		var w := width * 3.0 * maxf(0.06, sin(minf(1.0, minf(u / 0.25, (1.0 - u) / 0.3)) * PI * 0.5)) * 0.5
 		var at := pts[i] + (Vector3.UP * 0.003 if flat else Vector3.ZERO)
-		_wv.append_array([at + side * w, at - side * w])
-		_wn.append_array([Vector3.UP, Vector3.UP])
-		_wu.append_array([Vector2(u, 0.0), Vector2(u, 1.0)])
-		_wu2.append_array([extra, extra])
-		_wc.append_array([seeds, seeds])
+		_wv.append(at + side * w) # plain appends: a literal array per call allocates
+		_wv.append(at - side * w)
+		_wn.append(Vector3.UP)
+		_wn.append(Vector3.UP)
+		_wu.append(Vector2(u, 0.0))
+		_wu.append(Vector2(u, 1.0))
+		_wu2.append(extra)
+		_wu2.append(extra)
+		_wc.append(seeds)
+		_wc.append(seeds)
 	for i in count - 1:
 		var k := base + i * 2
-		_wi.append_array([k, k + 1, k + 2, k + 1, k + 3, k + 2])
+		_wi.append(k)
+		_wi.append(k + 1)
+		_wi.append(k + 2)
+		_wi.append(k + 1)
+		_wi.append(k + 3)
+		_wi.append(k + 2)
 
 
 func _flush() -> void:

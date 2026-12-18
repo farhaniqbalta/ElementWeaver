@@ -22,8 +22,8 @@ const BURSTS := [26, 26, 90]
 const COLUMN := 110
 
 var flame: Node3D # fire_fx's flame system: its buffer, embers and marks
-var _blasts: Array[MultiMeshInstance3D] = [] # pooled: one per shot, one for each hit number's tongue set
-var _kinds: Array[int] = [] # which hit's set each pooled blast holds
+var _pools: Array = [[], [], []] # per hit number: its tongue sets, pooled (building one stalls ~6 ms)
+var _blasts: Array[MultiMeshInstance3D] = [] # this frame's, one per shot in shots' order
 var _cast: MultiMeshInstance3D
 var _rng := RandomNumberGenerator.new()
 
@@ -35,8 +35,12 @@ func _init() -> void:
 
 func _ready() -> void:
 	_rng.seed = 22
-	_cast = _multimesh(2)
+	_cast = _multimesh(-1)
 	_cast.visible = false
+	for n in 3: # held Ranged overlaps two shots of a hit at most
+		for i in 2:
+			_pools[n].append(_multimesh(n))
+			_pools[n][i].visible = false
 
 
 ## A tongue set for hit n (0-2): its body streaks, head and burst; with n = -1, the cast's ball and column.
@@ -98,11 +102,15 @@ func _landed(s: Dictionary) -> void:
 
 func _draw(_ticks: int) -> void:
 	_draw_cast()
-	var used := 0
+	var used := [0, 0, 0]
+	_blasts.clear()
 	for s in shots.values():
 		var n: int = s.n - 1
-		var node := _blast_for(used, n)
-		used += 1
+		if used[n] == _pools[n].size():
+			_pools[n].append(_multimesh(n))
+		var node: MultiMeshInstance3D = _pools[n][used[n]]
+		used[n] += 1
+		_blasts.append(node)
 		node.visible = s.ended < 0.0 or now - s.ended < LAG[n] + 60.0
 		var paint := node.material_override as ShaderMaterial
 		var lag: float = LAG[n]
@@ -117,22 +125,11 @@ func _draw(_ticks: int) -> void:
 		paint.set_shader_parameter("age", age if s.hit else -1.0)
 		paint.set_shader_parameter("erode", smoothstep(-1.0, lag + 4.0, age) if age >= 0.0 else 0.0)
 		_clock(paint, n)
-	for i in range(used, _blasts.size()):
-		_blasts[i].visible = false
+	for n in 3:
+		for i in range(used[n], _pools[n].size()):
+			_pools[n][i].visible = false
 	if flame != null:
-		flame.guests = used + int(_cast.visible)
-
-
-func _blast_for(i: int, n: int) -> MultiMeshInstance3D:
-	while _blasts.size() <= i:
-		_blasts.append(null)
-		_kinds.append(-1)
-	if _kinds[i] != n:
-		if _blasts[i] != null:
-			_blasts[i].queue_free()
-		_blasts[i] = _multimesh(n)
-		_kinds[i] = n
-	return _blasts[i]
+		flame.guests = _blasts.size() + int(_cast.visible)
 
 
 func _clock(paint: ShaderMaterial, n: int) -> void:

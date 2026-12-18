@@ -4,6 +4,8 @@ extends SceneTree
 ##    the core says, with its burst's radius; an interrupted cast leaves nothing.
 ## 2. Earth: three stones rise and orbit, each shot throws one, it flies on the record and shatters at
 ##    the burst's radius; the rest crumble when the combo stops; a pause holds everything.
+## 3. Air: wind gathers during the cast, the stream rides its record, the ring spreads to the burst's
+##    radius, a pause holds the wind, and it all dies away.
 
 const SHOTS := "res://vfx/ranged/shots.gd"
 const NAMES := {0: "fire_shot", 1: "fire_shot_big", 2: "fire_shot_burst", 3: "water_shot", 4: "water_shot_big", 5: "water_shot_burst",
@@ -18,7 +20,8 @@ func _initialize() -> void:
 	await process_frame
 	_check_tracker()
 	_check_earth()
-	_expect(done == 2, "every check ran (%d)" % done)
+	_check_air()
+	_expect(done == 3, "every check ran (%d)" % done)
 	print("RANGED VFX %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -143,4 +146,46 @@ func _check_earth() -> void:
 	fx.reset()
 	_expect(fx.count() == 0, "reset clears Earth")
 	fx.free()
+	done += 1
+
+
+func _check_air() -> void:
+	var holder := Node3D.new() # air_fx's air_root: 1 unit = 100 px, heights x 0.6
+	holder.scale = Vector3(1.0, 0.6, 1.0) * (100.0 / 64.0)
+	root.add_child(holder)
+	var fx = load("res://vfx/ranged/air_shots.gd").new()
+	holder.add_child(fx)
+	var seen := {"gather": 0, "off": 0.0, "ring": 0.0, "most": 0}
+	var watch := func(tick: int) -> void:
+		seen.most = maxi(seen.most, fx.tracers.size())
+		if not fx.cast.is_empty() and fx.cast.t < fx.cast.w:
+			seen.gather = maxi(seen.gather, fx.tracers.filter(func(tr): return tr.kind == fx.CAST and tr.age > 0.0).size())
+		for s in fx.shots.values():
+			if s.ended < 0.0 and s.has("r"):
+				seen.off = maxf(seen.off, Vector2(fx._head(s).x, fx._head(s).z).distance_to(s.pos / 100.0) * 100.0)
+			elif s.ended >= 0.0 and s.hit:
+				for tr in fx.tracers:
+					if tr.kind == fx.RING and tr.age > 0.0:
+						seen.ring = maxf(seen.ring, Vector2(tr.p.x, tr.p.z).distance_to(s.pos / 100.0) * 100.0)
+	var end := _shoot(fx, "air", 3, 100, 16, 20, 100.0, watch)
+	_expect(seen.gather > 5, "wind gathers during the cast (%d)" % seen.gather)
+	_expect(seen.off < 0.5, "the stream rides its record (%.2f px off)" % seen.off)
+	for t in 30:
+		fx.update(PackedFloat32Array(), NAMES, _player(), float(end + 1 + t))
+		watch.call(end + 1 + t)
+	_expect(seen.ring > 70.0 and seen.ring < 160.0, "the ring spreads to the 100 px burst (%.0f px)" % seen.ring)
+	var held: Vector3 = fx.tracers[0].p
+	fx.update(PackedFloat32Array(), NAMES, _player(), float(end + 30.5))
+	_expect(fx.tracers[0].p == held, "a pause holds the wind")
+	_expect(fx._mesh.get_surface_count() == 1, "the wind is drawn")
+	for t in 80:
+		fx.update(PackedFloat32Array(), NAMES, _player(), float(end + 31 + t))
+	_expect(fx.count() == 0 and fx._mesh.get_surface_count() == 0, "it dies away (%d)" % fx.count())
+	var at := 1000 # a whole combo, then more, stays within the cap
+	for n in [1, 2, 3, 1, 2, 3]:
+		at = _shoot(fx, "air", n, at, 16 if n == 3 else 6, 30, 100.0 if n == 3 else 0.0, watch)
+	_expect(seen.most <= fx.MAX_TRACERS, "within the cap (%d)" % seen.most)
+	fx.reset()
+	_expect(fx.count() == 0, "reset clears Air")
+	holder.free()
 	done += 1

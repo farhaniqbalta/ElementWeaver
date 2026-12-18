@@ -8,6 +8,7 @@ const VEIL := preload("res://vfx/air/silk_veil/silk_veil.gd")
 const BREATH := preload("res://vfx/air/heavens_breath/heavens_breath.gd")
 const SPHERE := preload("res://vfx/air/whirling_sphere/whirling_sphere.gd")
 const CURRENT := preload("res://vfx/air/current/living_current.gd")
+const SHOTS := preload("res://vfx/ranged/air_shots.gd")
 const STRIDE := 14 # phenomena record, snapshot-v9.md
 const PX := 64.0
 const LAB := 100.0 # px per unit of the lab's Air effects
@@ -31,12 +32,14 @@ var effects := {}
 # The player's current action instance: the core's serial (contract v9) names it.
 var _act := {"start": 0.0, "serial": -1}
 var air_root := Node3D.new()
+var shots: Node3D = SHOTS.new() # the ranged combo (Air 11), in air_root
 var _now := -1 # the player's current instance, for dissipating()
 
 
 func _ready() -> void:
 	air_root.scale = Vector3(1.0, HEIGHT_SCALE, 1.0) * (LAB / PX)
 	add_child(air_root)
+	air_root.add_child(shots)
 
 
 ## fields: the phenomena buffer; player: {action, t, pos, prev, aim}; tick: sim tick + fraction.
@@ -46,6 +49,7 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 	var fresh: bool = player.serial >= 0 and player.serial != _act.serial
 	if fresh:
 		_act = {"start": floorf(tick) - player.t, "serial": player.serial}
+	shots.update(fields, names, player, tick)
 	_strike(player, fresh)
 	_channel("breath", "air_strike_heavy", player, fresh)
 	_channel("sphere", "air_dodge", player, fresh)
@@ -214,18 +218,19 @@ func _drop(key) -> void:
 
 
 func reset() -> void:
+	shots.reset()
 	for key in effects.keys():
 		_drop(key)
 	_act = {"start": 0.0, "serial": -1}
 
 
 func count() -> int:
-	return effects.size()
+	return effects.size() + shots.count()
 
 
 ## Effects playing out after their field or action ended (diagnostics).
 func dissipating() -> int:
-	var n := 0
+	var n: int = shots.dissipating()
 	for key in effects:
 		var e: Dictionary = effects[key]
 		n += 1 if (key is String and "~" in key) or e.get("ended", -1.0) >= 0.0 or e.get("serial", _now) != _now else 0

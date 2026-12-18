@@ -18,6 +18,9 @@ void vertex() {
 void fragment() {
 	float d = length(UV * 2.0 - 1.0);
 	float g = exp(-d * d * 4.0) * (1.0 - smoothstep(0.8, 1.0, d));
-	ALBEDO = to_linear(tint.rgb) * g * tint.a; // the hue only: the falloff keeps the lab's size
-	ALPHA = 1.0;
+	// the hue only: the falloff keeps the lab's size. The overlay is transparent: alpha follows the glow, so its dark
+	// corners add none (a box otherwise), and the colour is divided by it so blend_add (x alpha) adds the same light.
+	float a = clamp(g * tint.a, 0.0, 1.0);
+	ALBEDO = to_linear(tint.rgb) * g * tint.a / max(a, 0.001);
+	ALPHA = a;
 }

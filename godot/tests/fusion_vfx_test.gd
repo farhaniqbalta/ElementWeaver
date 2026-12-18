@@ -27,7 +27,9 @@ func _initialize() -> void:
 	_check_magma()
 	_check_steam()
 	_check_mud()
-	_expect(done == 4, "every check ran (%d)" % done)
+	if drawn:
+		await _check_glow()
+	_expect(done == (5 if drawn else 4), "every check ran (%d)" % done)
 	print("FUSION VFX %s%s" % ["OK" if ok else "FAIL", "" if drawn else " (positions skipped: headless)"])
 	quit(0 if ok else 1)
 
@@ -146,6 +148,14 @@ func _check_driver() -> void:
 	fx.reset()
 	await process_frame
 	_expect(fx.count() == 0 and fx.get_child_count() == 0, "reset frees it")
+	fx.free()
+
+	# A fault that fuses on the tick it ruptures (never seen as a fault): the patch was there first.
+	fx = _driver()
+	fx.update(_rec(Vector2i(2, 0), "heat_patch", Vector2(1618, 1000), 60, 56), NAMES, _player(), 0)
+	fx.update(_rec(Vector2i(6, 0), "magma_seam", Vector2(1490, 927), 0, 140, 44, 0.48), NAMES, _player(), 1)
+	var quick: Array = _only(fx).calls("begin")[0]
+	_expect(quick[7] == true and quick[8] == 60.0, "fused as it ruptured: the patch came first (%s, %s)" % [quick[7], quick[8]])
 	fx.free()
 
 	# Two fusions on one tick, 300 px apart: each touched by its own patch.
@@ -324,6 +334,36 @@ func _check_steam() -> void:
 	_expect(calm.finished() and t > 480, "it thins away after its 8 s (%d)" % t)
 	e.free()
 	calm.free()
+	done += 1
+
+
+## The glow is additive over a transparent overlay: its quad's dark corners add no alpha (no black box round it).
+func _check_glow() -> void:
+	var view := SubViewport.new()
+	view.size = Vector2i(64, 64)
+	view.transparent_bg = true
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(view)
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = 2.0
+	cam.position = Vector3(0, 0, 5)
+	view.add_child(cam)
+	var quad := MeshInstance3D.new()
+	quad.mesh = QuadMesh.new()
+	quad.scale = Vector3(1.9, 1.9, 1.0)
+	var glow := ShaderMaterial.new()
+	glow.shader = load("res://vfx/fusion/glow.gdshader")
+	quad.material_override = glow
+	view.add_child(quad)
+	for i in 4:
+		await process_frame
+	var img := view.get_texture().get_image()
+	var corner := img.get_pixel(5, 5)
+	var middle := img.get_pixel(32, 32)
+	_expect(corner.a < 0.05, "a glow's corner stays clear (alpha %.2f)" % corner.a)
+	_expect(middle.a > 0.3 and middle.r > 0.3, "a glow's middle glows (%s)" % middle)
+	view.free()
 	done += 1
 
 

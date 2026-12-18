@@ -108,9 +108,9 @@ var field_names := {} # phenomenon def -> name
 var water_caster := Vector2.ZERO # last known player position, kept when the player is gone
 var crest_hidden := false # tide_crest placeholder hidden while the Water 08 breaker shows
 # Drawn by the W04-W06 effects while they are on (their fields still act).
-const WATER_VFX_FIELDS := ["spring_pool", "rain_pool", "flood_water", "torrent", "wake", "ski_pool", "water_bolt", "water_shot", "water_shot_big", "water_shot_burst"]
-const EARTH_VFX_FIELDS := ["stone_bastion", "fault_line", "cataclysm", "crater", "monument", "monument_wall", "earth_shot", "earth_shot_big", "earth_shot_burst"]
-const FIRE_VFX_FIELDS := ["fire_wave", "heat_patch", "ember_patch", "flame_rampart", "inferno_front", "fire_shot", "fire_shot_big", "fire_shot_burst"]
+const WATER_VFX_FIELDS := ["spring_pool", "rain_pool", "flood_water", "torrent", "wake", "ski_pool", "water_bolt", "water_shot", "water_shot_big", "water_shot_burst", "steam", "wet_ground", "mud_trench"]
+const EARTH_VFX_FIELDS := ["stone_bastion", "fault_line", "cataclysm", "crater", "monument", "monument_wall", "earth_shot", "earth_shot_big", "earth_shot_burst", "magma_seam", "mud_trench"]
+const FIRE_VFX_FIELDS := ["fire_wave", "heat_patch", "ember_patch", "flame_rampart", "inferno_front", "fire_shot", "fire_shot_big", "fire_shot_burst", "magma_seam", "steam", "wet_ground"] # M6.4f: a fusion shows when either element's effects are on
 const AIR_VFX_FIELDS := ["cyclone", "tempest", "heaven_breath", "air_shot", "air_shot_big", "air_shot_burst"] # gale_column keeps its shape: Carry can move it off A03's column
 var water_chain = preload("res://vfx/water/water_chain.gd").new()
 var water_tick_frac := 0.0
@@ -311,6 +311,7 @@ func _ready() -> void:
 			water_view.enable_air()
 		if fire_vfx:
 			water_view.enable_fire()
+		water_view.enable_fusion(water_view.FUSION.EFFECTS.keys().filter(_vfx_hides))
 	if ARENA_ON:
 		arena_view = ARENA_VIEW.new()
 		add_child(arena_view)
@@ -589,6 +590,9 @@ func _update_water(delta: float, events := PackedInt32Array()) -> void:
 		water_view.show_air(feedback.fields, field_names, player, tick)
 	if fire_vfx:
 		water_view.show_fire(feedback.fields, field_names, player, tick)
+	water_view.show_fusion(feedback.fields, field_names, player, tick)
+	feedback.trauma = minf(1.0, feedback.trauma + water_view.fusion.shake) # feedback scales by the Shake setting
+	water_view.fusion.shake = 0.0
 	if water_view.raised_live():
 		water_view.show_pawns(pawn_buffer, MM_STRIDE, lifted, lift, character_index)
 		water_view.show_character(character_view.viewport.get_texture() if character_index >= 0 else null, character_foot)
@@ -669,10 +673,15 @@ func _set_field_styles() -> void:
 			# wet = blue ripple; mobile-only / untagged (crosswind, bolts) = pale cyan.
 			colors.append(Color(0.3, 0.6, 1.0) if wet else Color(0.75, 0.95, 1.0))
 			kinds.append(1.0)
-		if (water_vfx and info.name in WATER_VFX_FIELDS) or (earth_vfx and info.name in EARTH_VFX_FIELDS) or (air_vfx and info.name in AIR_VFX_FIELDS) or (fire_vfx and info.name in FIRE_VFX_FIELDS):
+		if _vfx_hides(info.name):
 			colors[-1].a = 0.0
 		def += 1
 	sim.set_field_styles(colors, kinds)
+
+
+## An effect draws this field in place of its 2D placeholder.
+func _vfx_hides(name: String) -> bool:
+	return (water_vfx and name in WATER_VFX_FIELDS) or (earth_vfx and name in EARTH_VFX_FIELDS) or (air_vfx and name in AIR_VFX_FIELDS) or (fire_vfx and name in FIRE_VFX_FIELDS)
 
 
 ## Manipulate source selection comparison (applies by restarting the current setup).

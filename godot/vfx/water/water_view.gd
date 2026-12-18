@@ -12,6 +12,7 @@ const MOTION := preload("res://vfx/water/water_motion.gd")
 const GROUND := preload("res://vfx/water/layers.gd").GROUND
 const STAND_INS := preload("res://vfx/depth_stand_ins.gd")
 const WATER_SHOTS := preload("res://vfx/ranged/water_shots.gd")
+const FUSION := preload("res://vfx/fusion/fusion_fx.gd")
 
 var viewport := SubViewport.new()
 var camera := Camera3D.new()
@@ -24,6 +25,7 @@ var motion: Node3D
 var fx: Node3D
 var fields: Node3D = FIELDS.new()
 var water_shots: Node3D # the ranged combo (Water 20), made with the first Water frame
+var fusion: Node3D # the fusions' effects (M6.4f): magma seam, steam, mud trench
 var stand_ins: Node3D = STAND_INS.new() # pawns and cover, so effects behind them stay behind
 var earth: Node3D # the Earth effects (earth_fx.gd), when enabled
 var air: Node3D # the Air effects (air_fx.gd), when enabled
@@ -148,7 +150,7 @@ const WARM_UP := [
 	FX, WATER_SHOTS, MOTION.RAGING, MOTION.SKI, FIELDS.SPRING, FIELDS.BLOB, FIELDS.STORM,
 	EARTH.BASTION, EARTH.FAULT, EARTH.CATACLYSM, EARTH.MONUMENT, EARTH.LEAP, EARTH.SHOTS, FIRE.SHOTS,
 	preload("res://vfx/earth/stone_fist.gd"), preload("res://vfx/earth/mountain_sweep.gd"), preload("res://vfx/earth/tectonic_overturn.gd"),
-	AIR.VEIL, AIR.BREATH, AIR.SPHERE, AIR.CURRENT, AIR.SHOTS] # Fire moves feed the shared flame system: warm_up lights it
+	AIR.VEIL, AIR.BREATH, AIR.SPHERE, AIR.CURRENT, AIR.SHOTS, FUSION.EFFECTS["magma_seam"], FUSION.EFFECTS["steam"], FUSION.EFFECTS["mud_trench"]] # Fire moves feed the shared flame system: warm_up lights it
 
 
 ## Draws one of every effect for a few frames, then frees them, so each shader is compiled and
@@ -228,9 +230,10 @@ func diagnostics() -> Dictionary:
 			d.dissipating += gone
 			d.live += driver.count() - gone
 	d.live += fields.count() + effect_count()
-	if water_shots != null:
-		d.dissipating += water_shots.dissipating()
-		d.live += water_shots.count() - water_shots.dissipating()
+	for driver in [water_shots, fusion]:
+		if driver != null:
+			d.dissipating += driver.dissipating()
+			d.live += driver.count() - driver.dissipating()
 	if fire != null:
 		var flame = fire.flame
 		d.passes += int(flame.layer.visible)
@@ -258,7 +261,7 @@ static func _nodes(n: Node) -> int:
 
 ## Renders only while something is live.
 func _set_live() -> void:
-	var water_live: bool = warming or fx != null or fields.count() > 0 or (water_shots != null and water_shots.count() > 0)
+	var water_live: bool = warming or fx != null or fields.count() > 0 or (water_shots != null and water_shots.count() > 0) or (fusion != null and fusion.count() > 0) # fusions draw on the ground
 	var live: bool = water_live or (motion != null and motion.has_airborne()) or (earth != null and earth.count() > 0) or (air != null and air.count() > 0) or (fire != null and fire.count() > 0)
 	rect.visible = live
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if live else SubViewport.UPDATE_DISABLED
@@ -294,6 +297,8 @@ func reset() -> void:
 	fields.reset()
 	if water_shots != null:
 		water_shots.reset()
+	if fusion != null:
+		fusion.reset()
 	if motion != null:
 		motion.free()
 		motion = null
@@ -308,6 +313,21 @@ func reset() -> void:
 
 
 ## The Earth effects share this overlay (one 3D render for every element).
+## The fusions whose effects are on: names, a subset of FUSION.EFFECTS.
+func enable_fusion(names: Array) -> void:
+	fusion = FUSION.new()
+	fusion.effects = {}
+	for name in names:
+		fusion.effects[name] = FUSION.EFFECTS[name]
+	viewport.add_child(fusion)
+
+
+## The fusions from the phenomena buffer; player: its Vents (manips).
+func show_fusion(records: PackedFloat32Array, names: Dictionary, player: Dictionary, tick: float) -> void:
+	fusion.update(records, names, player, tick)
+	_set_live()
+
+
 func enable_earth() -> void:
 	earth = EARTH.new()
 	viewport.add_child(earth)

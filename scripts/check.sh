@@ -27,6 +27,7 @@ if [[ -x "$GODOT" ]]; then
   "$GODOT" --headless --path godot -s res://tests/air_vfx_test.gd
   "$GODOT" --headless --path godot -s res://tests/fire_vfx_test.gd
   "$GODOT" --headless --path godot -s res://tests/ranged_vfx_test.gd
+  "$GODOT" --headless --path godot -s res://tests/fusion_vfx_test.gd # positions only with a window: run it without --headless
   "$GODOT" --headless --path godot -s res://tests/character_test.gd
   "$GODOT" --headless --path godot -s res://tests/hero_pose_test.gd
   "$GODOT" --headless --path godot -s res://tests/jelly_layer_test.gd
@@ -39,6 +40,7 @@ if [[ -x "$GODOT" ]]; then
   "$GODOT" --headless --path godot --fixed-fps 60 -s res://tests/fire_main_test.gd # needs the dev spawn
   "$GODOT" --headless --path godot --fixed-fps 60 -s res://tests/jelly_main_test.gd # needs the dev spawn
   "$GODOT" --headless --path godot --fixed-fps 60 -s res://tests/ranged_main_test.gd # needs the dev spawn
+  "$GODOT" --headless --path godot --fixed-fps 60 -s res://tests/fusion_main_test.gd
   "$GODOT" --headless --path godot --fixed-fps 60 -s res://tests/vfx_lifecycle_test.gd # needs the dev spawn and pulse
   "$GODOT" --headless --path godot -s res://tests/feedback_test.gd # dev: adds the unseen-defeat case
   # Multi-touch through the real main scene; needs debug spawns.

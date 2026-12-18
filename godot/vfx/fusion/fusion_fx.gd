@@ -10,9 +10,9 @@ const FRESH := 10.0 # ticks: a fused field younger than this fused now (frames s
 const NEAR := 64.0 # px past the two fields' extents a partner may lie
 const RESIDUE_AT := 4.0 # px: the vent's wet ground is spawned where the steam was
 const EFFECTS := {
-	"magma_seam": preload("res://vfx/fusion/fusion_effect.gd"),
-	"steam": preload("res://vfx/fusion/fusion_effect.gd"),
-	"mud_trench": preload("res://vfx/fusion/fusion_effect.gd"),
+	"magma_seam": preload("res://vfx/fusion/magma.gd"),
+	"steam": preload("res://vfx/fusion/steam.gd"),
+	"mud_trench": preload("res://vfx/fusion/mud.gd"),
 }
 
 var effects: Dictionary = EFFECTS # name -> effect script (tests swap in a recorder)
@@ -101,7 +101,7 @@ func _begin(key: Vector2i, r: Dictionary, cur: Dictionary, used: Dictionary) -> 
 		if partner.x >= 0:
 			used[partner] = true
 			before = _last[partner].age
-			other_first = _last.has(key) and before > _last[key].age
+			other_first = not _last.has(key) or before > _last[key].age # a fault that fused as it ruptured: the partner was there
 	var fx: Node3D = effects[r.name].new()
 	add_child(fx)
 	live[key] = {"fx": fx, "born": 0.0, "pos": r.pos, "vented": false, "ended": false, "residue": null}

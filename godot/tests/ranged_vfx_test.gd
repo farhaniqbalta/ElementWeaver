@@ -213,7 +213,7 @@ func _check_water() -> void:
 			if s.ended < 0.0 and set.stream.visible:
 				var tip: Vector3 = set.stream.transform * Vector3(p.get_shader_parameter("head"), 0, 0)
 				seen.off = maxf(seen.off, Vector2(tip.x, tip.z).distance_to(s.pos / 64.0) * 64.0)
-				if s.travelled < s.lag * s.step:
+				if s.travelled < fx.BODY[s.n - 1]:
 					seen.tail = maxf(seen.tail, p.get_shader_parameter("tail"))
 			if s.hit and set.crown.visible:
 				seen.crown = set.crown.global_position.distance_to(Vector3(s.pos.x, 0, s.pos.y) / 64.0) < 0.01
@@ -229,6 +229,9 @@ func _check_water() -> void:
 	_expect(seen.body > 150.0, "the torrent's body is drawn, about 290 px long (%.0f px)" % seen.body)
 	_expect(seen.crown, "the crown is on the core's end")
 	_expect(seen.ring > 60.0 and seen.ring <= 70.0, "the ring opens to the 70 px burst (%.0f px)" % seen.ring)
+	var bent := {"n": 1, "reach": 300.0 / 64.0} # R01 curving onto someone 300 px ahead, as Water 20 does
+	_expect(absf(fx.arc(bent, bent.reach / 2.0) + 2.0 * (0.2 + 0.07 * bent.reach)) < 0.01 and absf(fx.arc(bent, bent.reach)) < 0.01,
+		"R01 bends left (%.2f) and comes back onto its line at the target (%.2f)" % [fx.arc(bent, bent.reach / 2.0), fx.arc(bent, bent.reach)])
 	for t in 60:
 		fx.update(PackedFloat32Array(), NAMES, _player(), float(end + 41 + t))
 	_expect(fx.count() == 0 and fx._sets.all(func(set): return not set.stream.visible and not set.floor.visible), "it is all gone (%d)" % fx.count())

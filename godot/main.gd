@@ -525,6 +525,25 @@ func _pose_player(events: PackedInt32Array) -> bool:
 	return false
 
 
+## How far ahead along `aim` a shot from `at` would first touch someone (px; 0: no one ahead). The ranged effects
+## curve their path onto it, as the lab did onto its targets; the core's own hits stay authoritative.
+func _shot_target(at: Vector2, aim: Vector2) -> float:
+	const REACH := 28.0 # contact: a shot's radius plus a pawn's
+	var dir := aim.normalized()
+	var best := 0.0
+	for i in last_ints.size() / INT_STRIDE:
+		if Vector2i(last_ints[i * INT_STRIDE], last_ints[i * INT_STRIDE + 1]) == player_key:
+			continue
+		var d := Vector2(last_floats[i * FLOAT_STRIDE], last_floats[i * FLOAT_STRIDE + 1]) - at
+		var along := d.dot(dir)
+		var off := absf(d.cross(dir))
+		if along > 0.0 and off < REACH:
+			var touch := along - sqrt(REACH * REACH - off * off)
+			if touch > 0.0 and (best == 0.0 or touch < best):
+				best = touch
+	return best
+
+
 ## Feeds the player's current action to the Water 08 driver and draws the effect.
 func _update_water(delta: float, events := PackedInt32Array()) -> void:
 	if water_view == null:
@@ -554,7 +573,8 @@ func _update_water(delta: float, events := PackedInt32Array()) -> void:
 	camera.force_update_scroll() # the camera applies this frame's position only after main's _process
 	water_view.sync_camera(get_viewport().get_canvas_transform() * transform, get_viewport_rect().size, get_window().size) # transform: the isometric view
 	var tick: float = sim.tick() + water_tick_frac
-	var player := {"action": action, "phase": phase, "t": t, "pos": at, "prev": prev, "aim": aim, "aim_point": aim_point}
+	var player := {"action": action, "phase": phase, "t": t, "pos": at, "prev": prev, "aim": aim, "aim_point": aim_point,
+		"target": _shot_target(at, aim) if "_ranged_" in action else 0.0}
 	_add_decisions(player, events)
 	if water_vfx:
 		water_view.show_chain(water_chain.step(action, t, tick, aim, player.serial), water_caster)

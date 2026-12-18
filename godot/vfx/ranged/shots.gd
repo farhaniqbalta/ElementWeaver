@@ -47,7 +47,8 @@ func update(records: PackedFloat32Array, names: Dictionary, player: Dictionary, 
 			var age := records[o + 10]
 			shots[key] = {"n": _n_of.get(player.spawned.get(key, {}).get("action"), 3 if name.ends_with("_big") else 1),
 				"from": pos - dir * (step * age + SPAWN - HAND), "dir": dir, "step": step, "radius": records[o + 8],
-				"born": floorf(tick) - age, "ended": -1.0, "hit": false, "splash": 0.0}
+				"born": floorf(tick) - age, "ended": -1.0, "hit": false, "splash": 0.0,
+				"target": player.get("target", 0.0) - HAND} # px from `from` to where it should first touch someone; <= 0: unknown
 			_place(shots[key], pos)
 			_fired(shots[key])
 		if shots[key].step == 0.0: # its first record may be before it moved

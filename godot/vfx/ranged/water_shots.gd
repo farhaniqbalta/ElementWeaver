@@ -13,11 +13,16 @@ const SKIN := preload("res://vfx/water/water.gdshader")
 const GROUND := preload("res://vfx/water/layers.gd").GROUND
 const ROWS := 40
 const RING := 12
-## Per hit: body radius, crown size, the lab's body over its head speed (ticks of path the body spans), swing
+## Per hit: body radius, crown size, the lab's body over its head speed (ticks of path the body spans), Water 20's
+## `arc` (R01 bends left of the aim, R02 right, R03 straight)
 const RADIUS := [0.12, 0.13, 0.25]
 const BIG := [1.0, 1.1, 2.0]
 const LAG := [17.7, 16.4, 32.7]
-const BOW := [-0.4, 0.4, 0.0]
+const BOW := [-2.0, 2.0, 0.0]
+## The lab's body lengths (px): its heads flew 26-30 px a tick against the game's 9-12, so the lag alone would leave
+## a short body showing only the arc's steep end, a hook at the head
+const BODY := [530.0, 460.0, 850.0]
+const NO_TARGET := 5.0 # units: where a path with no one ahead comes back onto its line
 const SPLASH := 45.0 # px, the ring when a shot leaves no burst
 const FADE := 70.0 # ticks the puddle takes to go
 const G := 16.0
@@ -118,12 +123,15 @@ func _new_set() -> Dictionary:
 func _fired(s: Dictionary) -> void:
 	var i: int = s.n - 1
 	s.lag = LAG[i]
+	s.reach = s.target / 64.0 if s.target > 20.0 else NO_TARGET
 	for k in 8: # drops shed by the stream as it flies
 		_drops.append({"born": s.born + _rng.randf_range(3.0, 30.0), "shot": s, "a": _rng.randf_range(0.0, TAU),
 			"speed": _rng.randf_range(0.3, 0.9), "up": _rng.randf_range(0.4, 1.4), "size": _rng.randf()})
 
 
 func _landed(s: Dictionary) -> void:
+	if s.travelled / 64.0 < s.reach - 0.2: # it struck before the target it curved toward: end the path where it landed
+		s.reach = s.travelled / 64.0
 	var big: float = BIG[s.n - 1]
 	var ahead: float = s.dir.angle()
 	var at: Vector2 = s.pos / 64.0
@@ -178,7 +186,7 @@ func _draw_shot(set: Dictionary, s: Dictionary) -> void:
 	var xf := frame(s.from, s.dir)
 	var head: float = s.travelled / 64.0
 	var pour := 0.0
-	var tail := maxf(head - s.lag * s.step / 64.0, 0.0)
+	var tail := maxf(head - BODY[i] / 64.0, 0.0)
 	if s.ended >= 0.0:
 		pour = clampf((now - s.ended) / s.lag, 0.0, 1.0)
 		if not s.has("left"):
@@ -194,6 +202,7 @@ func _draw_shot(set: Dictionary, s: Dictionary) -> void:
 		p.set_shader_parameter("radius", RADIUS[i])
 		p.set_shader_parameter("pour", pour)
 		p.set_shader_parameter("bow", BOW[i])
+		p.set_shader_parameter("reach", s.reach)
 		p.set_shader_parameter("flow", now)
 	paint.set_shader_parameter("mode", 1 if s.n == 3 else 0)
 	for strand: MeshInstance3D in set.strands:
@@ -213,7 +222,7 @@ func _draw_shot(set: Dictionary, s: Dictionary) -> void:
 	floor.visible = true
 	floor.transform = xf.translated_local(Vector3(6.0, 0.004 + 0.001 * i, 0.0))
 	var ground := floor.material_override as ShaderMaterial
-	var tip := xf * Vector3(head, 0.0, 0.0)
+	var tip := xf * Vector3(head, 0.0, arc(s, head))
 	var y := lerpf(0.55, 0.32, smoothstep(0.0, 2.5, head))
 	var flying := 1.0 - smoothstep(0.0, 8.0, a) if a >= 0.0 else 1.0
 	ground.set_shader_parameter("flow", now)
@@ -248,6 +257,11 @@ func _draw_drops() -> void:
 		_dots.set_instance_color(n, Color.WHITE)
 		n += 1
 	_dots.visible_instance_count = n
+
+
+## The path's sideways offset at x units along the shot (water_stream.gdshader's arc()).
+static func arc(s: Dictionary, x: float) -> float:
+	return BOW[s.n - 1] * (0.2 + 0.07 * s.reach) * sin(PI * clampf(x / maxf(s.reach, 0.001), 0.0, 1.0))
 
 
 static func _out(x: float) -> float:

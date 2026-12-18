@@ -10,9 +10,16 @@ uniform float tail = 0.0; // x of the tail and head, units
 uniform float head = 1.0;
 uniform float radius = 0.12;
 uniform float pour = 0.0; // 0 flowing .. 1 poured into the landing
-uniform float bow = 0.0; // sideways swing of the body, units (+ right)
+uniform float bow = 0.0; // Water 20's `arc` (+ bends right, - left, 0 straight)
+uniform float reach = 5.0; // where the path comes back onto the line: the target, units
 uniform float lift = 0.55; // height at the hand
 uniform int mode = 0; // 0 stream, 1 torrent (swells as it twists), 2 a ball gathering in the hand, 3 and 4 the torrent's spiral currents
+
+// Water 20's path bends sideways, (0.2 + 0.07 * distance) * arc at its widest, back onto the line at the target; it
+// is fixed to the ground, so the body follows the head's path (no wave)
+float arc(float x) {
+	return bow * (0.2 + 0.07 * reach) * sin(3.14159 * clamp(x / max(reach, 0.001), 0.0, 1.0));
+}
 
 vec3 centre(float u) {
 	float x = mix(tail, head, u);
@@ -20,9 +27,7 @@ vec3 centre(float u) {
 		return vec3(x, lift, 0.0);
 	}
 	float y = mix(lift, 0.32, smoothstep(0.0, 2.5, x));
-	// one horizontal arc from the hand to the head (the approved look), not a wave: the hand and the head stay on the line
-	float k = clamp(x / max(head, 0.001), 0.0, 1.0);
-	float z = bow * 4.0 * k * (1.0 - k) * min(head / 2.6, 1.0);
+	float z = arc(x);
 	return vec3(x, y, z);
 }
 

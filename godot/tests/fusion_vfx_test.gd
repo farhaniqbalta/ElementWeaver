@@ -5,12 +5,17 @@ extends SceneTree
 ##    a field found mid-life starts with no fusion moment; two fusions keep their own partners.
 ## 2. Magma: the heat runs the seam's length, its parts stay on the seam, a pause holds them, a vent
 ##    erupts, and after its record it cools and is gone; the round pool stays round its middle.
+## Where parts are drawn (MultiMesh instances) is only kept by a real renderer: those checks run when the test
+## has a window (run it without --headless) and are reported as skipped in CI's headless run.
+## 3. Steam: the cloud stays on its record, follows Draw the same frame, bursts see-through at a vent
+##    out to the burst's radius, draws the wet ground till it dries, and when left alone thins away.
 
 const FX := "res://vfx/fusion/fusion_fx.gd"
 const STUB := preload("res://tests/fusion_stub.gd")
 const NAMES := {0: "fault_line", 1: "heat_patch", 2: "wake", 3: "magma_seam", 4: "steam", 5: "mud_trench", 6: "wet_ground"}
 const DEF := {"fault_line": 0, "heat_patch": 1, "wake": 2, "magma_seam": 3, "steam": 4, "mud_trench": 5, "wet_ground": 6}
 var ok := true
+var drawn := DisplayServer.get_name() != "headless" # instance positions are kept: a real renderer
 var done := 0 # checks that ran to their end: a script error only leaves its function
 
 
@@ -18,8 +23,9 @@ func _initialize() -> void:
 	await process_frame
 	await _check_driver()
 	_check_magma()
-	_expect(done == 2, "every check ran (%d)" % done)
-	print("FUSION VFX %s" % ("OK" if ok else "FAIL"))
+	_check_steam()
+	_expect(done == 3, "every check ran (%d)" % done)
+	print("FUSION VFX %s%s" % ["OK" if ok else "FAIL", "" if drawn else " (positions skipped: headless)"])
 	quit(0 if ok else 1)
 
 
@@ -199,7 +205,8 @@ func _check_magma() -> void:
 	var parts := _parts(e)
 	_expect(parts.size() > 50, "the seam is alive at 200 (%d parts)" % parts.size())
 	var off := parts.filter(func(p: Vector3) -> bool: return absf(p.x) > half + 1.5 or absf(p.z) > 22.0 / 64.0 + 1.5)
-	_expect(off.is_empty(), "every part on the seam (%d off, e.g. %s)" % [off.size(), off.slice(0, 3)])
+	_expect(not drawn or off.is_empty(), "every part on the seam (%d off, e.g. %s)" % [off.size(), off.slice(0, 3)])
+	_expect(not drawn or parts.any(func(p: Vector3) -> bool: return absf(p.x) > half * 0.5), "parts along the seam, not heaped at its middle")
 	var before := parts
 	e.follow(at, 200)
 	_expect(_parts(e) == before, "a pause holds it")
@@ -237,7 +244,81 @@ func _check_magma() -> void:
 		pool.follow(at, t2)
 	parts = _parts(pool)
 	off = parts.filter(func(p: Vector3) -> bool: return Vector2(p.x, p.z).length() > 1.6)
-	_expect(parts.size() > 30 and off.is_empty(), "the pool's parts round its middle (%d, %d off)" % [parts.size(), off.size()])
+	_expect(parts.size() > 30 and (not drawn or off.is_empty()), "the pool's parts round its middle (%d, %d off)" % [parts.size(), off.size()])
 	for n in [e, calm, pool]:
 		n.free()
+	done += 1
+
+
+func _steam_parts(e: Node3D) -> Array:
+	var mm: MultiMesh = e._steam
+	var out := []
+	for i in mm.visible_instance_count:
+		out.append(mm.get_instance_transform(i).origin)
+	return out
+
+
+func _mean(ps: Array) -> Vector2:
+	var m := Vector2.ZERO
+	for p: Vector3 in ps:
+		m += Vector2(p.x, p.z)
+	return m / maxf(ps.size(), 1.0)
+
+
+func _check_steam() -> void:
+	var at := Vector2(700, 500)
+	var e: Node3D = load("res://vfx/fusion/steam.gd").new()
+	root.add_child(e)
+	e.begin(at, 0.0, false, 72, 0, at + Vector2(30, 0), true, 80, 0)
+	for t in range(0, 401):
+		e.follow(at, t)
+		if t in [60, 200, 400]:
+			var ps := _steam_parts(e)
+			_expect(ps.size() > 30 and (not drawn or _mean(ps).length() < 0.2), "the cloud on its record at %d (%d puffs, off %.2f)" % [t, ps.size(), _mean(ps).length()])
+	# Water Draw: 4 px a tick
+	var p := at
+	for t in range(401, 431):
+		p += Vector2(4, 0)
+		e.follow(p, t)
+		var want := (p - at) / 64.0
+		_expect(Vector2(e.centre().x, e.centre().z).distance_to(want) < 0.01, "follows Draw the same frame (%s vs %s)" % [e.centre(), want])
+	var here := (p - at) / 64.0
+	var body := _steam_parts(e).filter(func(q: Vector3) -> bool: return Vector2(q.x, q.z).distance_to(here) < 72.0 / 64.0 + 0.3)
+	_expect(not drawn or body.size() >= 40, "the drawn cloud's body is on its record, its trail behind (%d puffs on it)" % body.size())
+	e.vent(430)
+	e.end(430)
+	_expect(e.shake > 0.8, "the burst shakes the camera (%.2f)" % e.shake)
+	var widest := 0.0
+	var burst := Vector3((p - at).x, 0, (p - at).y) / 64.0
+	for t in range(431, 470):
+		e.follow(p, t)
+		for s in e._ring.get_surface_count():
+			for v: Vector3 in e._ring.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
+				widest = maxf(widest, Vector2(v.x - burst.x, v.z - burst.z).length())
+	_expect(widest >= 140.0 / 64.0 and widest < 140.0 / 64.0 + 0.5, "the shock ring reaches the burst's radius (%.2f)" % widest)
+	# (see-through is custom data, which the headless server does not keep: the capture shows it)
+	_expect(e._steam.visible_instance_count > 0, "the burst's steam is flung out")
+	for r in range(0, 300):
+		e.follow(p, 470 + r)
+		e.residue(r, 300 - r)
+		if r == 150:
+			_expect(e._floor.get_shader_parameter("residue") > 0.5, "the wet ground is drawn")
+		_expect(not e.finished(), "lives while its wet ground does (%d)" % r)
+	e.follow(p, 770)
+	_expect(e.finished(), "finished once the wet ground is gone")
+	_expect(e._steam.visible_instance_count == 0 and e._floor.get_shader_parameter("residue") < 0.01, "nothing left drawn")
+	# left alone: it thins away at the end of its life, with no burst
+	var calm: Node3D = load("res://vfx/fusion/steam.gd").new()
+	root.add_child(calm)
+	calm.begin(at, 0.0, false, 72, 0, at, false, 20, 0)
+	var t := 0
+	while not calm.finished() and t < 560:
+		calm.follow(at, t)
+		if t == 480:
+			calm.end(480)
+		_expect(calm._ring.get_surface_count() == 0, "no burst when left alone")
+		t += 1
+	_expect(calm.finished() and t > 480, "it thins away after its 8 s (%d)" % t)
+	e.free()
+	calm.free()
 	done += 1

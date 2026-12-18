@@ -144,7 +144,7 @@ func raised_live() -> bool:
 ## Every effect the drivers create on a cast: warm_up draws each once.
 const WARM_UP := [
 	FX, MOTION.RAGING, MOTION.SKI, FIELDS.SPRING, FIELDS.BLOB, FIELDS.STORM,
-	EARTH.BASTION, EARTH.FAULT, EARTH.CATACLYSM, EARTH.MONUMENT, EARTH.LEAP,
+	EARTH.BASTION, EARTH.FAULT, EARTH.CATACLYSM, EARTH.MONUMENT, EARTH.LEAP, EARTH.SHOTS,
 	preload("res://vfx/earth/stone_fist.gd"), preload("res://vfx/earth/mountain_sweep.gd"), preload("res://vfx/earth/tectonic_overturn.gd"),
 	AIR.VEIL, AIR.BREATH, AIR.SPHERE, AIR.CURRENT] # Fire moves feed the shared flame system: warm_up lights it
 

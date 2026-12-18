@@ -10,6 +10,7 @@ const FAULT := preload("res://vfx/earth/fault.gd")
 const CATACLYSM := preload("res://vfx/earth/cataclysm.gd")
 const MONUMENT := preload("res://vfx/earth/monument_drive.gd")
 const LEAP := preload("res://vfx/earth/seismic_leap.gd")
+const SHOTS := preload("res://vfx/ranged/earth_shots.gd")
 const PX := 64.0
 const LAB := 40.0 # px per unit of the lab's Earth 07-16 effects
 const STRIDE := 14 # phenomena record, snapshot-v9.md
@@ -40,12 +41,14 @@ var _act := {"start": 0.0, "serial": -1}
 var _heavy_serial := -1 # the heavy instance whose monument was raised
 var _now := -1 # the player's current instance, for dissipating()
 var _leap_key := "" # the current dodge's leap, until it lands
+var shots: Node3D = SHOTS.new() # the ranged combo (Earth 21)
 var lab_root := Node3D.new() # lab-unit space for Monument and Leap: 1 unit = 40 px
 
 
 func _ready() -> void:
 	lab_root.scale = Vector3.ONE * (LAB / PX)
 	add_child(lab_root)
+	add_child(shots)
 
 
 ## Lab tick for a game tick through key beats [[lab, game], ...] (ascending): linear between
@@ -68,6 +71,7 @@ func update(fields: PackedFloat32Array, names: Dictionary, player: Dictionary, t
 	if player.serial >= 0 and player.serial != _act.serial:
 		_act = {"start": floorf(tick) - player.t, "serial": player.serial}
 	var spawned: Dictionary = player.spawned
+	shots.update(fields, names, player, tick)
 	_cast_heavy(player, tick)
 	_strike(player, tick)
 	_leap(player, tick)
@@ -248,6 +252,7 @@ func _leap(player: Dictionary, tick: float) -> void:
 
 
 func reset() -> void:
+	shots.reset()
 	for key in effects.keys():
 		_drop(key)
 	_act = {"start": 0.0, "serial": -1}
@@ -256,12 +261,12 @@ func reset() -> void:
 
 
 func count() -> int:
-	return effects.size()
+	return effects.size() + shots.count()
 
 
 ## Effects playing out after their field or action ended (diagnostics).
 func dissipating() -> int:
-	var n := 0
+	var n: int = shots.dissipating()
 	for e in effects.values():
 		n += 1 if e.ended >= 0.0 or (e.kind == "strike" and e.serial != _now) else 0
 	return n

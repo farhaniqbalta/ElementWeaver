@@ -6,8 +6,8 @@ extends Node3D
 
 const STRIDE := 14 # phenomena record, snapshot-v9.md
 const TIMING := preload("res://vfx/action_timing.gd") # windups from the pack
-const SPAWN := 40.0 # px ahead of the caster a shot appears (the pack's output offset)
-const HAND := 24.0 # px ahead of the caster its drawing leaves from: the casting palm
+const SPAWN := 20.0 # px ahead of the caster a shot appears (the pack's output offset)
+const HAND := 20.0 # px ahead of the caster its drawing leaves from: the casting palm
 const BY_ITSELF := [0, 1, 2] # end reasons that leave the burst: ran out, hit, blocked
 const STRUCK := [1, 2]
 const MAX_STEP := 10 # ticks stepped in one frame at most
@@ -66,8 +66,11 @@ func update(records: PackedFloat32Array, names: Dictionary, player: Dictionary, 
 
 
 func _place(s: Dictionary, pos: Vector2) -> void:
+	s.travelled = (pos - s.from).dot(s.dir)
 	s.pos = pos
-	s.travelled = maxf((pos - s.from).dot(s.dir), 0.0)
+	if s.travelled < 0.0: # between ticks, just before it appeared
+		s.travelled = 0.0
+		s.pos = s.from
 
 
 func _follow_cast(player: Dictionary, frac: float) -> void:

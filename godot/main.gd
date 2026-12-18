@@ -109,7 +109,7 @@ var water_caster := Vector2.ZERO # last known player position, kept when the pla
 var crest_hidden := false # tide_crest placeholder hidden while the Water 08 breaker shows
 # Drawn by the W04-W06 effects while they are on (their fields still act).
 const WATER_VFX_FIELDS := ["spring_pool", "rain_pool", "flood_water", "torrent", "wake", "ski_pool", "water_bolt"]
-const EARTH_VFX_FIELDS := ["stone_bastion", "fault_line", "cataclysm", "crater", "monument", "monument_wall"]
+const EARTH_VFX_FIELDS := ["stone_bastion", "fault_line", "cataclysm", "crater", "monument", "monument_wall", "earth_shot", "earth_shot_big", "earth_shot_burst"]
 const FIRE_VFX_FIELDS := ["fire_wave", "heat_patch", "ember_patch", "flame_rampart", "inferno_front"]
 const AIR_VFX_FIELDS := ["cyclone", "tempest", "heaven_breath"] # gale_column keeps its shape: Carry can move it off A03's column
 var water_chain = preload("res://vfx/water/water_chain.gd").new()

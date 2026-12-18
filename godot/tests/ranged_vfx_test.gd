@@ -40,7 +40,7 @@ func _rec(key: Vector2i, def: int, pos: Vector2, step: float, radius: float, age
 	return PackedFloat32Array([key.x, key.y, def, 0, pos.x, pos.y, pos.x - step, pos.y, radius, 40 - age, age, 0, 0.0, 0])
 
 
-## Plays one whole shot: the windup, `flight` ticks at `step` px from 40 px ahead, a hit. Calls
+## Plays one whole shot: the windup, `flight` ticks at `step` px from 20 px ahead, a hit. Calls
 ## `each` after every tick with the tick; returns the tick it ended on.
 func _shoot(fx, el: String, n: int, tick: int, w: int, flight: int, splash: float, each := Callable()) -> int:
 	var action := "%s_ranged_%d" % [el, n]
@@ -55,16 +55,16 @@ func _shoot(fx, el: String, n: int, tick: int, w: int, flight: int, splash: floa
 		var p := _player(action, w, tick) if a < 10 else _player()
 		if a == 0:
 			p.spawned = {key: {"action": tick, "parent": Vector2i(-1, -1), "mine": true}}
-		fx.update(_rec(key, def, AT + Vector2(40 + step * a, 0), step, 18.0, a), NAMES, p, float(tick + w + a))
+		fx.update(_rec(key, def, AT + Vector2(20 + step * a, 0), step, 18.0, a), NAMES, p, float(tick + w + a))
 		if each.is_valid():
 			each.call(tick + w + a)
 	var end := tick + w + flight
 	var last := _player()
-	last.ended = {key: {"reason": 1, "pos": AT + Vector2(40 + step * flight, 0)}}
+	last.ended = {key: {"reason": 1, "pos": AT + Vector2(20 + step * flight, 0)}}
 	var burst := PackedFloat32Array()
 	if splash > 0.0:
 		last.spawned = {Vector2i(90, tick): {"action": -1, "parent": key, "mine": false}}
-		burst = _rec(Vector2i(90, tick), FIRST[el] + 2, AT + Vector2(40 + step * flight, 0), 0.0, splash, 0)
+		burst = _rec(Vector2i(90, tick), FIRST[el] + 2, AT + Vector2(20 + step * flight, 0), 0.0, splash, 0)
 	fx.update(burst, NAMES, last, float(end))
 	if each.is_valid():
 		each.call(end)
@@ -84,7 +84,7 @@ func _check_tracker() -> void:
 	var end := _shoot(fx, "fire", 3, 200, 16, 20, 70.0)
 	var s: Dictionary = fx.shots.values()[0]
 	_expect(s.n == 3 and s.ended == float(end) and s.hit, "the shot ended on the core's tick (%s)" % s)
-	_expect(s.pos.distance_to(AT + Vector2(220, 0)) < 0.01, "at the core's end position (%s)" % s.pos)
+	_expect(s.pos.distance_to(AT + Vector2(200, 0)) < 0.01, "at the core's end position (%s)" % s.pos)
 	_expect(is_equal_approx(s.splash, 70.0), "with its burst's radius (%s)" % s.splash)
 	_expect(s.from.distance_to(AT + Vector2(fx.HAND, 0)) < 0.01, "from the hand (%s)" % s.from)
 	_expect(fx.count() == 1 and fx.dissipating() == 1, "it dissipates")
@@ -125,7 +125,7 @@ func _check_earth() -> void:
 	_expect(seen.most == 3, "three stones (%d)" % seen.most)
 	_expect(seen.off < 1.0, "the thrown stone is on its record (%.2f px off)" % seen.off)
 	_expect(fx.ring.filter(func(r): return r >= 0.0).size() == 2, "two still orbit")
-	_expect(fx._marks.any(func(m): return m.wave == 56.0 and m.at.distance_to(AT + Vector2(40 + 18 * 12, 0)) < 0.01), "it shatters at the core's end, 56 px wide")
+	_expect(fx._marks.any(func(m): return m.wave == 56.0 and m.at.distance_to(AT + Vector2(20 + 18 * 12, 0)) < 0.01), "it shatters at the core's end, 56 px wide")
 	var held: Transform3D = fx._nodes[0].transform
 	fx.update(PackedFloat32Array(), NAMES, _player(), float(end))
 	_expect(fx._nodes[0].transform == held, "a pause holds it")

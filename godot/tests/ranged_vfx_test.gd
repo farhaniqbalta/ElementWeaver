@@ -6,6 +6,8 @@ extends SceneTree
 ##    the burst's radius; the rest crumble when the combo stops; a pause holds everything.
 ## 3. Air: wind gathers during the cast, the stream rides its record, the ring spreads to the burst's
 ##    radius, a pause holds the wind, and it all dies away.
+## 4. Water: water gathers in the palm, the stream's head is on the record and its tail in the hand, the
+##    crown, ring and puddle are where the core ended it, as wide as the burst; then it is all gone.
 
 const SHOTS := "res://vfx/ranged/shots.gd"
 const NAMES := {0: "fire_shot", 1: "fire_shot_big", 2: "fire_shot_burst", 3: "water_shot", 4: "water_shot_big", 5: "water_shot_burst",
@@ -21,7 +23,8 @@ func _initialize() -> void:
 	_check_tracker()
 	_check_earth()
 	_check_air()
-	_expect(done == 3, "every check ran (%d)" % done)
+	_check_water()
+	_expect(done == 4, "every check ran (%d)" % done)
 	print("RANGED VFX %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -40,6 +43,7 @@ func _player(action := "", t := 0, serial := -1) -> Dictionary:
 
 ## One phenomena record (snapshot v9, stride 14) moving `step` px a tick along +X.
 func _rec(key: Vector2i, def: int, pos: Vector2, step: float, radius: float, age: float) -> PackedFloat32Array:
+	step = step if age > 0 else 0.0 # a new shot has not moved yet, as in the core
 	return PackedFloat32Array([key.x, key.y, def, 0, pos.x, pos.y, pos.x - step, pos.y, radius, 40 - age, age, 0, 0.0, 0])
 
 
@@ -188,4 +192,43 @@ func _check_air() -> void:
 	fx.reset()
 	_expect(fx.count() == 0, "reset clears Air")
 	holder.free()
+	done += 1
+
+
+func _check_water() -> void:
+	var fx = load("res://vfx/ranged/water_shots.gd").new()
+	root.add_child(fx)
+	var seen := {"ball": false, "off": 0.0, "tail": 0.0, "crown": false, "ring": 0.0, "body": 0.0}
+	var watch := func(tick: int) -> void:
+		seen.ball = seen.ball or fx._ball.stream.visible
+		for i in fx.shots.size():
+			var s: Dictionary = fx.shots.values()[i]
+			var set: Dictionary = fx._sets[i]
+			var p: ShaderMaterial = set.stream.material_override
+			if s.ended < 0.0:
+				seen.body = maxf(seen.body, (p.get_shader_parameter("head") - p.get_shader_parameter("tail")) * 64.0 if set.stream.visible else 0.0)
+			if s.ended < 0.0 and set.stream.visible:
+				var tip: Vector3 = set.stream.transform * Vector3(p.get_shader_parameter("head"), 0, 0)
+				seen.off = maxf(seen.off, Vector2(tip.x, tip.z).distance_to(s.pos / 64.0) * 64.0)
+				if s.travelled < s.lag * s.step:
+					seen.tail = maxf(seen.tail, p.get_shader_parameter("tail"))
+			if s.hit and set.crown.visible:
+				seen.crown = set.crown.global_position.distance_to(Vector3(s.pos.x, 0, s.pos.y) / 64.0) < 0.01
+				var ring: Vector4 = set.floor.material_override.get_shader_parameter("ring")
+				seen.ring = maxf(seen.ring, ring.z * 64.0)
+	var end := _shoot(fx, "water", 3, 100, 16, 30, 70.0, watch)
+	for t in 40:
+		fx.update(PackedFloat32Array(), NAMES, _player(), float(end + 1 + t))
+		watch.call(end + 1 + t)
+	_expect(seen.ball, "water gathers in the palm")
+	_expect(seen.off < 0.5, "the stream's head is on its record (%.2f px off)" % seen.off)
+	_expect(seen.tail == 0.0, "its tail stays in the hand until it has flowed out (%.2f)" % seen.tail)
+	_expect(seen.body > 150.0, "the torrent's body is drawn, about 290 px long (%.0f px)" % seen.body)
+	_expect(seen.crown, "the crown is on the core's end")
+	_expect(seen.ring > 60.0 and seen.ring <= 70.0, "the ring opens to the 70 px burst (%.0f px)" % seen.ring)
+	for t in 60:
+		fx.update(PackedFloat32Array(), NAMES, _player(), float(end + 41 + t))
+	_expect(fx.count() == 0 and fx._sets.all(func(set): return not set.stream.visible and not set.floor.visible), "it is all gone (%d)" % fx.count())
+	fx.reset()
+	fx.free()
 	done += 1

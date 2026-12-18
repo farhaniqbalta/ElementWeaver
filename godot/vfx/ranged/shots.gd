@@ -48,6 +48,8 @@ func update(records: PackedFloat32Array, names: Dictionary, player: Dictionary, 
 				"born": floorf(tick) - age, "ended": -1.0, "hit": false, "splash": 0.0}
 			_place(shots[key], pos)
 			_fired(shots[key])
+		if shots[key].step == 0.0: # its first record may be before it moved
+			shots[key].step = pos.distance_to(prev)
 		_place(shots[key], prev.lerp(pos, frac))
 	for key in shots.keys():
 		var s: Dictionary = shots[key]

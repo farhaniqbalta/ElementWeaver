@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 const SHIPPED: &str = include_str!("../../../packs/gameplay/elemental/pack.json");
-const TICKS: u64 = 3600;
+const TICKS: u64 = 7200; // M6.5: enemies have 4x the health, so a carrier takes longer to drop its orb
 const SEED: u32 = 42;
 /// (press period, ticks held) per hold mode: Heavy needs >= 12 held ticks.
 const HOLDS: [(u64, u64); 2] = [(60, 40), (120, 100)];

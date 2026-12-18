@@ -77,6 +77,10 @@ var joy_vec := Vector2.ZERO
 var joy := Joy.new()
 
 var label := Label.new()
+var dev_box := HFlowContainer.new() # the dev toolbar (M6.5: hidden unless Settings > Dev tools)
+var settings_box := HBoxContainer.new()
+var settings_button: Button
+var dev_button: Button
 var pad := preload("res://action_pad.gd").new()
 # Water 08 lab effect over the player's Water combo (presentation only); off with
 # the user arg --no-water-vfx.
@@ -336,6 +340,7 @@ func _ready() -> void:
 	add_child(feedback)
 	feedback.setup(sim, camera, pad)
 	feedback.shake_scale = _load_setting("shake_scale", 1.0)
+	_set_dev_tools(_load_setting("dev_tools", 0.0) > 0.0)
 	_update_shake_button()
 	# A test script (-s) starts from the default, whatever this machine has saved.
 	set_simple(get_tree().get_script() != null or _load_setting("simple_attack", 1.0) > 0.0)
@@ -392,10 +397,22 @@ func _build_ui() -> void:
 	label.position = Vector2(16, TOOLBAR_BOTTOM + 8)
 	label.add_theme_font_size_override("font_size", 18)
 	ui.add_child(label)
-	var box := HFlowContainer.new() # wraps: the dev toolbar is wider than the screen
-	box.position = Vector2(16, 12)
+	# M6.5: players see the element chooser and Settings; the dev tools sit behind Settings > Dev tools.
+	var bar := VBoxContainer.new()
+	bar.position = Vector2(16, 12)
+	ui.add_child(bar)
+	var top := HBoxContainer.new()
+	bar.add_child(top)
+	pair_button = _button(top, "Pair: Fire/Water", _cycle_pair)
+	settings_button = _button(top, "Settings", func() -> void: settings_box.visible = not settings_box.visible)
+	settings_box.visible = false
+	top.add_child(settings_box)
+	shake_button = _button(settings_box, "Shake", _cycle_shake)
+	simple_button = _button(settings_box, "Simple: on", _toggle_simple)
+	dev_button = _button(settings_box, "Dev tools: off", func() -> void: _set_dev_tools(not dev_box.visible, true))
+	var box := dev_box # wraps: the dev toolbar is wider than the screen
 	box.custom_minimum_size.x = get_viewport_rect().size.x - 32.0
-	ui.add_child(box)
+	bar.add_child(box)
 	for f in fixtures:
 		_button(box, f.trim_prefix("bench_").capitalize(), _start_fixture.bind(f))
 	pressure_button = _button(box, "Pressure: default", _cycle_pressure)
@@ -405,9 +422,6 @@ func _build_ui() -> void:
 	_button(box, "Spawns", func() -> void: show_spawns = not show_spawns)
 	select_button = _button(box, "Select: S1", _cycle_select)
 	hold_button = _button(box, "Hold: Heavy", _cycle_hold)
-	shake_button = _button(box, "Shake", _cycle_shake)
-	simple_button = _button(box, "Simple: on", _toggle_simple)
-	pair_button = _button(box, "Pair: Fire/Water", _cycle_pair)
 	_button(box, "Bench", _start_bench)
 	for spec in [["Dummy", _spawn_dummy], ["Pulse", _pulse]]:
 		var b := _button(box, spec[0], spec[1])
@@ -430,6 +444,15 @@ func _build_ui() -> void:
 	v.add_child(row)
 	end_panel.add_child(v)
 	ui.add_child(end_panel)
+
+
+## Shows or hides the dev toolbar and the debug text; save: remember it (the Settings toggle).
+func _set_dev_tools(on: bool, save := false) -> void:
+	dev_box.visible = on
+	label.visible = on
+	dev_button.text = "Dev tools: on" if on else "Dev tools: off"
+	if save:
+		_save_setting("dev_tools", 1.0 if on else 0.0)
 
 
 func _button(parent: Control, text: String, cb: Callable) -> Button:
@@ -951,7 +974,8 @@ func _process(delta: float) -> void:
 	joy.origin = joy_origin
 	joy.vec = joy_vec
 	joy.queue_redraw()
-	_update_label()
+	if label.visible: # the debug text: built only with the dev tools on
+		_update_label()
 
 
 func _update_label() -> void:

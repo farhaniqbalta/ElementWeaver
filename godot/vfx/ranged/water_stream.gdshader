@@ -20,8 +20,9 @@ vec3 centre(float u) {
 		return vec3(x, lift, 0.0);
 	}
 	float y = mix(lift, 0.32, smoothstep(0.0, 2.5, x));
-	// the body swings to one side and back, on a path fixed to the ground; the head and the hand stay on the line
-	float z = bow * sin(3.14159 * x / 2.6) * smoothstep(0.0, 0.8, head - x) * smoothstep(0.0, 0.5, x);
+	// one horizontal arc from the hand to the head (the approved look), not a wave: the hand and the head stay on the line
+	float k = clamp(x / max(head, 0.001), 0.0, 1.0);
+	float z = bow * 4.0 * k * (1.0 - k) * min(head / 2.6, 1.0);
 	return vec3(x, y, z);
 }
 

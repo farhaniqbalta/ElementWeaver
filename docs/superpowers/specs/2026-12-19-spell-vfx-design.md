@@ -22,45 +22,46 @@ The lab repo is `/Users/user/VSCode/Projects/ElementWeaver-Visual-Experiment` at
    - **impact and aftermath:** at the fly field's end;
    - **Void:** its whole life follows the `void` field's age (0 → 174) and its collapse burst.
 2. The placeholder discs are hidden while the effect draws: `void`, `water_sphere_fly_*`, `lightning_fly_*`, and `scorch_*`, since the javelin draws its own scorch.
-3. Screen moments as approved: the freezes, impact frames, white flash, darkening, Void's lens bend and the camera zoom.
+3. **The puddle (owner: 2a).** Water 22's laid-down sheet plays as the splash settles, then fades into the game's own wet-ground look. Water Sphere's landing spawns a real `wet_ground` field, and that look is drawn where that field is. So what you see always matches the puddle that reacts.
+4. Screen moments as approved: the freezes, impact frames, white flash, darkening, Void's lens bend and the camera zoom.
    - Each is a feel setting with the approved look as the default (owner preference: configurable, with defaults).
    - A freeze briefly holds the whole game, the simulation included, so the picture and play stay in step.
    - A freeze must not drop held input. `set_paused` sends ClearInput, which now cancels a charge; the freeze must not use it.
-4. Camera shake goes through the existing trauma path (`feedback.trauma`), like the fusions.
-5. The caster's pose comes from the existing hero poses (`godot/character/hero_pose.gd`), keyed by the new action names.
-6. Cost: each effect stays within the 2 ms script budget per frame on the Mac (the M6.4f budget), and on the iPad at the PR.
+5. Camera shake goes through the existing trauma path (`feedback.trauma`), like the fusions.
+6. The caster's pose comes from the existing hero poses (`godot/character/hero_pose.gd`), keyed by the new action names.
+7. Cost (owner: 1a): the effects are ported as approved, with no cut in counts or look. Then the hot paths that go over the 2 ms script budget on the Mac are sped up: packed arrays, MultiMesh, or the GPU. The iPad check at the PR is "no frame drop", and any effect that drops frames there gets the same treatment.
 
 ## Non-goals
 
 - The lab's enemy reactions: being swallowed and shrinking, tumbling, lying on their backs, being electrocuted. The core moves the enemies and the jelly layer draws them; Void's pull already drags them in.
 - New caster animation or a rig.
-- Changing any spell's gameplay numbers or timings. The effect follows the game; where the lab's timing differs, the game wins (below).
+- Changing damage or knockback. Timings change to the lab's (below).
 - Effects for the old moves, and any new spells.
 
 ## Anti-goals
 
 - The effect and the game disagreeing: a landing drawn somewhere other than the burst, or a charge level shown that wasn't reached.
+- A Void that looks less than the lab's.
 - A freeze that eats or cancels the player's held input.
 - A frame-rate drop on the iPad from the full-screen passes.
 
-## Where the lab and the game differ (the game wins)
+## Timing: the lab's wins (owner)
 
-- **Void:**
-  - the lab's cast is 26 ticks, the game's windup 10;
-  - the void lives 174 ticks in both;
-  - the lab's crush is 12 ticks and then the clap; the game's burst fires on the field's last tick (emit at 173), so the crush plays into the burst.
-- **Water Sphere:**
-  - levels at 0, 90 and 180 ticks (same as the lab);
-  - the game's flight is 36 ticks (the fly field's life), so the lab's arc is fitted to that;
-  - the ball starts at the caster and lands at the fly field's position.
-- **Lightning:**
-  - levels at 0 (a tap), 120 and 180 in the game, against 60, 120 and 190 in the lab;
-  - the game's level action has a 4-tick windup against the lab's 10-tick wind-up;
-  - the flight is 10 ticks in the game, 9 to 11 in the lab.
-- **Scale:** the lab works in metres (Air 12 and Lightning 06 at 100 px a unit, Water 22 at 64 px a unit). The ring and strike radii must match the game's burst radii:
-  - Water Sphere 85, 130 and 180 px;
-  - Lightning 110, 160 and 210 px;
-  - Void's pull 192 px.
+Owner: "I like the void a lot, so make sure the vfx is close, and the charging levels is curated, so make sure the timing is close too."
+
+So where M6.5a's numbers differ from the lab's, the pack data changes to the lab's. The effect then plays the lab's timeline unchanged, driven by the game's state. A tap still casts Lv 1.
+
+| Spell | M6.5a | M6.5b (lab) |
+|---|---|---|
+| Void | windup 10; field 174 ticks, burst on its last tick (173) | windup 26 (the lab's cast); field 186 ticks: draw 174, then the 12-tick crush; burst at 185 (the thunderclap, lab tick 212) |
+| Water Sphere | levels at 0 / 90 / 180; flight 36 every level; ring 85 / 130 / 180 px | levels at 0 / 90 / 180 (unchanged); flight 38 / 46 / 56 (one fly field per level); ring 85 / 135 / 180 px |
+| Lightning | levels at 0 / 120 / 180; throw windup 4; flight 10; strike 110 / 160 / 210 px | levels at 0 / 120 / 190 (the javelin is drawn reaching Lv 1 at 60, as in the lab; a tap still casts Lv 1); throw windup 10 (the lab's wind-up); flight 11 / 10 / 9; strike 109 / 160 / 218 px (lab 1.7 / 2.5 / 3.4 m at 64 px) |
+
+Each spell's damage and knockback stay as they are. Lightning Lv 3's knockback stays under the wall-tunnelling limit (860). The core's spell tests follow the new numbers.
+
+The freezes (Void 10 ticks at the crush; Water 3 / 5 / 8 and Lightning 3 / 5 / 12 at impact) hold the whole game while "Big hits" is on, as in the lab.
+
+**Void is the owner's favourite.** Its port is the closest of the three, beat for beat with the lab's clip. Any cut in it is the owner's to approve.
 
 ## Approach
 

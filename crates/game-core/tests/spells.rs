@@ -537,3 +537,85 @@ fn hold_validated() {
         assert!(Pack::from_json(&json.to_string()).is_err(), "{hold} must be refused");
     }
 }
+
+// ---------------------------------------------------------------- M6.5d: the five new spells
+
+/// The player with `action` on control, swarms where asked.
+fn new_spell_world(action: &str) -> (World, EntityId) {
+    let (mut w, p) = world_with(&["fire", "water"]);
+    equip(&mut w, p, "control", action);
+    steps(&mut w, 1);
+    (w, p)
+}
+
+fn emit_starts(w: &World, field: &str) -> Vec<u32> {
+    let d = w.pack().phenomenon_def(w.pack().phenomenon(field).unwrap()).unwrap();
+    d.emit.iter().map(|e| e.start).collect()
+}
+
+#[test]
+fn new_spells_lab_timings() {
+    let (w, _) = new_spell_world("void");
+    let pack = w.pack();
+    let windup = |a: &str| pack.action_def(pack.action(a).unwrap()).unwrap().windup;
+    let cooldown = |a: &str| pack.action_def(pack.action(a).unwrap()).unwrap().cooldown;
+    let life = |f: &str| pack.phenomenon_def(pack.phenomenon(f).unwrap()).unwrap().lifetime;
+    // Absolute Zero: the slam at 44, the shatter 144 later, held to the end of the snow (444).
+    assert_eq!((windup("absolute_zero"), cooldown("absolute_zero")), (44, 900));
+    assert_eq!(life("absolute_zero"), 444);
+    assert!(emit_starts(&w, "absolute_zero").contains(&144));
+    let hold = pack.phenomenon_def(pack.phenomenon("absolute_zero").unwrap()).unwrap().hold.unwrap();
+    assert_eq!((hold.until, hold.spread, hold.radius), (444, 50, 1280.0));
+    // Pressure Beam: ignition at 92, the eruption 96 later (188).
+    assert_eq!((windup("pressure_beam"), cooldown("pressure_beam")), (92, 600));
+    assert!(emit_starts(&w, "pressure_beam_line").contains(&96));
+    // Fire Meteor: 34 + 166 = the lab's BOOM at 200.
+    assert_eq!((windup("fire_meteor"), cooldown("fire_meteor")), (34, 720));
+    assert!(emit_starts(&w, "fire_meteor_fall").contains(&166));
+    // Star Pillar: 58 + 134 = the lab's ERUPT at 192.
+    assert_eq!((windup("star_pillar"), cooldown("star_pillar")), (58, 600));
+    assert!(emit_starts(&w, "star_pillar_star").contains(&134));
+    // Gathering Boulder: hitch 12 then a fall of 12.
+    assert_eq!(cooldown("boulder"), 480);
+    for n in 1..=3 {
+        assert_eq!(windup(&format!("boulder_{n}")), 12);
+        assert!(emit_starts(&w, &format!("boulder_drop_{n}")).contains(&12));
+    }
+}
+
+#[test]
+fn meteor_lands_at_200() {
+    let (mut w, p) = new_spell_world("fire_meteor");
+    let s = swarm(&mut w, 200.0, 0.0);
+    let full = hp(&w, s);
+    cast_at(&mut w, p, "control", 200.0, 420.0);
+    steps(&mut w, 198);
+    assert_eq!(hp(&w, s), full, "nothing before the strike");
+    steps(&mut w, 4);
+    assert!(hp(&w, s) <= full - 70 || hp(&w, s) <= 0, "the meteor lands about tick 200");
+}
+
+#[test]
+fn boulder_hold_190_casts_level_3() {
+    let (mut w, p) = new_spell_world("boulder");
+    press_at(&mut w, p, "control", Vec2::new(0.5, 0.0));
+    steps(&mut w, 195);
+    release(&mut w, p, "control");
+    assert!(starts(&mut w, p, 3).contains(&"boulder_3".to_string()));
+}
+
+#[test]
+fn absolute_zero_holds_and_shatters() {
+    let (mut w, p) = new_spell_world("absolute_zero");
+    let s = swarm(&mut w, 300.0, 0.0);
+    let full = hp(&w, s);
+    press(&mut w, p, "control");
+    release(&mut w, p, "control");
+    steps(&mut w, 44 + 20); // the ice reaches 300 px about 12 ticks after the slam
+    let at = pos(&w, s);
+    steps(&mut w, 100);
+    assert_eq!(pos(&w, s), at, "held in the ice");
+    assert_eq!(hp(&w, s), full, "no damage before the shatter");
+    steps(&mut w, 30); // past 44 + 144
+    assert_eq!(hp(&w, s), full - 30, "the shatter");
+}

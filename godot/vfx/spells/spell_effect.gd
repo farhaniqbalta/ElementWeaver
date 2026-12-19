@@ -5,7 +5,7 @@ extends Node3D
 ## The state `s`:
 ##   tick: game ticks plus the frame's fraction (held during a freeze); raw: real ticks (60 a second,
 ##       running through a freeze: impact frames and flashes count these);
-##   caster (px), aim (unit): the player now;
+##   caster (px), aim (unit), aim_point (px): the player now (aim_point: where a point aim lands);
 ##   action, t: the player's action and its ticks while it is this cast's (charge or level action), else "";
 ##   level: the level cast (1-3), 0 before the release (and for a spell with no levels);
 ##   field: the landing field {pos (px), age (ticks), remaining}, {} before it spawns; after it ends, its

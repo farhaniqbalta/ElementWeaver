@@ -10,6 +10,7 @@ const BASE := preload("res://vfx/spells/spell_effect.gd")
 const EFFECTS := { # spell (its first action) -> effect script
 	"void": preload("res://vfx/spells/void.gd"),
 	"water_sphere": preload("res://vfx/spells/sphere.gd"),
+	"lightning": preload("res://vfx/spells/javelin.gd"),
 }
 const LENS := ["centre", "core", "lens", "pinch", "reach", "rim", "heat", "ring", "ring_amp"] # from one effect
 const POST := ["focus", "tint", "lines", "clear", "seed", "vignette"]
@@ -54,7 +55,8 @@ func update(records: PackedFloat32Array, names: Dictionary, player: Dictionary, 
 			e.cancelled = true # the charge or the cast ended with no landing
 			e.fx.cancel()
 		e.last = tick
-		var s := {"tick": tick, "raw": raw, "caster": player.pos, "aim": player.aim, "action": player.action if mine else "",
+		var s := {"tick": tick, "raw": raw, "caster": player.pos, "aim": player.aim,
+			"aim_point": player.get("aim_point", player.pos + player.aim * 410.0), "action": player.action if mine else "",
 			"t": float(player.t) + frac if mine else 0.0, "level": e.level, "field": e.field, "field_gone": e.gone,
 			"enemies": enemies, "big": big}
 		var t0 := Time.get_ticks_usec()

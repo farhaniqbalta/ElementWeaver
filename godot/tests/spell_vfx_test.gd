@@ -11,6 +11,10 @@ extends SceneTree
 ##    thresholds with the lab's drop counts; it flies from the caster to where its fly field is (not the aim);
 ##    the landing freezes 3 / 5 / 8 ticks (Big hits) and its wave runs out to the burst's radius; a cancelled
 ##    charge throws nothing and goes.
+## 4. Lightning (Lightning 06): the javelin grows through the lab's levels (drawn at 60 / 120 / 190 ticks of the
+##    hold) to the lab's lengths; it strikes where its fly field is, with a ground bolt to each enemy inside the
+##    strike radius; freezes 3 / 5 / 12 (Big hits), impact frames at Lv 3 only; ends AFTER ticks later. With a
+##    Void at once, the driver keeps the darkest of each and the longest freeze.
 
 const DRIVER := preload("res://vfx/spells/spell_fx.gd")
 const STUB := preload("res://tests/spell_stub.gd")
@@ -18,6 +22,7 @@ const NEUTRAL: Dictionary = preload("res://vfx/spells/spell_effect.gd").NEUTRAL
 const NAMES := {0: "void", 1: "water_sphere_fly_2", 2: "wet_ground"}
 const VOID := preload("res://vfx/spells/void.gd")
 const SPHERE := preload("res://vfx/spells/sphere.gd")
+const JAVELIN := preload("res://vfx/spells/javelin.gd")
 var ok := true
 var done := 0 # checks that ran to their end: a script error only leaves its function
 
@@ -27,7 +32,8 @@ func _initialize() -> void:
 	_check_driver()
 	_check_void()
 	_check_sphere()
-	_expect(done == 3, "every check ran (%d)" % done)
+	_check_javelin()
+	_expect(done == 4, "every check ran (%d)" % done)
 	print("SPELL VFX %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -290,4 +296,95 @@ func _check_sphere() -> void:
 		_expect(fx.wave_px() == 0.0, "a cancelled charge makes no wave")
 	_expect(fx.finished() and gone_at <= 220.0, "a cancelled charge goes within 60 ticks (%s)" % (gone_at - 160.0))
 	view.free()
+	done += 1
+
+
+static func _bolt_s(tick: float, raw: float, action: String, t: float, level: int, field: Dictionary, gone := -1.0, big := true,
+		enemies := PackedVector2Array()) -> Dictionary:
+	return {"tick": tick, "raw": raw, "caster": Vector2.ZERO, "aim": Vector2.RIGHT, "action": action, "t": t, "level": level,
+		"field": field, "field_gone": gone, "enemies": enemies, "big": big}
+
+
+## Charges to `level`, throws at `target` and strikes; returns [effect, freeze asked, impact frames seen, landing tick].
+func _javelin_cast(view: Node, level: int, target: Vector2, enemies: PackedVector2Array, big := true) -> Array:
+	var fx: Node3D = JAVELIN.new()
+	view.add_child(fx)
+	var hold: float = [5.0, 120.0, 190.0][level - 1]
+	for t in range(0, int(hold) + 1):
+		fx.update(_bolt_s(100.0 + t, 100.0 + t, "lightning", t, 0, {}))
+	var tick := 100.0 + hold
+	for t in 10:
+		fx.update(_bolt_s(tick + t, tick + t, "lightning_%d" % level, t, level, {}))
+	tick += 10.0
+	var flight: float = [11.0, 10.0, 9.0][level - 1]
+	for age in range(0, int(flight)):
+		fx.update(_bolt_s(tick + age, tick + age, "", 0, level, {"pos": target, "age": float(age), "remaining": flight - age}))
+	var hit := tick + flight
+	fx.update(_bolt_s(hit, hit, "", 0, level, {"pos": target, "age": flight, "remaining": 0.0}, hit, big, enemies))
+	var freeze: float = fx.freeze
+	var inverted := false
+	for f in range(1, 13): # the freeze: the game's clock holds, raw runs
+		fx.update(_bolt_s(hit, hit + f, "", 0, level, {"pos": target, "age": flight, "remaining": 0.0}, hit, big, enemies))
+		inverted = inverted or fx.screen.impact > 0.0
+	return [fx, freeze, inverted, hit]
+
+
+func _check_javelin() -> void:
+	var view := _stage()
+	var fx: Node3D = JAVELIN.new()
+	view.add_child(fx)
+	var want := {59: [0, -1.0], 60: [1, 1.1], 119: [1, -1.0], 120: [2, 1.7], 189: [2, -1.0], 190: [3, 2.5]}
+	for t in range(0, 200):
+		fx.update(_bolt_s(100.0 + t, 100.0 + t, "lightning", t, 0, {}))
+		if want.has(t):
+			_expect(fx.level_drawn() == want[t][0], "hold %d: Lv %d drawn (%d)" % [t, want[t][0], fx.level_drawn()])
+			if want[t][1] > 0.0:
+				_expect(absf(fx.length_now() - want[t][1]) < 0.02, "hold %d: the lab's %s m javelin (%s)" % [t, want[t][1], fx.length_now()])
+	fx.free()
+	# it strikes its field, a bolt to each enemy inside the radius; freezes by level; impact frames only at Lv 3
+	var target := Vector2(380, 50)
+	var crowd := PackedVector2Array([target + Vector2(60, 0), target + Vector2(0, 130), target + Vector2(-190, 0), target + Vector2(260, 0)])
+	for level in [1, 2, 3]:
+		var run := _javelin_cast(view, level, target, crowd)
+		fx = run[0]
+		var inside: int = [1, 2, 3][level - 1] # radius 109 / 160 / 218 px; enemies at 60, 130, 190 and 260 px
+		_expect(fx.zapped_count() == inside, "Lv %d: a ground bolt to each of the %d enemies inside its radius (%d)" % [level, inside, fx.zapped_count()])
+		var at: Vector3 = fx.strike_position()
+		_expect(Vector2(at.x, at.z).distance_to(target / 64.0) < 0.05, "Lv %d strikes its field (%s)" % [level, Vector2(at.x, at.z) * 64.0])
+		_expect(run[1] == [3.0, 5.0, 12.0][level - 1], "Lv %d: a %s-tick freeze (%s)" % [level, [3, 5, 12][level - 1], run[1]])
+		_expect(run[2] == (level == 3), "Lv %d: impact frames %s" % [level, "only at Lv 3" if level == 3 else "none"])
+		var t: float = run[3]
+		while not fx.finished() and t < run[3] + 400.0:
+			t += 1.0
+			fx.update(_bolt_s(t, t + 12.0, "", 0, level, {"pos": target, "age": 20.0, "remaining": 0.0}, run[3]))
+		_expect(fx.finished() and absf(t - run[3] - 210.0) <= 2.0, "Lv %d ends 210 ticks after the strike (%s)" % [level, t - run[3]])
+		fx.free()
+	var off := _javelin_cast(view, 3, target, crowd, false)
+	_expect(off[1] == 0.0 and not off[2] and off[0].screen.zoom == 1.0, "Big hits off: no freeze, impact frames or zoom")
+	off[0].free()
+	# a cancelled charge fizzles out
+	fx = JAVELIN.new()
+	view.add_child(fx)
+	for t in range(0, 80):
+		fx.update(_bolt_s(100.0 + t, 100.0 + t, "lightning", t, 0, {}))
+	fx.cancel()
+	var gone_at := 180.0
+	while not fx.finished() and gone_at < 300.0:
+		gone_at += 1.0
+		fx.update(_bolt_s(gone_at, gone_at, "", 0, 0, {}))
+	_expect(fx.finished() and gone_at <= 240.0, "a cancelled charge fizzles out within 60 ticks (%s)" % (gone_at - 180.0))
+	view.free()
+	# with a Void at once: the darkest of each and the longest freeze
+	var d := _driver()
+	d.effects = DRIVER.EFFECTS
+	var hole := _rec(1, 0, Vector2(0, 300), 0)
+	d.update(hole, NAMES, _player("void", 40, 27), {Vector2i(1, 0): {"action": 40}}, {}, PackedVector2Array(), 1000.0, 1000.0, true)
+	for t in range(0, 130):
+		hole = _rec(1, 0, Vector2(0, 300), 1.0 + t)
+		d.update(hole, NAMES, _player("lightning", 41, t), {}, {}, PackedVector2Array(), 1001.0 + t, 1001.0 + t, true)
+	_expect(d.count() == 2, "a Void and a javelin at once (%d)" % d.count())
+	var void_dark: float = d.live[0].fx.screen.dark
+	var bolt_dark: float = d.live[1].fx.screen.p_dark
+	_expect(void_dark > 0.5 and bolt_dark > 0.1 and is_equal_approx(d.screen.dark, void_dark) and is_equal_approx(d.screen.p_dark, bolt_dark), "both darken the frame (%s, %s)" % [d.screen.dark, d.screen.p_dark])
+	d.free()
 	done += 1

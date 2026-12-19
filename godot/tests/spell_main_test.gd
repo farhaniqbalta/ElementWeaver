@@ -5,7 +5,8 @@ extends SceneTree
 ## never drops the player's held charge; its screen numbers reach the screen pass, which hides at rest.
 ## Then each real effect by play: Void draws where its field is, bends the frame, shakes the camera, and
 ## holds the game 10 ticks at its clap. Water Sphere charged to Lv 3 through the pad flies to its field, holds the
-## game 8 ticks at the landing and leaves real wet ground.
+## game 8 ticks at the landing and leaves real wet ground. Lightning held to Lv 3 strikes its field, cuts to an
+## inverted impact frame and holds the game 12 ticks.
 
 const STUB := preload("res://tests/spell_stub.gd")
 
@@ -25,7 +26,8 @@ func _initialize() -> void:
 	await _check_freeze_and_screen()
 	await _check_void()
 	await _check_sphere()
-	_expect(done == 3, "every check ran (%d)" % done)
+	await _check_lightning()
+	_expect(done == 4, "every check ran (%d)" % done)
 	print("SPELL MAIN %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -147,6 +149,37 @@ func _check_sphere() -> void:
 		wet = wet or _has_field("wet_ground")
 	_expect(held >= 7 and held <= 9, "the landing holds the game 8 ticks (%d frames held)" % held)
 	_expect(wet, "the landing leaves real wet ground")
+	main.big_hits = false
+	done += 1
+
+
+func _check_lightning() -> void:
+	main._stop()
+	await _frames(3)
+	main.big_hits = true
+	var spells = main.water_view.spells
+	var ultimate := Array(main.pad.slot_names).find("ultimate")
+	main.sim.submit_slot_press(ultimate, Vector2.RIGHT)
+	await _frames(200)
+	main.sim.submit_slot_release(ultimate)
+	for i in 30:
+		await process_frame
+		if spells.count() > 0 and spells.live[0].key != null:
+			break
+	if not _expect(spells.count() == 1 and spells.live[0].key != null, "the javelin follows its fly field"):
+		return
+	_expect(spells.live[0].fx.get_script().resource_path == "res://vfx/spells/javelin.gd" and spells.live[0].level == 3, "the effect is Lightning 06's javelin at Lv 3")
+	var held := 0
+	var inverted := false
+	for i in 60:
+		var t0: int = main.sim.tick()
+		await process_frame
+		if main.sim.tick() == t0:
+			held += 1
+		inverted = inverted or (main.screen_pass.visible and main.screen_pass.material.get_shader_parameter("impact") > 0.0)
+	_expect(held >= 11 and held <= 13, "the strike holds the game 12 ticks (%d frames held)" % held)
+	_expect(inverted, "an inverted impact frame")
+	_expect(_has_field("scorch_3") and main._vfx_hides("scorch_3"), "the game's scorch is there, under the javelin's own")
 	main.big_hits = false
 	done += 1
 

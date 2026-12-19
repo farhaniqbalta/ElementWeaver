@@ -108,7 +108,30 @@
 
 - [ ] **Step 1:** Write the tests → FAIL. **Step 2:** Implement. **Step 3:** Run `spell_book_test hero_pose_test` → OK. **Step 4:** Commit `M6.5d: new spells in the book, poses`.
 
-### Tasks 4–8: The five effects (one task each, in this order)
+### The five effects (Tasks 4–8, one each, in this order)
+
+### Task 4: Absolute Zero effect
+
+Port `ice-01-absolute-zero/zero_fx.gd` to `godot/vfx/spells/zero.gd` per the table and steps below.
+
+### Task 5: Fire Meteor effect
+
+Port `fire-23-meteor/meteor_fx.gd (look B)` to `godot/vfx/spells/meteor.gd` per the table and steps below.
+
+### Task 6: Star Pillar effect
+
+Port `fire-24-star-pillar/pillar_fx.gd (look B)` to `godot/vfx/spells/pillar.gd` per the table and steps below.
+
+### Task 7: Pressure Beam effect
+
+Port `water-23-pressure-beam/beam_fx.gd` to `godot/vfx/spells/beam.gd` per the table and steps below.
+
+### Task 8: Gathering Boulder effect
+
+Port `earth-24-gathering-boulder/boulder_fx.gd` to `godot/vfx/spells/boulder.gd` per the table and steps below.
+
+#### Shared table and steps for Tasks 4–8
+
 
 | Task | Spell | Lab file | Effect file | Its own checks in `spell_vfx_test` |
 |---|---|---|---|---|

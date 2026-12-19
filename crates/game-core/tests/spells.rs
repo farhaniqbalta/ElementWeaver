@@ -460,10 +460,14 @@ fn lightning_hold_190_casts_level_3() {
 /// The shipped pack plus a field `test_hold` that holds for `until` ticks over 600 px, spreading in 50,
 /// with a 5-damage burst at 40; and a world with the player at `AT`, the field spawned on it by the player.
 fn hold_world(until: u32, lifetime: u32) -> (World, EntityId, EntityId) {
+    hold_world_power(until, lifetime, 1.0)
+}
+
+fn hold_world_power(until: u32, lifetime: u32, power: f32) -> (World, EntityId, EntityId) {
     let mut json: serde_json::Value = serde_json::from_str(SHIPPED).unwrap();
     json["phenomena"].as_array_mut().unwrap().push(serde_json::json!({
         "id": "test_hold", "shape": { "circle": { "radius": 20 } }, "lifetime": lifetime,
-        "hold": { "until": until, "spread": 50, "radius": 600 },
+        "hold": { "until": until, "spread": 50, "radius": 600, "power": power },
         "emit": [ { "every": 1000, "start": 40, "at": [[0, 0]], "burst": { "radius": 600, "damage": 5, "impulse": 0 } } ] }));
     let pack = Arc::new(Pack::from_json(&json.to_string()).unwrap());
     let cfg = WorldConfig { width: 2000.0, height: 1400.0, ..WorldConfig::default() };
@@ -499,6 +503,18 @@ fn hold_spreads_and_holds_until() {
     let (n2, f2) = (pos(&w, near), pos(&w, far));
     steps(&mut w, 5);
     assert!(pos(&w, near) != n2 || pos(&w, far) != f2, "they move again after the hold");
+}
+
+#[test]
+fn hold_follows_the_front_curve() {
+    // power 1.3: at age 25 the radius is 600 x 0.5^1.3 = 244 px, behind a linear front (300 px).
+    let (mut w, _, _) = hold_world_power(100, 100, 1.3);
+    steps(&mut w, 24); // spawned just before the check, so they don't walk across the gap
+    let ahead = swarm(&mut w, 0.0, 275.0);
+    let behind = swarm(&mut w, 0.0, -200.0);
+    steps(&mut w, 1);
+    assert!(w.entity(behind).unwrap().hitstop > 0, "inside the curved front");
+    assert_eq!(w.entity(ahead).unwrap().hitstop, 0, "ahead of the curved front, though a linear one has passed it");
 }
 
 #[test]
@@ -560,12 +576,13 @@ fn new_spells_lab_timings() {
     let windup = |a: &str| pack.action_def(pack.action(a).unwrap()).unwrap().windup;
     let cooldown = |a: &str| pack.action_def(pack.action(a).unwrap()).unwrap().cooldown;
     let life = |f: &str| pack.phenomenon_def(pack.phenomenon(f).unwrap()).unwrap().lifetime;
-    // Absolute Zero: the slam at 44, the shatter 144 later, held to the end of the snow (444).
+    // Absolute Zero (lab ticks from the cast): the slam at 44, the shatter at 144, the snow to 444; the field
+    // spawns at the slam, so the shatter is at field age 100 and the hold ends at 400. The front runs as the lab's.
     assert_eq!((windup("absolute_zero"), cooldown("absolute_zero")), (44, 900));
-    assert_eq!(life("absolute_zero"), 444);
-    assert!(emit_starts(&w, "absolute_zero").contains(&144));
+    assert_eq!(life("absolute_zero"), 400);
+    assert!(emit_starts(&w, "absolute_zero").contains(&100));
     let hold = pack.phenomenon_def(pack.phenomenon("absolute_zero").unwrap()).unwrap().hold.unwrap();
-    assert_eq!((hold.until, hold.spread, hold.radius), (444, 50, 1280.0));
+    assert_eq!((hold.until, hold.spread, hold.radius, hold.power), (400, 50, 1280.0, 1.3));
     // Pressure Beam: ignition at 92, the eruption 96 later (188).
     assert_eq!((windup("pressure_beam"), cooldown("pressure_beam")), (92, 600));
     assert!(emit_starts(&w, "pressure_beam_line").contains(&96));
@@ -611,11 +628,11 @@ fn absolute_zero_holds_and_shatters() {
     let full = hp(&w, s);
     press(&mut w, p, "control");
     release(&mut w, p, "control");
-    steps(&mut w, 44 + 20); // the ice reaches 300 px about 12 ticks after the slam
+    steps(&mut w, 44 + 20); // the ice reaches 300 px about 16 ticks after the slam
     let at = pos(&w, s);
-    steps(&mut w, 100);
+    steps(&mut w, 60);
     assert_eq!(pos(&w, s), at, "held in the ice");
     assert_eq!(hp(&w, s), full, "no damage before the shatter");
-    steps(&mut w, 30); // past 44 + 144
+    steps(&mut w, 30); // past the lab's shatter at 144
     assert_eq!(hp(&w, s), full - 30, "the shatter");
 }

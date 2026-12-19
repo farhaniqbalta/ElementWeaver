@@ -391,6 +391,13 @@ pub struct Hold {
     pub spread: u32,
     /// px, independent of the field's shape.
     pub radius: f32,
+    /// The front's curve: radius x (age / spread)^power (Ice 01's front runs at 1.3; default 1, linear).
+    #[serde(default = "linear")]
+    pub power: f32,
+}
+
+fn linear() -> f32 {
+    1.0
 }
 
 #[derive(Deserialize)]
@@ -660,8 +667,8 @@ pub(crate) fn build_phenomena(
             if p.projectile.is_some_and(|pr| !(0.0..=90.0).contains(&pr.impulse_spread_deg)) {
                 errors.push(format!("{at}: projectile impulse_spread_deg in [0, 90]"));
             }
-            if p.hold.is_some_and(|h| h.spread == 0 || h.until > p.lifetime || !(0.0..=5000.0).contains(&h.radius)) {
-                errors.push(format!("{at}: hold needs spread > 0, until <= lifetime and radius in [0, 5000]"));
+            if p.hold.is_some_and(|h| h.spread == 0 || h.until > p.lifetime || !(0.0..=5000.0).contains(&h.radius) || !(0.25..=4.0).contains(&h.power)) {
+                errors.push(format!("{at}: hold needs spread > 0, until <= lifetime, radius in [0, 5000] and power in [0.25, 4]"));
             }
             if (p.flow_fields && p.flow <= 0.0) || p.max_per_owner > 64 {
                 errors.push(format!("{at}: flow_fields needs flow > 0; max_per_owner <= 64"));

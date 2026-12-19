@@ -403,9 +403,9 @@
     { "id": "mired", "max_speed_mul": 0.35 }
   ],
   "phenomena": [
-    { "id": "absolute_zero", "shape": { "circle": { "radius": 64 } }, "lifetime": 444,
-      "hold": { "until": 444, "spread": 50, "radius": 1280 },
-      "emit": [ { "every": 1000, "start": 144, "at": [[0, 0]], "burst": { "radius": 1024, "damage": 30 } } ] },
+    { "id": "absolute_zero", "shape": { "circle": { "radius": 64 } }, "lifetime": 400,
+      "hold": { "until": 400, "spread": 50, "radius": 1280, "power": 1.3 },
+      "emit": [ { "every": 1000, "start": 100, "at": [[0, 0]], "burst": { "radius": 1024, "damage": 30 } } ] },
     { "id": "pressure_beam_line", "shape": { "line": { "length": 614, "width": 70 } }, "lifetime": 125,
       "emit": [ { "every": 4, "start": 96, "at": [[-269, 0], [-193, 0], [-117, 0], [-41, 0], [35, 0], [111, 0], [187, 0], [263, 0]], "burst": { "radius": 109, "damage": 45, "impulse": 500 } },
                 { "every": 1000, "start": 124, "count": 4, "at": [[-230, 0], [-77, 0], [77, 0], [230, 0]], "spawn": "wet_ground" } ] },

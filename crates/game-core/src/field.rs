@@ -898,7 +898,7 @@ impl World {
                 wells.push((f.pos, f.angle, def.shape, def.pull, f.owner_team, id));
             }
             if let Some(h) = def.hold.filter(|h| f.age < h.until) {
-                let grown = (f.age as f32 / h.spread as f32).min(1.0);
+                let grown = (f.age as f32 / h.spread as f32).min(1.0).powf(h.power);
                 holds.push((f.pos, h.radius * grown, h.until - f.age, f.owner_team));
             }
         }

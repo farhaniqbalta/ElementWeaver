@@ -80,13 +80,19 @@ var label := Label.new()
 var dev_box := HFlowContainer.new() # the dev toolbar (M6.5: hidden unless Settings > Dev tools)
 var settings_box := HBoxContainer.new()
 # M6.5a spell slots: the dev Spell book equips any spell on Control, Manipulate or Ultimate.
+# M6.5c: slots first: tap a slot tile, then a spell card; old moves in a collapsed section.
 const SPELL_SLOTS := ["control", "manipulate", "ultimate"]
-const SPELL_BOOK := [["void", "Void"], ["water_sphere", "Water Sphere"], ["lightning", "Lightning"]]
+const SPELL_BOOK := [["void", "Void", "air"], ["water_sphere", "Water Sphere", "water"], ["lightning", "Lightning", "lightning"]] # action, name, element
 ## The pre-M6.5a moves (following the active element), kept for revision.
-const OLD_MOVES := [["control_placeholder", "Old Control"], ["manipulate_placeholder", "Old Manipulate"]]
+const OLD_MOVES := [["control_placeholder", "Old Control", ""], ["manipulate_placeholder", "Old Manipulate", ""]]
+const BOOK_COLORS := {"lightning": Color(1.0, 0.95, 0.45), "ice": Color(0.7, 0.9, 1.0), "": Color(0.6, 0.6, 0.6)} # beyond the pad's elements
 var spells := PackedStringArray(["void", "water_sphere", "lightning"]) # per SPELL_SLOTS
 var spell_book := PanelContainer.new()
-var book_buttons := {} # action name -> [Button x3], one per spell slot
+var book_tiles: Array[Button] = [] # one per SPELL_SLOTS
+var book_cards := {} # action -> Button
+var book_slot := 0 # the selected tile
+var old_toggle: Button
+var old_box := HFlowContainer.new()
 var settings_button: Button
 var dev_button: Button
 var pad := preload("res://action_pad.gd").new()
@@ -461,11 +467,11 @@ func _build_ui() -> void:
 	select_button = _button(box, "Select: S1", _cycle_select)
 	hold_button = _button(box, "Hold: Heavy", _cycle_hold)
 	_button(box, "Bench", _start_bench)
-	_button(box, "Spell book", func() -> void: spell_book.visible = not spell_book.visible)
+	_button(box, "Spell book", _toggle_book)
 	for spec in [["Dummy", _spawn_dummy], ["Pulse", _pulse]]:
 		var b := _button(box, spec[0], spec[1])
 		b.disabled = not sim.has_debug_commands() # compiled in only with build-bridge.sh --dev
-	_build_spell_book(bar)
+	_build_spell_book(ui)
 
 	# End panel: outcome plus three equal, unhurried choices (no timer, no score).
 	end_panel.visible = false
@@ -486,27 +492,72 @@ func _build_ui() -> void:
 	ui.add_child(end_panel)
 
 
-func _build_spell_book(parent: Control) -> void:
+func _build_spell_book(parent: Node) -> void:
 	spell_book.visible = false
+	spell_book.set_anchors_preset(Control.PRESET_CENTER)
+	spell_book.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	spell_book.grow_vertical = Control.GROW_DIRECTION_BOTH
 	parent.add_child(spell_book)
 	var rows := VBoxContainer.new()
 	spell_book.add_child(rows)
-	for entry in SPELL_BOOK + [["", "Old moves (for revision)"]] + OLD_MOVES:
-		var row := HBoxContainer.new()
-		rows.add_child(row)
-		var name := Label.new()
-		name.text = entry[1]
-		name.custom_minimum_size.x = 220.0
-		row.add_child(name)
-		if entry[0] == "":
-			continue
-		var buttons := []
-		for i in SPELL_SLOTS.size():
-			var b := _button(row, str(i + 1), _equip.bind(i, entry[0]))
-			b.toggle_mode = true
-			buttons.append(b)
-		book_buttons[entry[0]] = buttons
+	var top := HBoxContainer.new()
+	rows.add_child(top)
+	for i in SPELL_SLOTS.size():
+		var tile := _button(top, "", _select_slot.bind(i))
+		tile.toggle_mode = true
+		tile.custom_minimum_size = Vector2(220, 72)
+		book_tiles.append(tile)
+	_button(top, "Close", func() -> void: spell_book.visible = false)
+	var cards := HFlowContainer.new()
+	cards.custom_minimum_size.x = 4 * 212.0
+	rows.add_child(cards)
+	for entry in SPELL_BOOK:
+		_book_card(cards, entry)
+	old_toggle = _button(rows, "▸ Old moves (for revision)", func() -> void:
+		old_box.visible = not old_box.visible
+		old_toggle.text = ("▾" if old_box.visible else "▸") + " Old moves (for revision)")
+	old_box.visible = false
+	old_box.custom_minimum_size.x = cards.custom_minimum_size.x
+	rows.add_child(old_box)
+	for entry in OLD_MOVES:
+		_book_card(old_box, entry)
 	_refresh_book()
+
+
+func _book_card(parent: Control, entry: Array) -> void:
+	var card := _button(parent, "", func() -> void: _equip(book_slot, entry[0]))
+	card.toggle_mode = true
+	card.custom_minimum_size = Vector2(200, 96)
+	card.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var colour: Color = pad.ELEMENT_COLORS.get(entry[2], BOOK_COLORS.get(entry[2], Color.WHITE))
+	for state in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color", "font_focus_color"]:
+		card.add_theme_color_override(state, colour)
+	book_cards[entry[0]] = card
+
+
+func _toggle_book() -> void:
+	spell_book.visible = not spell_book.visible
+	_refresh_book()
+
+
+func _select_slot(index: int) -> void:
+	book_slot = index
+	_refresh_book()
+
+
+## A card: its name and the other slots it is on; element and point/charge; cooldown (from the pack).
+func _card_text(action: String) -> String:
+	var entry: Array = []
+	for e in SPELL_BOOK + OLD_MOVES:
+		if e[0] == action:
+			entry = e
+	var on := ""
+	for i in SPELL_SLOTS.size():
+		if i != book_slot and spells[i] == action:
+			on += " " + String(SPELL_SLOTS[i]).left(1).to_upper()
+	var info: Dictionary = sim.spell_info(action)
+	return "%s %s\n%s · %s\n%d s" % [entry[1], on, entry[2] if entry[2] != "" else "old",
+		"charge" if info.get("charge", false) else String(info.get("aim", "")), roundi(info.get("cooldown", 0) / 60.0)]
 
 
 ## Equip `action` on spell slot `index` (0 = Control); saved, and kept in later worlds.
@@ -523,9 +574,12 @@ func _equip(index: int, action: String, save := true) -> void:
 
 
 func _refresh_book() -> void:
-	for action in book_buttons:
-		for i in SPELL_SLOTS.size():
-			book_buttons[action][i].set_pressed_no_signal(spells[i] == action)
+	for i in book_tiles.size():
+		book_tiles[i].text = "%s\n%s" % [String(SPELL_SLOTS[i]).capitalize(), _spell_label(spells[i])]
+		book_tiles[i].set_pressed_no_signal(i == book_slot)
+	for action in book_cards:
+		book_cards[action].text = _card_text(action)
+		book_cards[action].set_pressed_no_signal(spells[book_slot] == action)
 
 
 ## Old moves on all three spell slots (tests and benches of the pre-M6.5a moves); not saved.

@@ -40,7 +40,7 @@ Today it is a text list: one row per spell, with toggle buttons 1, 2 and 3 for C
 - **Equipping:** tapping a card equips it in the selected slot, through the existing `_equip`, which saves it. The selection stays where it is.
 - **Old moves:** they sit in a collapsed "Old moves (for revision)" section that uses the same cards.
 - **Data:**
-  - Cooldown and charge come from the pack through the bridge: `action_hitbox` gains `cooldown` (ticks) and `charge` (bool). This needs a bridge rebuild.
+  - Cooldown and charge come from the pack through the bridge: a new `spell_info(name)` returns `{aim, cooldown (ticks), charge (bool)}`. `action_hitbox` takes an action index, and the book knows spells by name. This needs a bridge rebuild.
   - The element is presentation only, set in main.gd's book list next to the name.
   - A card's element colour comes from the pad's element colours. Elements the pad has no colour for (lightning, ice) get one in the book (my call: lemon and pale blue).
 - **Touch:** tiles and cards are at least 64 px tall.

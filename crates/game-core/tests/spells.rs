@@ -416,3 +416,12 @@ fn old_move_follows_element() {
     assert_eq!(bound(&w, p, "control"), "earth_shock");
     assert_eq!(bound(&w, p, "ultimate"), "ult_earth");
 }
+
+#[test]
+fn manipulate_preview_follows_the_equipped_move() {
+    let (mut w, p) = world();
+    let slot = w.pack().slot("manipulate").unwrap();
+    assert!(w.preview_manipulate(p, slot, Vec2::ZERO).is_none(), "Water Sphere is no Manipulate");
+    game_core::testing::equip_old_moves(&mut w, p);
+    assert!(w.preview_manipulate(p, slot, Vec2::ZERO).is_some(), "Fire Vent previews");
+}

@@ -46,6 +46,8 @@ var centers: PackedVector2Array
 var radii: PackedFloat32Array
 var cooldown_ticks: PackedInt32Array
 var meter_fraction := 0.0
+## Per-slot button text (M6.5a: the equipped spell's name); empty = the slot's name.
+var labels: PackedStringArray
 var elements: PackedStringArray
 var active_element := -1
 var swap_center: Vector2
@@ -242,11 +244,13 @@ func _draw() -> void:
 			fill = Color(0.3, 0.3, 0.3, 0.3)
 		draw_circle(c, r, fill)
 		draw_arc(c, r, 0, TAU, 48, Color(1, 1, 1, 0.6), 3.0)
-		if slot_names[i] == "ultimate":
-			draw_arc(c, r - 6.0, -PI / 2, -PI / 2 + TAU * meter_fraction, 48, Color(1.0, 0.8, 0.2), 6.0)
-		var label := slot_names[i].capitalize()
+		var label := labels[i] if i < labels.size() and labels[i] != "" else slot_names[i].capitalize()
 		var size := font.get_string_size(label, HORIZONTAL_ALIGNMENT_CENTER, -1, 18)
 		draw_string(font, c - Vector2(size.x / 2.0, -6), label, HORIZONTAL_ALIGNMENT_CENTER, -1, 18)
+		if not ready:
+			var secs := str(ceili(cooldown_ticks[i] / 60.0))
+			size = font.get_string_size(secs, HORIZONTAL_ALIGNMENT_CENTER, -1, 16)
+			draw_string(font, c - Vector2(size.x / 2.0, -26), secs, HORIZONTAL_ALIGNMENT_CENTER, -1, 16)
 	for f in fingers.values():
 		if f.dragging:
 			draw_line(f.origin, f.origin + f.aim * max_drag_px, Color(1, 1, 1, 0.8), 4.0)

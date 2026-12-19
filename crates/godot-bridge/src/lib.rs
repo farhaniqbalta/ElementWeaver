@@ -124,8 +124,9 @@ impl Sim {
             self.world.set_loadout(self.player, &els);
         }
         self.set_simple_attack(self.simple_attack);
+        // Setup before the first tick, like the element pair: previews read them at once.
         for (slot, action) in self.player_spells.clone() {
-            self.submit(self.player, CommandKind::EquipSpell { slot, action });
+            self.world.equip(self.player, slot, action);
         }
     }
 

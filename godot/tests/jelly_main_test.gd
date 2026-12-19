@@ -50,9 +50,8 @@ func _initialize() -> void:
 	main.sim.call("debug_spawn", "swarm", at + Vector2(70, 0))
 	await _frames(3)
 	var before: int = layer.dissolving
-	main.sim.submit_slot_press(_slot("strike"), Vector2(1, 0))
-	await _frames(2)
-	main.sim.submit_slot_release(_slot("strike"))
+	# M6.5 made a swarm outlast one strike (48 health): the dev pulse defeats it instead.
+	main.sim.call("debug_pulse", 200.0, 1000)
 	await _frames(40)
 	_expect(layer.dissolving > before, "a defeated enemy dissolves (%d -> %d)" % [before, layer.dissolving])
 	# Repeated restarts with dissolves in flight: nothing of the old world survives.

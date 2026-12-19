@@ -111,12 +111,21 @@ func _init() -> void:
 	_finish(sim, ok, "dev")
 
 
+## M6.5a: the spell slots default to spells; put the old element moves back (kept in later worlds).
+func _equip_old_moves(sim) -> void:
+	var old := {"control": "control_placeholder", "manipulate": "manipulate_placeholder", "ultimate": "ultimate"}
+	for i in sim.slot_count():
+		if old.has(sim.slot_name(i)):
+			sim.set_player_spell(i, old[sim.slot_name(i)])
+
+
 ## M4: map-driven encounter and workload worlds through the bridge.
 func _check_horde(sim) -> bool:
 	var ok := true
 	ok = _expect(not sim.start_encounter("no_such_fixture", "default", 1), "unknown fixture refused") and ok
 	ok = _expect(not sim.start_encounter("small_swarm", "no_such_pressure", 1), "unknown pressure refused") and ok
 	ok = _expect(sim.start_encounter("small_swarm", "default", 1), "fixture starts") and ok
+	_equip_old_moves(sim) # the checks below are of the pre-M6.5a element moves
 	ok = _expect(sim.world_size() == Vector2(2400, 1600), "world size from map data") and ok
 	ok = _expect(sim.map_colliders().size() == 6, "map colliders exposed") and ok
 	ok = _expect(sim.map_spawn_points().has("north"), "spawn points exposed") and ok

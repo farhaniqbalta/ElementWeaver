@@ -21,6 +21,7 @@ func _initialize() -> void:
 	root.add_child(main)
 	root.focus_exited.connect(_on_focus_lost)
 	await _frames(3)
+	main.equip_old_moves() # M6.5a: these cast the pre-spell element moves
 	for pair in [["fire", "water"], ["earth", "air"], ["water", "earth"], ["air", "fire"]]:
 		await _stress(pair)
 	await _overlap()

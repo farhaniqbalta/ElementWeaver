@@ -79,6 +79,14 @@ var joy := Joy.new()
 var label := Label.new()
 var dev_box := HFlowContainer.new() # the dev toolbar (M6.5: hidden unless Settings > Dev tools)
 var settings_box := HBoxContainer.new()
+# M6.5a spell slots: the dev Spell book equips any spell on Control, Manipulate or Ultimate.
+const SPELL_SLOTS := ["control", "manipulate", "ultimate"]
+const SPELL_BOOK := [["void", "Void"], ["water_sphere", "Water Sphere"], ["lightning", "Lightning"]]
+## The pre-M6.5a moves (following the active element), kept for revision.
+const OLD_MOVES := [["control_placeholder", "Old Control"], ["manipulate_placeholder", "Old Manipulate"]]
+var spells := PackedStringArray(["void", "water_sphere", "lightning"]) # per SPELL_SLOTS
+var spell_book := PanelContainer.new()
+var book_buttons := {} # action name -> [Button x3], one per spell slot
 var settings_button: Button
 var dev_button: Button
 var pad := preload("res://action_pad.gd").new()
@@ -341,6 +349,12 @@ func _ready() -> void:
 	feedback.setup(sim, camera, pad)
 	feedback.shake_scale = _load_setting("shake_scale", 1.0)
 	_set_dev_tools(_load_setting("dev_tools", 0.0) > 0.0)
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) == OK:
+		var saved = cfg.get_value("dev", "spells", spells)
+		if saved is PackedStringArray and saved.size() == SPELL_SLOTS.size():
+			for i in SPELL_SLOTS.size():
+				_equip(i, saved[i], false)
 	_update_shake_button()
 	# A test script (-s) starts from the default, whatever this machine has saved.
 	set_simple(get_tree().get_script() != null or _load_setting("simple_attack", 1.0) > 0.0)
@@ -423,9 +437,11 @@ func _build_ui() -> void:
 	select_button = _button(box, "Select: S1", _cycle_select)
 	hold_button = _button(box, "Hold: Heavy", _cycle_hold)
 	_button(box, "Bench", _start_bench)
+	_button(box, "Spell book", func() -> void: spell_book.visible = not spell_book.visible)
 	for spec in [["Dummy", _spawn_dummy], ["Pulse", _pulse]]:
 		var b := _button(box, spec[0], spec[1])
 		b.disabled = not sim.has_debug_commands() # compiled in only with build-bridge.sh --dev
+	_build_spell_book(bar)
 
 	# End panel: outcome plus three equal, unhurried choices (no timer, no score).
 	end_panel.visible = false
@@ -444,6 +460,69 @@ func _build_ui() -> void:
 	v.add_child(row)
 	end_panel.add_child(v)
 	ui.add_child(end_panel)
+
+
+func _build_spell_book(parent: Control) -> void:
+	spell_book.visible = false
+	parent.add_child(spell_book)
+	var rows := VBoxContainer.new()
+	spell_book.add_child(rows)
+	for entry in SPELL_BOOK + [["", "Old moves (for revision)"]] + OLD_MOVES:
+		var row := HBoxContainer.new()
+		rows.add_child(row)
+		var name := Label.new()
+		name.text = entry[1]
+		name.custom_minimum_size.x = 220.0
+		row.add_child(name)
+		if entry[0] == "":
+			continue
+		var buttons := []
+		for i in SPELL_SLOTS.size():
+			var b := _button(row, str(i + 1), _equip.bind(i, entry[0]))
+			b.toggle_mode = true
+			buttons.append(b)
+		book_buttons[entry[0]] = buttons
+	_refresh_book()
+
+
+## Equip `action` on spell slot `index` (0 = Control); saved, and kept in later worlds.
+func _equip(index: int, action: String, save := true) -> void:
+	if not sim.set_player_spell(_slot_index(SPELL_SLOTS[index]), action):
+		return
+	spells[index] = action
+	if save:
+		var cfg := ConfigFile.new()
+		cfg.load(SETTINGS_PATH)
+		cfg.set_value("dev", "spells", spells)
+		cfg.save(SETTINGS_PATH)
+	_refresh_book()
+
+
+func _refresh_book() -> void:
+	for action in book_buttons:
+		for i in SPELL_SLOTS.size():
+			book_buttons[action][i].set_pressed_no_signal(spells[i] == action)
+
+
+## Old moves on all three spell slots (tests and benches of the pre-M6.5a moves); not saved.
+func equip_old_moves() -> void:
+	for i in SPELL_SLOTS.size():
+		sim.set_player_spell(_slot_index(SPELL_SLOTS[i]), ["control_placeholder", "manipulate_placeholder", "ultimate"][i])
+
+
+func _slot_index(slot_name: String) -> int:
+	for i in sim.slot_count():
+		if sim.slot_name(i) == slot_name:
+			return i
+	return -1
+
+
+## The button text for a spell slot's action: its book name, else the action's own name.
+func _spell_label(action: String) -> String:
+	for entry in SPELL_BOOK + OLD_MOVES:
+		if entry[0] == action:
+			return entry[1]
+	return action.capitalize()
 
 
 ## Shows or hides the dev toolbar and the debug text; save: remember it (the Settings toggle).
@@ -647,6 +726,21 @@ func _add_decisions(player: Dictionary, events: PackedInt32Array) -> void:
 	player.ended = ended
 
 
+## Spell buttons show the equipped spell; a charge spell presses on touch-down (held to charge,
+## cast on lift), any other fires on lift with the drag aim. A gesture changes only between touches.
+func _update_spell_buttons() -> void:
+	var labels := PackedStringArray()
+	labels.resize(sim.slot_count())
+	for name in SPELL_SLOTS:
+		var i := _slot_index(name)
+		if i < 0:
+			continue
+		labels[i] = _spell_label(sim.action_name(sim.player_slot_action(i)))
+		if not pad.is_down(i):
+			pad.gesture[name] = "press" if sim.player_slot_charges(i) else "release"
+	pad.labels = labels
+
+
 func _set_field_styles() -> void:
 	field_names.clear()
 	var colors := PackedColorArray()
@@ -675,7 +769,12 @@ func _set_field_styles() -> void:
 			"earth_shot": [Color(0.8, 0.65, 0.45), 6.0], "earth_shot_big": [Color(0.8, 0.65, 0.45), 6.0], "earth_shot_burst": [Color(0.8, 0.65, 0.45), 6.0],
 			"air_shot": [Color(0.85, 1.0, 0.95), 6.0], "air_shot_big": [Color(0.85, 1.0, 0.95), 6.0], "air_shot_burst": [Color(0.85, 1.0, 0.95), 6.0],
 			# EH01: the travelling monument (untagged); monument_wall takes the ground bands.
-			"monument": [Color(0.72, 0.6, 0.45), 3.0]}
+			"monument": [Color(0.72, 0.6, 0.45), 3.0],
+			# M6.5a spells (stand-ins until their lab effects land): the void swirls, the
+			# thrown sphere and javelin are discs at the landing spot; scorch is hot (orange).
+			"void": [Color(0.7, 0.55, 1.0), 5.0],
+			"water_sphere_fly_1": [Color(0.3, 0.6, 1.0), 6.0], "water_sphere_fly_2": [Color(0.3, 0.6, 1.0), 6.0], "water_sphere_fly_3": [Color(0.3, 0.6, 1.0), 6.0],
+			"lightning_fly_1": [Color(1.0, 0.95, 0.4), 6.0], "lightning_fly_2": [Color(1.0, 0.95, 0.4), 6.0], "lightning_fly_3": [Color(1.0, 0.95, 0.4), 6.0]}
 		if water_vfx and crest_hidden:
 			# The Water 08 breaker draws the crest; the field itself still acts.
 			wave["tide_crest"] = [Color(0.25, 0.55, 1.0, 0.0), 3.0]
@@ -931,6 +1030,7 @@ func _process(delta: float) -> void:
 	for i in sim.slot_count():
 		cooldowns.append(sim.player_slot_cooldown(i))
 	pad.update_state(cooldowns, sim.player_meter_fraction())
+	_update_spell_buttons()
 	pad.set_elements(sim.player_elements(), sim.player_active_element())
 	pad.set_offer(sim.player_offer() if mode != "bench" else {})
 
@@ -1142,6 +1242,7 @@ func _first_cast_bench() -> void:
 	for i in sim.slot_count():
 		slots[sim.slot_name(i)] = i
 	# [label, slot, taps, frames held]
+	equip_old_moves() # it measures the element moves' first-use cost, as before M6.5a
 	var moves := [["combo", "strike", 3, 2], ["heavy", "strike", 1, 60], ["control", "control", 1, 2], ["manipulate", "manipulate", 1, 2], ["dodge", "dodge", 1, 2], ["ultimate", "ultimate", 1, 2]]
 	for round in 2:
 		for e in ["fire", "water", "earth", "air"]:

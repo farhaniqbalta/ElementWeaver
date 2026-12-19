@@ -145,11 +145,8 @@ impl World {
         slot: crate::action::SlotId,
         raw: Vec2,
     ) -> Option<ManipulateTarget> {
-        let e = self.entities.get(actor)?;
-        let arch = self.pack.archetype_def(e.archetype)?;
-        let base = arch.slots.get(slot.0 as usize).copied().flatten()?;
-        let element = e.loadout.as_ref().and_then(|l| l.active());
-        let action = self.pack.action_def(base)?.variant_for(base, element);
+        // The actor's own slot table (M6.5a: spells can be equipped).
+        let action = self.slot_variant(actor, slot)?;
         let aim = self.resolve_aim(actor, action, raw, None);
         self.resolve_manipulate(actor, action, aim)
     }

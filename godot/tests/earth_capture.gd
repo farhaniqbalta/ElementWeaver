@@ -38,6 +38,8 @@ func _slot(name: String) -> int:
 
 func _process(_delta: float) -> bool:
 	frame += 1
+	if frame == 2:
+		main.equip_old_moves() # M6.5a: these cast the pre-spell element moves (main is ready now)
 	var sim = main.sim
 	if frame == 3:
 		sim.set_player_elements(PackedStringArray(["earth", "air"]))

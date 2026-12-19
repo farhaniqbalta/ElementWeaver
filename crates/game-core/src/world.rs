@@ -332,6 +332,29 @@ impl World {
         }
     }
 
+    /// Bind `action` to `actor`'s spell slot (control, manipulate or ultimate; M6.5a).
+    /// Other slots and unknown actions are ignored; false then. Play goes through
+    /// `CommandKind::EquipSpell`; tests may call this directly at setup.
+    pub fn equip(&mut self, actor: EntityId, slot: SlotId, action: ActionId) -> bool {
+        let spell_slot = ["control", "manipulate", "ultimate"]
+            .iter()
+            .any(|n| self.pack.slot(n) == Some(slot));
+        let known = (action.0 as usize) < self.pack.actions().len();
+        let Some(st) = self
+            .entities
+            .get_mut(actor)
+            .and_then(|e| e.actions.as_mut())
+            .filter(|_| spell_slot && known)
+        else {
+            return false;
+        };
+        st.slots[slot.0 as usize] = Some(action);
+        if st.combo.is_some_and(|cb| cb.slot == slot) {
+            st.combo = None;
+        }
+        true
+    }
+
     /// The action a press on `slot` starts for the active element: the slot's base action,
     /// or its element variant (combo links aside). UI previews and cooldowns read this.
     pub fn slot_variant(&self, actor: EntityId, slot: SlotId) -> Option<ActionId> {
@@ -1696,21 +1719,7 @@ impl World {
                 }
             }
             CommandKind::EquipSpell { slot, action } => {
-                let spell_slot = ["control", "manipulate", "ultimate"]
-                    .iter()
-                    .any(|n| self.pack.slot(n) == Some(slot));
-                let known = (action.0 as usize) < self.pack.actions().len();
-                if let Some(st) = self
-                    .entities
-                    .get_mut(c.actor)
-                    .and_then(|e| e.actions.as_mut())
-                    .filter(|_| spell_slot && known)
-                {
-                    st.slots[slot.0 as usize] = Some(action);
-                    if st.combo.is_some_and(|cb| cb.slot == slot) {
-                        st.combo = None;
-                    }
-                }
+                self.equip(c.actor, slot, action);
             }
             CommandKind::SetObstacle { index, enabled } => {
                 if let Some(o) = self.obstacles.get_mut(index as usize) {

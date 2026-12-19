@@ -398,3 +398,21 @@ fn lightning_on_a_fault_line_makes_magma() {
     steps(&mut w, 25);
     assert_eq!(fields_named(&w, "magma_seam"), 1);
 }
+
+// --- Task 4: default loadout, old moves ---
+
+#[test]
+fn default_loadout_is_void_sphere_lightning() {
+    let (w, p) = world();
+    let got = ["control", "manipulate", "ultimate"].map(|s| bound(&w, p, s));
+    assert_eq!(got, ["void", "water_sphere", "lightning"]);
+}
+
+#[test]
+fn old_move_follows_element() {
+    let (mut w, p) = world_with(&["earth", "fire"]);
+    game_core::testing::equip_old_moves(&mut w, p);
+    assert_eq!(bound(&w, p, "manipulate"), "earth_fault");
+    assert_eq!(bound(&w, p, "control"), "earth_shock");
+    assert_eq!(bound(&w, p, "ultimate"), "ult_earth");
+}

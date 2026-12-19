@@ -15,6 +15,7 @@ const EFFECTS := { # spell (its first action) -> effect script
 	"fire_meteor": preload("res://vfx/spells/meteor.gd"),
 	"star_pillar": preload("res://vfx/spells/pillar.gd"),
 	"pressure_beam": preload("res://vfx/spells/beam.gd"),
+	"boulder": preload("res://vfx/spells/boulder.gd"),
 }
 const LENS := ["centre", "core", "lens", "pinch", "reach", "rim", "heat", "ring", "ring_amp"] # from one effect
 const POST := ["focus", "tint", "lines", "clear", "seed", "vignette"]

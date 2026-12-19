@@ -27,6 +27,9 @@ extends SceneTree
 ## 8. Pressure Beam (Water 23): the ball charges over the caster and follows it; at the ignition (92) the line is fixed
 ##    from where the caster stood through the field, and stays when the caster walks off; freezes 5 then 12 (the
 ##    detonation, with impact frames), Big hits only; it ends AFTER ticks after the detonation.
+## 9. Gathering Boulder (Earth 24): the boulder's radius is the lab's level sizes at charge ticks 60 / 120 / 190
+##    (0.6 / 1.0 / 1.45 m); it forms over the aim point (in range) and follows it while charging; the release's level
+##    picks the freeze at the drop's burst (3 / 5 / 12) and Lv 3 alone has impact frames; it ends AFTER ticks later.
 
 const DRIVER := preload("res://vfx/spells/spell_fx.gd")
 const STUB := preload("res://tests/spell_stub.gd")
@@ -39,6 +42,7 @@ const ZERO := preload("res://vfx/spells/zero.gd")
 const METEOR := preload("res://vfx/spells/meteor.gd")
 const PILLAR := preload("res://vfx/spells/pillar.gd")
 const BEAM := preload("res://vfx/spells/beam.gd")
+const BOULDER := preload("res://vfx/spells/boulder.gd")
 var ok := true
 var done := 0 # checks that ran to their end: a script error only leaves its function
 
@@ -53,7 +57,8 @@ func _initialize() -> void:
 	_check_meteor()
 	_check_pillar()
 	_check_beam()
-	_expect(done == 8, "every check ran (%d)" % done)
+	_check_boulder()
+	_expect(done == 9, "every check ran (%d)" % done)
 	print("SPELL VFX %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -613,6 +618,82 @@ func _check_beam() -> void:
 	fx.update(_beam_s(188.0, 188.0, stood, centre, false))
 	_expect(first == 0.0 and fx.freeze == 0.0 and fx._post.get_shader_parameter("impact") == 0.0, "Big hits off: no freezes, no impact frame")
 	fx.free()
+	host.free()
+	view.free()
+	done += 1
+
+
+## One Gathering Boulder cast: charged `held` ticks aiming at `aim`, released as `level`, its drop field at `drop`.
+## Returns {"fx", "freeze" (asked at the burst), "impact" (the impact frame just after it), "radius" (at the release)}.
+func _boulder_cast(view: Node, held: int, level: int, aim: Vector2, drop: Vector2) -> Dictionary:
+	var fx: Node3D = BOULDER.new()
+	view.add_child(fx)
+	var s := {"tick": 0.0, "raw": 0.0, "caster": Vector2.ZERO, "aim": Vector2.RIGHT, "aim_point": aim, "action": "boulder",
+		"t": 0.0, "level": 0, "field": {}, "field_gone": -1.0, "enemies": PackedVector2Array(), "big": true}
+	var raw := 0.0
+	for k in range(held + 1):
+		s.t = float(k)
+		s.raw = raw
+		fx.update(s)
+		raw += 1.0
+	var out := {"fx": fx, "radius": fx.radius(float(held)), "freeze": 0.0, "impact": 0.0}
+	s.action = "boulder_%d" % level
+	s.level = level
+	for k in range(12):
+		s.t = float(k)
+		s.raw = raw
+		fx.update(s)
+		raw += 1.0
+	s.action = ""
+	s.t = 0.0
+	for age in range(13):
+		s.field = {"pos": drop, "age": float(age), "remaining": 12.0 - age}
+		s.raw = raw
+		fx.update(s)
+		raw += 1.0
+		if age == 12:
+			out.freeze = fx.freeze
+	s.raw = raw
+	fx.update(s)
+	out.impact = fx._post.get_shader_parameter("impact")
+	return out
+
+
+func _check_boulder() -> void:
+	var view := _stage()
+	var host := CanvasLayer.new()
+	host.add_to_group("spell_screen")
+	root.add_child(host)
+	var fx: Node3D = BOULDER.new()
+	view.add_child(fx)
+	var radii: Array = [fx.radius(60.0), fx.radius(120.0), fx.radius(190.0)]
+	_expect(absf(radii[0] - 0.6) < 0.01 and absf(radii[1] - 1.0) < 0.01 and absf(radii[2] - 1.45) < 0.01, "the lab's level sizes at 60 / 120 / 190 (%s)" % [radii])
+	var s := {"tick": 0.0, "raw": 30.0, "caster": Vector2(100, 0), "aim": Vector2.RIGHT, "aim_point": Vector2(300, 200),
+		"action": "boulder", "t": 30.0, "level": 0, "field": {}, "field_gone": -1.0, "enemies": PackedVector2Array(), "big": true}
+	fx.update(s)
+	var over: Vector3 = fx.to_global(fx.centre(30.0))
+	_expect(is_equal_approx(over.x, 300.0 / 64.0) and is_equal_approx(over.z, 200.0 / 64.0), "it forms over the aim point (%s)" % over)
+	s.aim_point = Vector2(100, 1000)
+	s.t = 31.0
+	fx.update(s)
+	over = fx.to_global(fx.centre(31.0))
+	_expect(is_equal_approx(over.x, 100.0 / 64.0) and is_equal_approx(over.z, 420.0 / 64.0), "it follows the aim, within the release's range (%s)" % over)
+	s.aim_point = s.caster # the charge has no point aim: down the aim at the lab's crowd distance
+	s.t = 32.0
+	fx.update(s)
+	over = fx.to_global(fx.centre(32.0))
+	_expect(is_equal_approx(over.x, (100.0 + 5.6 * 64.0) / 64.0) and is_equal_approx(over.z, 0.0), "no point aim: down the aim (%s)" % over)
+	fx.free()
+	var lv1 := _boulder_cast(view, 60, 1, Vector2(300, 0), Vector2(300, 0))
+	var lv2 := _boulder_cast(view, 130, 2, Vector2(300, 0), Vector2(300, 0))
+	var lv3 := _boulder_cast(view, 195, 3, Vector2(300, 0), Vector2(320, 10))
+	_expect([lv1.freeze, lv2.freeze, lv3.freeze] == [3.0, 5.0, 12.0], "freezes 3 / 5 / 12 at the burst (%s)" % [[lv1.freeze, lv2.freeze, lv3.freeze]])
+	_expect(lv1.impact == 0.0 and lv2.impact == 0.0 and lv3.impact == 1.0, "impact frames at Lv 3 only")
+	var landed: Vector3 = lv3.fx.to_global(lv3.fx.CROWD)
+	_expect(is_equal_approx(landed.x, 320.0 / 64.0) and is_equal_approx(landed.z, 10.0 / 64.0), "it lands on its drop field (%s)" % landed)
+	_expect(lv1.fx._rocks.size() < lv3.fx._rocks.size() and not lv3.fx.finished(), "a short charge gathers less earth (%d < %d)" % [lv1.fx._rocks.size(), lv3.fx._rocks.size()])
+	for c in [lv1, lv2, lv3]:
+		c.fx.free()
 	host.free()
 	view.free()
 	done += 1

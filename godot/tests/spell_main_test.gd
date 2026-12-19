@@ -4,7 +4,8 @@ extends SceneTree
 ## its field's placeholder is hidden; a freeze it asks for holds the game only with Big hits on, and
 ## never drops the player's held charge; its screen numbers reach the screen pass, which hides at rest.
 ## Then each real effect by play: Void draws where its field is, bends the frame, shakes the camera, and
-## holds the game 10 ticks at its clap.
+## holds the game 10 ticks at its clap. Water Sphere charged to Lv 3 through the pad flies to its field, holds the
+## game 8 ticks at the landing and leaves real wet ground.
 
 const STUB := preload("res://tests/spell_stub.gd")
 
@@ -23,7 +24,8 @@ func _initialize() -> void:
 		await process_frame
 	await _check_freeze_and_screen()
 	await _check_void()
-	_expect(done == 2, "every check ran (%d)" % done)
+	await _check_sphere()
+	_expect(done == 3, "every check ran (%d)" % done)
 	print("SPELL MAIN %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -117,6 +119,44 @@ func _check_void() -> void:
 	_expect(held >= 9 and held <= 11, "the clap holds the game 10 ticks (%d frames held)" % held)
 	main.big_hits = false
 	done += 1
+
+
+func _check_sphere() -> void:
+	main._stop()
+	await _frames(3)
+	main.big_hits = true
+	var spells = main.water_view.spells
+	var manipulate := Array(main.pad.slot_names).find("manipulate")
+	main.sim.submit_slot_press(manipulate, Vector2.RIGHT)
+	await _frames(192)
+	main.sim.submit_slot_release(manipulate)
+	for i in 20:
+		await process_frame
+		if spells.count() > 0 and spells.live[0].key != null:
+			break
+	if not _expect(spells.count() == 1 and spells.live[0].key != null, "the sphere's effect follows its fly field"):
+		return
+	_expect(spells.live[0].fx.get_script().resource_path == "res://vfx/spells/sphere.gd" and spells.live[0].level == 3, "the effect is Water 22's orb at Lv 3")
+	var held := 0
+	var wet := false
+	for i in 90:
+		var t0: int = main.sim.tick()
+		await process_frame
+		if main.sim.tick() == t0:
+			held += 1
+		wet = wet or _has_field("wet_ground")
+	_expect(held >= 7 and held <= 9, "the landing holds the game 8 ticks (%d frames held)" % held)
+	_expect(wet, "the landing leaves real wet ground")
+	main.big_hits = false
+	done += 1
+
+
+func _has_field(name: String) -> bool:
+	var r: PackedFloat32Array = main.feedback.fields
+	for o in range(0, r.size(), 14):
+		if main.field_names.get(int(r[o + 2]), "") == name:
+			return true
+	return false
 
 
 func _action() -> String:

@@ -7,12 +7,17 @@ extends SceneTree
 ##    is; the wind is as dense as the lab's; at the clap (its field's end) one 10-tick freeze with the lab's
 ##    impact frames counted on the raw clock, then the flash and the refraction ring; Big hits off: no
 ##    freeze, impact frames, flash or zoom; it ends AFTER ticks after the clap.
+## 3. Water Sphere (Water 22, variant A): the charged ball passes through the lab's level sizes at the game's
+##    thresholds with the lab's drop counts; it flies from the caster to where its fly field is (not the aim);
+##    the landing freezes 3 / 5 / 8 ticks (Big hits) and its wave runs out to the burst's radius; a cancelled
+##    charge throws nothing and goes.
 
 const DRIVER := preload("res://vfx/spells/spell_fx.gd")
 const STUB := preload("res://tests/spell_stub.gd")
 const NEUTRAL: Dictionary = preload("res://vfx/spells/spell_effect.gd").NEUTRAL
 const NAMES := {0: "void", 1: "water_sphere_fly_2", 2: "wet_ground"}
 const VOID := preload("res://vfx/spells/void.gd")
+const SPHERE := preload("res://vfx/spells/sphere.gd")
 var ok := true
 var done := 0 # checks that ran to their end: a script error only leaves its function
 
@@ -21,7 +26,8 @@ func _initialize() -> void:
 	await process_frame
 	_check_driver()
 	_check_void()
-	_expect(done == 2, "every check ran (%d)" % done)
+	_check_sphere()
+	_expect(done == 3, "every check ran (%d)" % done)
 	print("SPELL VFX %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -201,5 +207,87 @@ func _check_void() -> void:
 	c.update(cast)
 	c.cancel()
 	_expect(c.finished(), "a Void interrupted before its field ends at once")
+	view.free()
+	done += 1
+
+
+static func _sphere_s(tick: float, action: String, t: float, level: int, field: Dictionary, gone := -1.0, big := true) -> Dictionary:
+	return {"tick": tick, "raw": tick, "caster": Vector2.ZERO, "aim": Vector2.RIGHT, "action": action, "t": t, "level": level,
+		"field": field, "field_gone": gone, "enemies": PackedVector2Array(), "big": big}
+
+
+## Charges to `level`, throws at `target` (px) and lands; returns the effect and the freeze its landing asked for.
+func _sphere_cast(view: Node, level: int, target: Vector2, big := true) -> Array:
+	var fx: Node3D = SPHERE.new()
+	view.add_child(fx)
+	var hold: float = [10.0, 90.0, 180.0][level - 1]
+	for t in range(0, int(hold) + 1, 5):
+		fx.update(_sphere_s(100.0 + t, "water_sphere", t, 0, {}))
+	var released := 100.0 + hold
+	for t in 7:
+		fx.update(_sphere_s(released + t, "water_sphere_%d" % level, t, level, {}))
+	var flight: float = [38.0, 46.0, 56.0][level - 1]
+	var spawn := released + 6.0
+	for age in range(0, int(flight)):
+		fx.update(_sphere_s(spawn + age, "", 0, level, {"pos": target, "age": float(age), "remaining": flight - age}))
+	fx.update(_sphere_s(spawn + flight, "", 0, level, {"pos": target, "age": flight, "remaining": 0.0}, spawn + flight, big))
+	return [fx, fx.freeze, spawn + flight]
+
+
+func _check_sphere() -> void:
+	var view := _stage()
+	var fx: Node3D = SPHERE.new()
+	view.add_child(fx)
+	var want := {30: [0.42, 22], 90: [0.82, 44], 180: [1.35, 72]}
+	for t in range(0, 200):
+		fx.update(_sphere_s(100.0 + t, "water_sphere", t, 0, {}))
+		if want.has(t):
+			_expect(absf(fx.ball_radius() - want[t][0]) <= want[t][0] * 0.02, "charge %d: the lab's ball (%s, want %s)" % [t, fx.ball_radius(), want[t][0]])
+			_expect(fx.drops_in_play() == want[t][1], "charge %d: the lab's %d drops (%d)" % [t, want[t][1], fx.drops_in_play()])
+	fx.free()
+	# it flies from the caster to its field, not along the aim
+	var target := Vector2(320, 60)
+	fx = SPHERE.new()
+	view.add_child(fx)
+	for t in range(0, 181, 5):
+		fx.update(_sphere_s(100.0 + t, "water_sphere", t, 0, {}))
+	fx.update(_sphere_s(281.0, "water_sphere_3", 0, 3, {}))
+	fx.update(_sphere_s(287.0, "", 0, 3, {"pos": target, "age": 0.0, "remaining": 56.0}))
+	fx.update(_sphere_s(315.0, "", 0, 3, {"pos": target, "age": 28.0, "remaining": 28.0}))
+	var mid: Vector3 = fx.ball_position()
+	var half := target * 0.5 / 64.0
+	_expect(Vector2(mid.x, mid.z).distance_to(half) < 0.1, "mid-flight it is halfway to its field (%s, want %s)" % [Vector2(mid.x, mid.z), half])
+	fx.free()
+	# the landing: freezes by level, the wave out to the burst's radius, gone after the backwash and the puddle's fade
+	for level in [1, 2, 3]:
+		var run := _sphere_cast(view, level, Vector2(250, 0))
+		fx = run[0]
+		_expect(run[1] == [3.0, 5.0, 8.0][level - 1], "Lv %d lands with a %s-tick freeze (%s)" % [level, [3, 5, 8][level - 1], run[1]])
+		var splash: float = [85.0, 135.0, 180.0][level - 1]
+		var widest := 0.0
+		var landed: float = run[2]
+		var t := landed
+		while not fx.finished() and t < landed + 400.0:
+			t += 1.0
+			fx.update(_sphere_s(t, "", 0, level, {"pos": Vector2(250, 0), "age": t - landed + 56.0, "remaining": 0.0}, landed))
+			widest = maxf(widest, fx.wave_px())
+		_expect(widest >= splash and widest <= splash * 1.05, "Lv %d's wave runs out to %s px (%s)" % [level, splash, widest])
+		_expect(fx.finished() and t > landed + 100.0, "Lv %d ends after its backwash and the puddle's fade (%s ticks)" % [level, t - landed])
+		fx.free()
+	var off := _sphere_cast(view, 3, Vector2(250, 0), false)
+	_expect(off[1] == 0.0, "Big hits off: no freeze")
+	off[0].free()
+	# a cancelled charge throws nothing and goes
+	fx = SPHERE.new()
+	view.add_child(fx)
+	for t in range(0, 60, 5):
+		fx.update(_sphere_s(100.0 + t, "water_sphere", t, 0, {}))
+	fx.cancel()
+	var gone_at := 160.0
+	while not fx.finished() and gone_at < 260.0:
+		gone_at += 1.0
+		fx.update(_sphere_s(gone_at, "", 0, 0, {}))
+		_expect(fx.wave_px() == 0.0, "a cancelled charge makes no wave")
+	_expect(fx.finished() and gone_at <= 220.0, "a cancelled charge goes within 60 ticks (%s)" % (gone_at - 160.0))
 	view.free()
 	done += 1

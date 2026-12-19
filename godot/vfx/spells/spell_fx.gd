@@ -9,6 +9,7 @@ const STRIDE := 14 # phenomena record, snapshot-v9.md
 const BASE := preload("res://vfx/spells/spell_effect.gd")
 const EFFECTS := { # spell (its first action) -> effect script
 	"void": preload("res://vfx/spells/void.gd"),
+	"water_sphere": preload("res://vfx/spells/sphere.gd"),
 }
 const LENS := ["centre", "core", "lens", "pinch", "reach", "rim", "heat", "ring", "ring_amp"] # from one effect
 const POST := ["focus", "tint", "lines", "clear", "seed", "vignette"]

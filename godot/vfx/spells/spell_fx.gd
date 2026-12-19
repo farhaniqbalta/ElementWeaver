@@ -12,6 +12,7 @@ const EFFECTS := { # spell (its first action) -> effect script
 	"water_sphere": preload("res://vfx/spells/sphere.gd"),
 	"lightning": preload("res://vfx/spells/javelin.gd"),
 	"absolute_zero": preload("res://vfx/spells/zero.gd"), # M6.5d
+	"fire_meteor": preload("res://vfx/spells/meteor.gd"),
 }
 const LENS := ["centre", "core", "lens", "pinch", "reach", "rim", "heat", "ring", "ring_amp"] # from one effect
 const POST := ["focus", "tint", "lines", "clear", "seed", "vignette"]
@@ -20,6 +21,7 @@ var effects: Dictionary = EFFECTS # tests swap in a recorder
 var shake := 0.0 # the strongest trauma level the effects want this frame
 var freeze := 0.0 # ticks: the longest hitstop asked this frame
 var snow := 0.0 # M6.5d: the most any effect turns the enemies snow white
+var flame: Node3D # M6.5d: the game's flame system, for the effects that draw flame tongues (water_view sets it)
 var screen := BASE.NEUTRAL.duplicate()
 var cost := 0 # µs the last update took
 ## Each: {fx, spell, serials (serial -> true), level, key (Vector2i, or null), field, gone, cancelled}
@@ -91,6 +93,8 @@ func update(records: PackedFloat32Array, names: Dictionary, player: Dictionary, 
 		if e.fx.finished():
 			e.fx.free()
 			live.erase(e)
+	if flame != null:
+		flame.spell_guests = live.filter(func(e): return e.fx.get("flamed")).size()
 	cost = Time.get_ticks_usec() - started
 
 
@@ -118,6 +122,7 @@ func _cast(player: Dictionary) -> void:
 				e.level = level
 				return
 	var fx: Node3D = effects[spell].new()
+	fx.set("flame", flame)
 	add_child(fx)
 	live.append({"fx": fx, "spell": spell, "serials": {serial: true}, "level": level, "key": null,
 		"field": {}, "gone": -1.0, "cancelled": false})

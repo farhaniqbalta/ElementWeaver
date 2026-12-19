@@ -330,6 +330,7 @@ func enable_fusion(names: Array) -> void:
 
 func enable_spells() -> void:
 	spells = SPELLS.new()
+	spells.flame = fire.flame if fire != null else null # M6.5d: the fire spells draw into its buffer
 	viewport.add_child(spells)
 
 

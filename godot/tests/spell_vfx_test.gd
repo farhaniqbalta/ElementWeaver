@@ -19,6 +19,9 @@ extends SceneTree
 ##    the lab's (the core's hold curve) and a shell grows on each enemy it reaches, none beyond; the frozen pane
 ##    and its pieces on the spell screen layer; one 6-tick freeze at the shatter (Big hits), then the snow (the
 ##    enemies turn white) and the thaw; it stays at the field when the caster walks off; it ends after the thaw.
+## 6. Fire Meteor (Fire 23, look B): the cast's fire before the field; the fireball falls onto the field (not the aim)
+##    and bursts there at 200 with an 8-tick freeze and impact frames (Big hits only); its tongues go into the flame
+##    buffer (kept drawing while it lives); the burning sky on the spell screen layer; it ends AFTER ticks later.
 
 const DRIVER := preload("res://vfx/spells/spell_fx.gd")
 const STUB := preload("res://tests/spell_stub.gd")
@@ -28,6 +31,7 @@ const VOID := preload("res://vfx/spells/void.gd")
 const SPHERE := preload("res://vfx/spells/sphere.gd")
 const JAVELIN := preload("res://vfx/spells/javelin.gd")
 const ZERO := preload("res://vfx/spells/zero.gd")
+const METEOR := preload("res://vfx/spells/meteor.gd")
 var ok := true
 var done := 0 # checks that ran to their end: a script error only leaves its function
 
@@ -39,7 +43,8 @@ func _initialize() -> void:
 	_check_sphere()
 	_check_javelin()
 	_check_zero()
-	_expect(done == 5, "every check ran (%d)" % done)
+	_check_meteor()
+	_expect(done == 6, "every check ran (%d)" % done)
 	print("SPELL VFX %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -450,6 +455,55 @@ func _check_zero() -> void:
 	_expect(fx.freeze == 0.0 and fx._post.get_shader_parameter("impact") == 0.0 and fx._post.get_shader_parameter("flash") == 0.0, "Big hits off: no freeze, impact frame or flash")
 	fx.free()
 	_expect(host.get_children().all(func(c): return c.is_queued_for_deletion()), "the pane and its pieces go with the effect")
+	host.free()
+	view.free()
+	done += 1
+
+
+## Fire Meteor at effect tick t (the field spawns at 34, at `field_at`; the aim was elsewhere).
+static func _meteor_s(t: float, raw: float, field_at: Vector2, big := true) -> Dictionary:
+	var field := {} if t < 34.0 else {"pos": field_at, "age": t - 34.0, "remaining": maxf(200.0 - t, 0.0)}
+	return {"tick": 1000.0 + t, "raw": raw, "caster": Vector2.ZERO, "aim": Vector2.RIGHT, "aim_point": Vector2(300, 0),
+		"action": "fire_meteor" if t < 55.0 else "", "t": t if t < 55.0 else 0.0, "level": 0, "field": field,
+		"field_gone": 1200.0 if t >= 200.0 else -1.0, "enemies": PackedVector2Array(), "big": big}
+
+
+func _check_meteor() -> void:
+	var view := _stage()
+	var host := CanvasLayer.new()
+	host.add_to_group("spell_screen")
+	root.add_child(host)
+	var flame := Node3D.new() # the game's flame system: the driver counts the effects drawing into it
+	var fx: Node3D = METEOR.new()
+	fx.flame = flame
+	view.add_child(fx)
+	_expect(fx.ground and fx.flamed, "the scorch on the ground layer, the tongues in the flame buffer")
+	fx.update(_meteor_s(20.0, 20.0, Vector2(250, 100)))
+	_expect(fx.visible and fx._mm_flame.visible_instance_count > 0, "the stomp's fire before the field (%d)" % fx._mm_flame.visible_instance_count)
+	fx.update(_meteor_s(150.0, 150.0, Vector2(250, 100)))
+	var c: Vector3 = fx.to_global(fx.CENTRE)
+	_expect(c.is_equal_approx(Vector3(250, 0, 100) / 64.0), "it strikes the field, not the aim (%s)" % c)
+	_expect(fx.meteor_at(150.0).y > 1.0 and fx._post.get_shader_parameter("sky") > 0.5, "falling out of the burning sky")
+	fx.update(_meteor_s(199.5, 199.5, Vector2(250, 100)))
+	_expect(fx.freeze == 0.0, "no freeze before the impact")
+	fx.update(_meteor_s(200.0, 200.0, Vector2(250, 100)))
+	_expect(fx.freeze == 8.0, "one 8-tick freeze at the impact (%s)" % fx.freeze)
+	fx.update(_meteor_s(200.0, 201.0, Vector2(250, 100)))
+	_expect(fx.freeze == 0.0 and fx._post.get_shader_parameter("impact") == 1.0, "an impact frame, the freeze asked once")
+	fx.update(_meteor_s(260.0, 268.0, Vector2(250, 100)))
+	_expect(fx._crater.get_shader_parameter("open") == 1.0 and not fx.finished(), "the scorch burns on")
+	fx.update(_meteor_s(401.0, 409.0, Vector2(250, 100)))
+	_expect(fx.finished(), "it ends AFTER ticks after the impact")
+	fx.free()
+	fx = METEOR.new()
+	view.add_child(fx)
+	fx.update(_meteor_s(20.0, 20.0, Vector2(250, 100), false))
+	fx.update(_meteor_s(200.0, 200.0, Vector2(250, 100), false))
+	fx.update(_meteor_s(200.0, 201.0, Vector2(250, 100), false))
+	_expect(fx.freeze == 0.0 and fx._post.get_shader_parameter("impact") == 0.0 and fx._post.get_shader_parameter("flash") == 0.0, "Big hits off: no freeze, impact frame or flash")
+	_expect(fx._mm_flame.visible_instance_count == 0, "no flame buffer (Fire VFX off): no tongues")
+	fx.free()
+	flame.free()
 	host.free()
 	view.free()
 	done += 1

@@ -111,9 +111,30 @@ fn invalid_equip_is_ignored() {
     let surge = w.pack().action("water_surge").unwrap();
     let slot = w.pack().slot("control").unwrap();
     let ranged_slot = w.pack().slot("ranged").unwrap();
-    cmd(&mut w, p, CommandKind::EquipSpell { slot: game_core::action::SlotId(99), action: surge });
-    cmd(&mut w, p, CommandKind::EquipSpell { slot: ranged_slot, action: surge });
-    cmd(&mut w, p, CommandKind::EquipSpell { slot, action: game_core::ActionId(9999) });
+    cmd(
+        &mut w,
+        p,
+        CommandKind::EquipSpell {
+            slot: game_core::action::SlotId(99),
+            action: surge,
+        },
+    );
+    cmd(
+        &mut w,
+        p,
+        CommandKind::EquipSpell {
+            slot: ranged_slot,
+            action: surge,
+        },
+    );
+    cmd(
+        &mut w,
+        p,
+        CommandKind::EquipSpell {
+            slot,
+            action: game_core::ActionId(9999),
+        },
+    );
     steps(&mut w, 1);
     assert_eq!(bound(&w, p, "control"), before);
     assert_eq!(bound(&w, p, "ranged"), ranged);
@@ -310,7 +331,6 @@ fn spell_world(elements: &[&str]) -> (World, EntityId) {
     (w, p)
 }
 
-
 fn swarm(w: &mut World, x: f32, y: f32) -> EntityId {
     let a = w.pack().archetype("swarm").unwrap();
     w.spawn_actor(a, AT + Vec2::new(x, y))
@@ -323,7 +343,10 @@ fn dist(w: &World, e: EntityId, to: Vec2) -> f32 {
 /// The first live field named `name`.
 fn field_pos(w: &World, name: &str) -> Option<Vec2> {
     let def = w.pack().phenomenon(name).unwrap();
-    w.fields().iter().find(|(_, f)| f.def == def).map(|(_, f)| f.pos)
+    w.fields()
+        .iter()
+        .find(|(_, f)| f.def == def)
+        .map(|(_, f)| f.pos)
 }
 
 /// Cast the spell on `slot` at `AT` + (x, 0) with a manual aim (point range `range`).
@@ -342,7 +365,12 @@ fn void_pulls_then_collapses() {
     cast_at(&mut w, p, "control", 340.0, 360.0);
     steps(&mut w, 100);
     assert!(field_pos(&w, "void").is_some(), "the void opened");
-    assert!(dist(&w, s, at) < start, "pulled in: {} -> {}", start, dist(&w, s, at));
+    assert!(
+        dist(&w, s, at) < start,
+        "pulled in: {} -> {}",
+        start,
+        dist(&w, s, at)
+    );
     steps(&mut w, 130); // cast 26 + void 186: the clap lands about tick 213
     assert_eq!(hp(&w, s), 48 - 40);
 }
@@ -379,7 +407,10 @@ fn lightning_on_wet_ground_makes_steam() {
     assert_eq!(fields_named(&w, "wet_ground"), 1);
     cast_at(&mut w, p, "ultimate", 200.0, 420.0);
     steps(&mut w, 40);
-    assert!(fields_named(&w, "steam") > 0, "steam from scorch on wet ground");
+    assert!(
+        fields_named(&w, "steam") > 0,
+        "steam from scorch on wet ground"
+    );
 }
 
 #[test]
@@ -421,9 +452,15 @@ fn old_move_follows_element() {
 fn manipulate_preview_follows_the_equipped_move() {
     let (mut w, p) = world();
     let slot = w.pack().slot("manipulate").unwrap();
-    assert!(w.preview_manipulate(p, slot, Vec2::ZERO).is_none(), "Water Sphere is no Manipulate");
+    assert!(
+        w.preview_manipulate(p, slot, Vec2::ZERO).is_none(),
+        "Water Sphere is no Manipulate"
+    );
     game_core::testing::equip_old_moves(&mut w, p);
-    assert!(w.preview_manipulate(p, slot, Vec2::ZERO).is_some(), "Fire Vent previews");
+    assert!(
+        w.preview_manipulate(p, slot, Vec2::ZERO).is_some(),
+        "Fire Vent previews"
+    );
 }
 
 // --- M6.5b: the lab's timings ---
@@ -433,14 +470,28 @@ fn lab_timings() {
     let (w, _) = world();
     let pack = w.pack();
     let act = |n: &str| pack.action_def(pack.action(n).unwrap()).unwrap();
-    let life = |n: &str| pack.phenomenon_def(pack.phenomenon(n).unwrap()).unwrap().lifetime;
+    let life = |n: &str| {
+        pack.phenomenon_def(pack.phenomenon(n).unwrap())
+            .unwrap()
+            .lifetime
+    };
     assert_eq!(act("void").windup, 26);
     assert_eq!(life("void"), 186);
     let levels = &act("lightning").charge.as_ref().unwrap().levels;
-    let ids: Vec<_> = ["lightning_1", "lightning_2", "lightning_3"].map(|n| pack.action(n).unwrap()).into();
+    let ids: Vec<_> = ["lightning_1", "lightning_2", "lightning_3"]
+        .map(|n| pack.action(n).unwrap())
+        .into();
     assert_eq!(levels, &vec![(0, ids[0]), (120, ids[1]), (190, ids[2])]);
     assert_eq!(act("lightning_1").windup, 10);
-    assert_eq!(["water_sphere_fly_1", "water_sphere_fly_2", "water_sphere_fly_3"].map(life), [38, 46, 56]);
+    assert_eq!(
+        [
+            "water_sphere_fly_1",
+            "water_sphere_fly_2",
+            "water_sphere_fly_3"
+        ]
+        .map(life),
+        [38, 46, 56]
+    );
     assert_eq!(life("lightning_fly_3"), 9);
 }
 
@@ -470,12 +521,21 @@ fn hold_world_power(until: u32, lifetime: u32, power: f32) -> (World, EntityId, 
         "hold": { "until": until, "spread": 50, "radius": 600, "power": power },
         "emit": [ { "every": 1000, "start": 40, "at": [[0, 0]], "burst": { "radius": 600, "damage": 5, "impulse": 0 } } ] }));
     let pack = Arc::new(Pack::from_json(&json.to_string()).unwrap());
-    let cfg = WorldConfig { width: 2000.0, height: 1400.0, ..WorldConfig::default() };
+    let cfg = WorldConfig {
+        width: 2000.0,
+        height: 1400.0,
+        ..WorldConfig::default()
+    };
     let mut w = World::new(cfg, pack.clone());
     let p = w.spawn_actor(pack.archetype("player").unwrap(), AT);
     let def = pack.phenomenon("test_hold").unwrap();
     let team = w.entity(p).unwrap().team;
-    let origin = game_core::field::Origin { owner: p, owner_team: Some(team), credited: p, lineage: 0 };
+    let origin = game_core::field::Origin {
+        owner: p,
+        owner_team: Some(team),
+        credited: p,
+        lineage: 0,
+    };
     let f = w.spawn_field(def, AT, origin).unwrap();
     let _ = f;
     (w, p, p)
@@ -494,7 +554,11 @@ fn hold_spreads_and_holds_until() {
     let (n0, f0) = (pos(&w, near), pos(&w, far));
     steps(&mut w, 1);
     assert_eq!(pos(&w, near), n0, "the near enemy is held at age 10");
-    assert_ne!(pos(&w, far), f0, "the far enemy walks until the ice reaches it");
+    assert_ne!(
+        pos(&w, far),
+        f0,
+        "the far enemy walks until the ice reaches it"
+    );
     steps(&mut w, 50); // age 61: radius 600
     let (n1, f1) = (pos(&w, near), pos(&w, far));
     steps(&mut w, 10);
@@ -502,7 +566,10 @@ fn hold_spreads_and_holds_until() {
     steps(&mut w, 35); // past 100
     let (n2, f2) = (pos(&w, near), pos(&w, far));
     steps(&mut w, 5);
-    assert!(pos(&w, near) != n2 || pos(&w, far) != f2, "they move again after the hold");
+    assert!(
+        pos(&w, near) != n2 || pos(&w, far) != f2,
+        "they move again after the hold"
+    );
 }
 
 #[test]
@@ -513,8 +580,15 @@ fn hold_follows_the_front_curve() {
     let ahead = swarm(&mut w, 0.0, 275.0);
     let behind = swarm(&mut w, 0.0, -200.0);
     steps(&mut w, 1);
-    assert!(w.entity(behind).unwrap().hitstop > 0, "inside the curved front");
-    assert_eq!(w.entity(ahead).unwrap().hitstop, 0, "ahead of the curved front, though a linear one has passed it");
+    assert!(
+        w.entity(behind).unwrap().hitstop > 0,
+        "inside the curved front"
+    );
+    assert_eq!(
+        w.entity(ahead).unwrap().hitstop,
+        0,
+        "ahead of the curved front, though a linear one has passed it"
+    );
 }
 
 #[test]
@@ -541,16 +615,26 @@ fn held_enemy_takes_burst_damage() {
     let s = swarm(&mut w, 100.0, 0.0);
     let full = hp(&w, s);
     steps(&mut w, 45);
-    assert_eq!(hp(&w, s), full - 5, "the burst at 40 lands on the held enemy");
+    assert_eq!(
+        hp(&w, s),
+        full - 5,
+        "the burst at 40 lands on the held enemy"
+    );
 }
 
 #[test]
 fn hold_validated() {
-    for hold in [serde_json::json!({ "until": 200, "spread": 50, "radius": 600 }), serde_json::json!({ "until": 50, "spread": 0, "radius": 600 })] {
+    for hold in [
+        serde_json::json!({ "until": 200, "spread": 50, "radius": 600 }),
+        serde_json::json!({ "until": 50, "spread": 0, "radius": 600 }),
+    ] {
         let mut json: serde_json::Value = serde_json::from_str(SHIPPED).unwrap();
         json["phenomena"].as_array_mut().unwrap().push(serde_json::json!({
             "id": "bad_hold", "shape": { "circle": { "radius": 20 } }, "lifetime": 100, "hold": hold }));
-        assert!(Pack::from_json(&json.to_string()).is_err(), "{hold} must be refused");
+        assert!(
+            Pack::from_json(&json.to_string()).is_err(),
+            "{hold} must be refused"
+        );
     }
 }
 
@@ -565,7 +649,10 @@ fn new_spell_world(action: &str) -> (World, EntityId) {
 }
 
 fn emit_starts(w: &World, field: &str) -> Vec<u32> {
-    let d = w.pack().phenomenon_def(w.pack().phenomenon(field).unwrap()).unwrap();
+    let d = w
+        .pack()
+        .phenomenon_def(w.pack().phenomenon(field).unwrap())
+        .unwrap();
     d.emit.iter().map(|e| e.start).collect()
 }
 
@@ -575,16 +662,33 @@ fn new_spells_lab_timings() {
     let pack = w.pack();
     let windup = |a: &str| pack.action_def(pack.action(a).unwrap()).unwrap().windup;
     let cooldown = |a: &str| pack.action_def(pack.action(a).unwrap()).unwrap().cooldown;
-    let life = |f: &str| pack.phenomenon_def(pack.phenomenon(f).unwrap()).unwrap().lifetime;
+    let life = |f: &str| {
+        pack.phenomenon_def(pack.phenomenon(f).unwrap())
+            .unwrap()
+            .lifetime
+    };
     // Absolute Zero (lab ticks from the cast): the slam at 44, the shatter at 144, the snow to 444; the field
     // spawns at the slam, so the shatter is at field age 100 and the hold ends at 400. The front runs as the lab's.
-    assert_eq!((windup("absolute_zero"), cooldown("absolute_zero")), (44, 900));
+    assert_eq!(
+        (windup("absolute_zero"), cooldown("absolute_zero")),
+        (44, 900)
+    );
     assert_eq!(life("absolute_zero"), 400);
     assert!(emit_starts(&w, "absolute_zero").contains(&100));
-    let hold = pack.phenomenon_def(pack.phenomenon("absolute_zero").unwrap()).unwrap().hold.unwrap();
-    assert_eq!((hold.until, hold.spread, hold.radius, hold.power), (400, 50, 1280.0, 1.3));
+    let hold = pack
+        .phenomenon_def(pack.phenomenon("absolute_zero").unwrap())
+        .unwrap()
+        .hold
+        .unwrap();
+    assert_eq!(
+        (hold.until, hold.spread, hold.radius, hold.power),
+        (400, 50, 1280.0, 1.3)
+    );
     // Pressure Beam: ignition at 92, the eruption 96 later (188).
-    assert_eq!((windup("pressure_beam"), cooldown("pressure_beam")), (92, 600));
+    assert_eq!(
+        (windup("pressure_beam"), cooldown("pressure_beam")),
+        (92, 600)
+    );
     assert!(emit_starts(&w, "pressure_beam_line").contains(&96));
     // Fire Meteor: 34 + 166 = the lab's BOOM at 200.
     assert_eq!((windup("fire_meteor"), cooldown("fire_meteor")), (34, 720));
@@ -609,7 +713,10 @@ fn meteor_lands_at_200() {
     steps(&mut w, 198);
     assert_eq!(hp(&w, s), full, "nothing before the strike");
     steps(&mut w, 4);
-    assert!(hp(&w, s) <= full - 70 || hp(&w, s) <= 0, "the meteor lands about tick 200");
+    assert!(
+        hp(&w, s) <= full - 70 || hp(&w, s) <= 0,
+        "the meteor lands about tick 200"
+    );
 }
 
 #[test]
@@ -635,4 +742,70 @@ fn absolute_zero_holds_and_shatters() {
     assert_eq!(hp(&w, s), full, "no damage before the shatter");
     steps(&mut w, 30); // past the lab's shatter at 144
     assert_eq!(hp(&w, s), full - 30, "the shatter");
+}
+
+#[test]
+fn beam_hits_each_enemy_once() {
+    // The eruption's points overlap (76 px apart, radius 109) and the cut's may too: each
+    // field hurts a target once, so an enemy on the line takes 45, plus 10 if the cut found it.
+    let (mut w, p) = new_spell_world("pressure_beam");
+    let ds: Vec<EntityId> = [150.0, 300.0, 450.0]
+        .iter()
+        .map(|&x| dummy(&mut w, x, 0.0))
+        .collect();
+    let full: Vec<i32> = ds.iter().map(|&d| hp(&w, d)).collect();
+    press_at(&mut w, p, "control", Vec2::new(1.0, 0.0));
+    release(&mut w, p, "control");
+    steps(&mut w, 400);
+    for (i, &d) in ds.iter().enumerate() {
+        let lost = full[i] - hp(&w, d);
+        assert!(lost == 45 || lost == 55, "dummy {i} lost {lost}");
+    }
+}
+
+#[test]
+fn held_attacker_hits_nothing() {
+    // Frozen mid-swing by an enemy-team hold, the player's active strike must not hit an
+    // enemy that steps into it while the hold lasts (held enemies don't attack either).
+    let (mut w, p) = new_spell_world("void");
+    let far = dummy(&mut w, 1200.0, 500.0);
+    let enemy_team = w.entity(far).unwrap().team;
+    press_at(&mut w, p, "strike", Vec2::new(1.0, 0.0));
+    release(&mut w, p, "strike");
+    let windup = |w: &World| {
+        let id = w
+            .entity(p)
+            .unwrap()
+            .actions
+            .as_ref()
+            .unwrap()
+            .current
+            .as_ref()
+            .map(|c| (c.action, c.t));
+        id.map(|(a, t)| (w.pack().action_def(a).unwrap().windup, t))
+    };
+    for _ in 0..10 {
+        if windup(&w).is_some_and(|(wu, t)| t >= wu) {
+            break;
+        }
+        steps(&mut w, 1);
+    }
+    assert!(
+        windup(&w).is_some_and(|(wu, t)| t >= wu),
+        "the strike is active"
+    );
+    let def = w.pack().phenomenon("absolute_zero").unwrap();
+    let origin = game_core::field::Origin {
+        owner: far,
+        owner_team: Some(enemy_team),
+        credited: far,
+        lineage: 0,
+    };
+    w.spawn_field(def, pos(&w, p), origin).unwrap();
+    steps(&mut w, 2);
+    assert!(w.entity(p).unwrap().hitstop > 0, "the player is held");
+    let target = dummy(&mut w, 20.0, 0.0);
+    let full = hp(&w, target);
+    steps(&mut w, 30);
+    assert_eq!(hp(&w, target), full, "a held strike hits nothing");
 }

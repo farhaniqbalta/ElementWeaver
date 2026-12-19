@@ -32,6 +32,7 @@ var ground := false # M6.5d: it draws on the ground layer (under the actors), wh
 var flame: Node3D # M6.5d: the game's flame system (fire_fx's), whose buffer colours flame tongues; null without Fire VFX
 var flamed := false # M6.5d: it draws tongues into that buffer (FLAME_LAYER), which then renders while it lives
 var _passes: Array[ColorRect] = []
+var _copies: Array[BackBufferCopy] = [] # one before each screen-reading pass (see back_buffer)
 
 
 func update(_s: Dictionary) -> void:
@@ -75,15 +76,29 @@ func screen_pass(shader: Shader) -> ShaderMaterial:
 	cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	cover.material = ShaderMaterial.new()
 	cover.material.shader = shader
+	back_buffer(host)
 	host.add_child(cover)
 	_passes.append(cover)
 	return cover.material
+
+
+## A fresh copy of the frame for the screen-reading item added next to `host`: without one, Godot's 2D renderer copies
+## the screen once, at the layer's first screen-reading item, and every later one reads that stale copy (erasing what
+## the passes before it drew: Void's lens under a Meteor's sky, one post under another).
+func back_buffer(host: Node) -> void:
+	var copy := BackBufferCopy.new()
+	copy.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
+	host.add_child(copy)
+	_copies.append(copy)
 
 
 func _exit_tree() -> void:
 	for cover in _passes:
 		if is_instance_valid(cover):
 			cover.queue_free()
+	for copy in _copies:
+		if is_instance_valid(copy):
+			copy.queue_free()
 
 
 static func at(px: Vector2, h := 0.0) -> Vector3:

@@ -223,6 +223,10 @@ pub struct EmitBurst {
     pub damage: i32,
     #[serde(default)]
     pub impulse: f32,
+    /// Each target at most once per field (M6.5d): overlapping points along a line hurt an
+    /// enemy once. The field remembers whom it reached in its `hit` list.
+    #[serde(default)]
+    pub once: bool,
 }
 
 /// Repeating emitter rule (R51-C02): at field age `a >= start` with

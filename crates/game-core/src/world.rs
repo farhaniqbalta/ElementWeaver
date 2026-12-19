@@ -359,7 +359,13 @@ impl World {
     /// or its element variant (combo links aside). UI previews and cooldowns read this.
     pub fn slot_variant(&self, actor: EntityId, slot: SlotId) -> Option<ActionId> {
         let e = self.entities.get(actor)?;
-        let base = e.actions.as_ref()?.slots.get(slot.0 as usize).copied().flatten()?;
+        let base = e
+            .actions
+            .as_ref()?
+            .slots
+            .get(slot.0 as usize)
+            .copied()
+            .flatten()?;
         let element = e.loadout.as_ref().and_then(|l| l.active());
         Some(self.pack.action_def(base)?.variant_for(base, element))
     }
@@ -947,9 +953,9 @@ impl World {
                 // From the base: element variants don't carry their own hold upgrade.
                 let def = pack.action_def(cur.base).expect("pack action");
                 // A press that went ranged keeps its slot's own upgrade (M6.4e).
-                let went_far = archetype.simple.filter(|r| {
-                    r.slot == cur.slot && st.slots[r.far.0 as usize] == Some(cur.base)
-                });
+                let went_far = archetype
+                    .simple
+                    .filter(|r| r.slot == cur.slot && st.slots[r.far.0 as usize] == Some(cur.base));
                 let hold = match went_far {
                     _ if split_rule(st, archetype).is_some() => None, // its own button
                     Some(r) => st.slots[r.slot.0 as usize]
@@ -988,7 +994,11 @@ impl World {
                 let can_cancel = st.current.as_ref().is_none_or(|c| {
                     pack.action_def(c.action).is_some_and(|d| {
                         // A charge stays cancellable as on its last tick, however long it runs.
-                        let t = if d.charge.is_some() { c.t.min(d.total().saturating_sub(1)) } else { c.t };
+                        let t = if d.charge.is_some() {
+                            c.t.min(d.total().saturating_sub(1))
+                        } else {
+                            c.t
+                        };
                         d.can_cancel_into(t, b.slot)
                     })
                 });
@@ -1058,7 +1068,11 @@ impl World {
                 outputs_done: false,
                 ct: 0,
                 // A charge keeps the press's raw aim for its cast; drags replace it.
-                steer: if def.charge.is_some() { r.raw_aim } else { Vec2::ZERO },
+                steer: if def.charge.is_some() {
+                    r.raw_aim
+                } else {
+                    Vec2::ZERO
+                },
                 attached: Vec::new(),
                 hit: Vec::new(),
                 first_hit_tick: None,
@@ -1218,7 +1232,13 @@ impl World {
             let ents = &self.entities;
             let mut cands: Vec<(u32, EntityId)> = Vec::new();
             for (aid, e) in ents.iter() {
-                let Some(c) = e.actions.as_ref().and_then(|a| a.current.as_ref()) else {
+                // Held by a field: its swing is paused, so its hitbox is too.
+                let Some(c) = e
+                    .actions
+                    .as_ref()
+                    .and_then(|a| a.current.as_ref())
+                    .filter(|_| tick >= e.held_until)
+                else {
                     continue;
                 };
                 let def = pack.action_def(c.action).expect("pack action");
@@ -1695,7 +1715,8 @@ impl World {
                         // A pause never casts: a running charge ends without its cooldown.
                         let pack = &self.pack;
                         if let Some(cur) = st.current.take_if(|c| {
-                            pack.action_def(c.action).is_some_and(|d| d.charge.is_some())
+                            pack.action_def(c.action)
+                                .is_some_and(|d| d.charge.is_some())
                         }) {
                             self.events.push(Event::ActionEnded {
                                 actor: c.actor,
@@ -1906,6 +1927,7 @@ impl World {
             mix(e.motion as u64);
             mix(e.health as u32 as u64);
             mix(e.hitstop as u64);
+            mix(e.held_until);
             mix(e.group.map_or(u64::MAX, |g| g as u64));
             mix(e.statuses.len() as u64);
             for s in &e.statuses {

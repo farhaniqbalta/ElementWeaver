@@ -54,6 +54,9 @@ pub struct Entity {
     pub actions: Option<ActionState>,
     /// Remaining hitstop ticks: no movement and no action progress while > 0.
     pub hitstop: u32,
+    /// M6.5d: the tick a field's hold lets it go (it attacks nothing before it; plain hitstop
+    /// keeps an active hitbox live, as melee impacts need).
+    pub held_until: u64,
     /// AI controller state (archetypes with an `ai` block).
     pub brain: Option<Brain>,
     /// Encounter spawn group that created this actor (live cap and per-group limits).
@@ -101,6 +104,7 @@ impl Entity {
                 ..Default::default()
             }),
             hitstop: 0,
+            held_until: 0,
             brain: def.ai.as_ref().map(|_| Brain::default()),
             group: None,
             statuses: Vec::new(),

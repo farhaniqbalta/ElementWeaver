@@ -187,6 +187,7 @@ func _place(s: Dictionary) -> void:
 		_cover.material = _post
 		_cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		back_buffer(_host)
 		_host.add_child(_cover)
 		_shard_skin.shader = load(HERE + "shard.gdshader")
 
@@ -213,8 +214,9 @@ func finished() -> bool:
 
 
 func _exit_tree() -> void:
-	if is_instance_valid(_cover) and _cover.get_parent() != null:
-		_cover.queue_free()
+	super()
+	if is_instance_valid(_cover):
+		_cover.queue_free() # game: freed with or without a host (a bare test)
 	for piece in _pieces:
 		if is_instance_valid(piece):
 			piece.queue_free()
@@ -292,6 +294,8 @@ func _build_glass() -> void:
 		piece.vertex_colors = colours
 		piece.material = _shard_skin
 		piece.visible = false
+		if _pieces.is_empty():
+			back_buffer(_host) # the pane's pieces read the frame with the post's frost on it
 		_host.add_child(piece)
 		_pieces.append(piece)
 		_centres.append(c)

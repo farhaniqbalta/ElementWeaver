@@ -312,22 +312,41 @@ func _release(value: int, cut: float) -> void:
 	HIT = HOLD + FALL
 	END = HIT + AFTER
 	var kept: Array[Dictionary] = []
-	_arrive.clear()
 	for rock_ in _rocks: # the earth that never tore free stays in the ground
 		if float(rock_["launch"]) < cut:
 			kept.append(rock_)
-			_arrive.append(float(rock_["launch"]) + float(rock_["fly"]))
+	var need: int = int(LEVEL[0]["rocks"]) - kept.size()
+	for rock_ in _rocks: # a short charge: Lv 1's earth snaps up through the hitch
+		if need <= 0:
+			break
+		if float(rock_["launch"]) >= cut:
+			var quick: Dictionary = rock_.duplicate()
+			quick["launch"] = cut + float(need % 4)
+			quick["fly"] = WINDUP - 2.0 - float(need % 4)
+			kept.append(quick)
+			need -= 1
 	_rocks = kept
+	_arrive.clear()
+	for rock_ in _rocks:
+		_arrive.append(float(rock_["launch"]) + float(rock_["fly"]))
 	_c0 = centre(HIT)
 	_rad0 = radius(HIT)
 	_plan_spikes()
 	_plan_dust()
 
 
+## The charge held by tick t: the charge's ticks, stopping at the release; a release before Lv 1's 60 ticks grows on
+## to 60 through the hitch (the spec: Lv 1 is reached at once).
+func _held(t: float) -> float:
+	if _cut < GROWN_AT[0] and t > _cut:
+		return lerpf(_cut, GROWN_AT[0], smoothstep(_cut, HOLD, t))
+	return minf(t, _cut)
+
+
 ## The lab's level sizes (radius, base, gather) at the charge held by tick t: Lv 1's at 60 (growing to it from the
-## first chunk), Lv 2's at 120, Lv 3's from 190; it stops growing at the release.
+## first chunk), Lv 2's at 120, Lv 3's from 190.
 func _grown(key: String, t: float) -> float:
-	var held := minf(t, _cut)
+	var held := _held(t)
 	if held < GROWN_AT[0]:
 		var first: float = LEVEL[0][key]
 		return first * (0.24 + 0.76 * smoothstep(GATHER, GROWN_AT[0], held)) if key == "radius" else first
@@ -407,7 +426,7 @@ func gathered(t: float) -> float:
 
 ## The boulder's radius: a small core at first, growing with the volume of earth gathered, crushed in at the end.
 func radius(t: float) -> float:
-	var r := _grown("radius", t) * smoothstep(GATHER - 6.0, GATHER + 14.0, t) # game: the level sizes by the charge held
+	var r := _grown("radius", t) * smoothstep(GATHER - 6.0, GATHER + 14.0, _held(t)) # game: the level sizes by the charge held
 	r *= 1.0 - 0.09 * smoothstep(HOLD - COMPRESS, HOLD - 6.0, t)
 	if t >= HIT:
 		r *= 1.0 - 0.15 * smoothstep(0.0, 6.0, t - HIT)

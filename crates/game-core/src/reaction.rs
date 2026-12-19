@@ -26,7 +26,7 @@
 //! and effect positions come from the participants' state before the reaction). A
 //! transform follows [`World::transform_field`]'s policy.
 
-use crate::entity::Motion;
+use crate::entity::{EntityId, Motion};
 use crate::field::{FieldId, Origin, MAX_CONTRIBUTORS};
 use crate::phenomena::{tag_mask, PhenomenonId, StatusId, Tags};
 use crate::stats::StatId;
@@ -481,6 +481,22 @@ impl World {
         origin: Origin,
         meter: bool,
     ) {
+        self.radial_effect_except(pos, radius, damage, impulse, status, origin, meter, &[]);
+    }
+
+    /// `radial_effect` that leaves out `skip`; returns whom it reached (emitter `once` bursts).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn radial_effect_except(
+        &mut self,
+        pos: Vec2,
+        radius: f32,
+        damage: i32,
+        impulse: f32,
+        status: Option<(StatusId, u32)>,
+        origin: Origin,
+        meter: bool,
+        skip: &[EntityId],
+    ) -> Vec<EntityId> {
         self.ensure_grid();
         let max_r = self.max_radius;
         let ents = &self.entities;
@@ -494,10 +510,15 @@ impl World {
             }
         });
         hits.sort_unstable();
+        let mut reached = Vec::new();
         for i in hits {
             let Some(id) = self.entities.id_at(i) else {
                 continue; // defeated by an earlier hit of this burst
             };
+            if skip.contains(&id) {
+                continue;
+            }
+            reached.push(id);
             if impulse > 0.0 {
                 let e = self.entities.get_mut(id).expect("live");
                 if e.motion != Motion::Static {
@@ -519,6 +540,7 @@ impl World {
                 });
             }
         }
+        reached
     }
 
     /// Highest-priority rule matching (a, b) in that role order.

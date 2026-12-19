@@ -493,6 +493,8 @@ func _check_meteor() -> void:
 	view.add_child(fx)
 	_expect(fx.ground and fx.flamed, "the scorch on the ground layer, the tongues in the flame buffer")
 	fx.update(_meteor_s(20.0, 20.0, Vector2(250, 100)))
+	var last := host.get_child_count() - 1
+	_expect(host.get_child(last) == fx._passes[0] and host.get_child(last - 1) is BackBufferCopy, "its screen pass reads a fresh copy of the frame (not the layer's first)")
 	_expect(fx.visible and fx._mm_flame.visible_instance_count > 0, "the stomp's fire before the field (%d)" % fx._mm_flame.visible_instance_count)
 	fx.update(_meteor_s(150.0, 150.0, Vector2(250, 100)))
 	var c: Vector3 = fx.to_global(fx.CENTRE)
@@ -692,7 +694,10 @@ func _check_boulder() -> void:
 	var landed: Vector3 = lv3.fx.to_global(lv3.fx.CROWD)
 	_expect(is_equal_approx(landed.x, 320.0 / 64.0) and is_equal_approx(landed.z, 10.0 / 64.0), "it lands on its drop field (%s)" % landed)
 	_expect(lv1.fx._rocks.size() < lv3.fx._rocks.size() and not lv3.fx.finished(), "a short charge gathers less earth (%d < %d)" % [lv1.fx._rocks.size(), lv3.fx._rocks.size()])
-	for c in [lv1, lv2, lv3]:
+	var tap := _boulder_cast(view, 2, 1, Vector2(300, 0), Vector2(300, 0))
+	var dropped: float = tap.fx.radius(tap.fx.HOLD)
+	_expect(absf(dropped - 0.6 * 0.91) < 0.01 and tap.fx._rocks.size() >= 34, "a tap drops a Lv 1 boulder, crushed (%.2f m, %d chunks)" % [dropped, tap.fx._rocks.size()])
+	for c in [lv1, lv2, lv3, tap]:
 		c.fx.free()
 	host.free()
 	view.free()

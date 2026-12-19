@@ -33,6 +33,8 @@ func _save(tag: String) -> void:
 
 func _process(_delta: float) -> bool:
 	frame += 1
+	if frame == 2:
+		main.equip_old_moves() # M6.5a: these cast the pre-spell element moves (main is ready now)
 	var sim = main.sim
 	if phase == "sandbox":
 		if frame == 5 and sim.element_name(sim.player_active_element()) != "water":

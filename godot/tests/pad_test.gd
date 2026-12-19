@@ -133,6 +133,19 @@ func _check_cancelled() -> void:
 	_touch(pad, pad.centers[0], true) # Strike fires on touch-down and is held
 	_cancel(pad, pad.centers[0])
 	_expect(got == [["slot", 0], ["released", 0]], "a cancelled held Strike is let go (%s)" % [got])
+	# M6.5a: a charge spell presses on touch-down; a cancelled touch is not a choice, so it
+	# cancels the charge instead of letting go (which would cast it).
+	got.clear()
+	pad.gesture["control"] = "charge"
+	pad.slot_cancelled.connect(func(slot: int) -> void: got.append(["cancelled", slot]))
+	_touch(pad, pad.centers[1], true)
+	_expect(got == [["slot", 1]], "a charge presses on touch-down (%s)" % [got])
+	_cancel(pad, pad.centers[1])
+	_expect(got == [["slot", 1], ["cancelled", 1]], "a cancelled charge is cancelled, not cast (%s)" % [got])
+	got.clear()
+	_touch(pad, pad.centers[1], true)
+	_touch(pad, pad.centers[1], false)
+	_expect(got == [["slot", 1], ["released", 1]], "a lifted charge is let go: it casts (%s)" % [got])
 	finished += 1
 
 

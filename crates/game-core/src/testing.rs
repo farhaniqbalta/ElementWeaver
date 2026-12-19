@@ -258,3 +258,18 @@ pub fn without_simple_rule(pack_json: &str) -> String {
     }
     json.to_string()
 }
+
+/// Put the pre-M6.5a moves back on the spell slots (Control, Manipulate and Ultimate
+/// following the active element), for tests of those moves.
+pub fn equip_old_moves(world: &mut World, actor: crate::entity::EntityId) {
+    for (slot, action) in [
+        ("control", "control_placeholder"),
+        ("manipulate", "manipulate_placeholder"),
+        ("ultimate", "ultimate"),
+    ] {
+        let (s, a) = (world.pack().slot(slot), world.pack().action(action));
+        if let (Some(s), Some(a)) = (s, a) {
+            world.equip(actor, s, a);
+        }
+    }
+}

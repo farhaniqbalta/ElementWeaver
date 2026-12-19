@@ -1246,6 +1246,7 @@ fn shipped_strike_world(
     let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
     let start = w.map().unwrap().player_start;
     let p = w.spawn_actor(pack.archetype("player").unwrap(), start);
+    game_core::testing::equip_old_moves(&mut w, p); // pre-M6.5a moves
     w.set_loadout(p, &[pack.element(element).unwrap()]);
     let dummy = pack.archetype("dummy").unwrap();
     let ds = dummies
@@ -1882,6 +1883,7 @@ fn a_rising_wall_never_moves_enemies_through_a_map_wall() {
     let pack = std::sync::Arc::new(game_core::Pack::from_json(SHIPPED).unwrap());
     let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
     let p = w.spawn_actor(pack.archetype("player").unwrap(), Vec2::new(600.0, 380.0));
+    game_core::testing::equip_old_moves(&mut w, p); // pre-M6.5a moves
     w.set_loadout(p, &[pack.element("earth").unwrap()]);
     press(&mut w, p, "control", Vec2::new(0.0, 1.0));
     steps(&mut w, 8);
@@ -2443,6 +2445,7 @@ fn a_backed_off_shot_is_never_clamped_into_a_wall_at_the_arena_edge() {
     let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
     let y = w.map().unwrap().player_start.y;
     let p = w.spawn_actor(pack.archetype("player").unwrap(), Vec2::new(20.0, y));
+    game_core::testing::equip_old_moves(&mut w, p); // pre-M6.5a moves
     w.set_loadout(p, &[pack.element("air").unwrap()]);
     raise_wall(&mut w, Vec2::new(75.0, y), 0.0, None);
     let (_, bad) = launch_placements(&mut w, p, "strike", false);
@@ -2523,6 +2526,7 @@ fn a_spitter_does_not_fire_across_a_map_wall() {
     let pack = std::sync::Arc::new(game_core::Pack::from_json(SHIPPED).unwrap());
     let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
     let p = w.spawn_actor(pack.archetype("player").unwrap(), Vec2::new(600.0, 440.0));
+    game_core::testing::equip_old_moves(&mut w, p); // pre-M6.5a moves
     let before = hp(&w, p);
     spawn(&mut w, "spitter", 600.0, 640.0);
     for i in 0..90 {

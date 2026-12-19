@@ -332,12 +332,34 @@ impl World {
         }
     }
 
+    /// Bind `action` to `actor`'s spell slot (control, manipulate or ultimate; M6.5a).
+    /// Other slots and unknown actions are ignored; false then. Play goes through
+    /// `CommandKind::EquipSpell`; tests may call this directly at setup.
+    pub fn equip(&mut self, actor: EntityId, slot: SlotId, action: ActionId) -> bool {
+        let spell_slot = ["control", "manipulate", "ultimate"]
+            .iter()
+            .any(|n| self.pack.slot(n) == Some(slot));
+        let known = (action.0 as usize) < self.pack.actions().len();
+        let Some(st) = self
+            .entities
+            .get_mut(actor)
+            .and_then(|e| e.actions.as_mut())
+            .filter(|_| spell_slot && known)
+        else {
+            return false;
+        };
+        st.slots[slot.0 as usize] = Some(action);
+        if st.combo.is_some_and(|cb| cb.slot == slot) {
+            st.combo = None;
+        }
+        true
+    }
+
     /// The action a press on `slot` starts for the active element: the slot's base action,
     /// or its element variant (combo links aside). UI previews and cooldowns read this.
     pub fn slot_variant(&self, actor: EntityId, slot: SlotId) -> Option<ActionId> {
         let e = self.entities.get(actor)?;
-        let arch = self.pack.archetype_def(e.archetype)?;
-        let base = arch.slots.get(slot.0 as usize).copied().flatten()?;
+        let base = e.actions.as_ref()?.slots.get(slot.0 as usize).copied().flatten()?;
         let element = e.loadout.as_ref().and_then(|l| l.active());
         Some(self.pack.action_def(base)?.variant_for(base, element))
     }
@@ -347,9 +369,9 @@ impl World {
     fn slot_can_repeat(&self, actor: EntityId, slot: SlotId) -> bool {
         self.entities
             .get(actor)
-            .and_then(|e| self.pack.archetype_def(e.archetype))
-            .is_some_and(|a| {
-                has_hold(&self.pack, &a.slots, slot)
+            .and_then(|e| Some((self.pack.archetype_def(e.archetype)?, e.actions.as_ref()?)))
+            .is_some_and(|(a, st)| {
+                has_hold(&self.pack, &st.slots, slot)
                     || a.simple.is_some_and(|r| slot == r.slot || slot == r.far)
             })
     }
@@ -872,7 +894,7 @@ impl World {
             };
             if let Some(cur) = &st.current {
                 let def = pack.action_def(cur.action).expect("pack action");
-                if cur.t >= def.total() {
+                if cur.t >= def.total() && def.charge.is_none() {
                     let cur = st.current.take().expect("checked");
                     // The chain continues from the base action (element-agnostic combos).
                     // Next stage and window both come from the base: a variant (e.g. an
@@ -897,17 +919,40 @@ impl World {
             if st.combo.is_some_and(|c| tick > c.until) {
                 st.combo = None;
             }
+            // A charge (M6.5a) casts the level reached once its slot is let go; its
+            // cooldown starts now, not at the press.
+            if let Some(cur) = &st.current {
+                let def = pack.action_def(cur.action).expect("pack action");
+                if let Some(ch) = def.charge.as_ref().filter(|_| !cur.held) {
+                    let level = ch.level_at(cur.t);
+                    let (charge, slot, raw_aim, continuity) =
+                        (cur.action, cur.slot, cur.steer, cur.target);
+                    if def.cooldown > 0 {
+                        st.set_ready_at(charge, tick + def.cooldown as u64);
+                    }
+                    starts.push(StartRequest {
+                        idx,
+                        actor,
+                        slot,
+                        action: level,
+                        base: level,
+                        raw_aim,
+                        continuity,
+                    });
+                    continue;
+                }
+            }
             // Hold upgrade: still holding the slot that started the action.
             if let Some(cur) = &st.current {
                 // From the base: element variants don't carry their own hold upgrade.
                 let def = pack.action_def(cur.base).expect("pack action");
                 // A press that went ranged keeps its slot's own upgrade (M6.4e).
                 let went_far = archetype.simple.filter(|r| {
-                    r.slot == cur.slot && archetype.slots[r.far.0 as usize] == Some(cur.base)
+                    r.slot == cur.slot && st.slots[r.far.0 as usize] == Some(cur.base)
                 });
                 let hold = match went_far {
                     _ if split_rule(st, archetype).is_some() => None, // its own button
-                    Some(r) => archetype.slots[r.slot.0 as usize]
+                    Some(r) => st.slots[r.slot.0 as usize]
                         .and_then(|a| pack.action_def(a))
                         .and_then(|d| d.hold),
                     None => def.hold,
@@ -941,8 +986,11 @@ impl World {
                 let far = far_picks.iter().find(|p| p.0 == idx).map(|p| p.1);
                 let next = press_action(st, &pack, archetype, b.slot, tick, far);
                 let can_cancel = st.current.as_ref().is_none_or(|c| {
-                    pack.action_def(c.action)
-                        .is_some_and(|d| d.can_cancel_into(c.t, b.slot))
+                    pack.action_def(c.action).is_some_and(|d| {
+                        // A charge stays cancellable as on its last tick, however long it runs.
+                        let t = if d.charge.is_some() { c.t.min(d.total().saturating_sub(1)) } else { c.t };
+                        d.can_cancel_into(t, b.slot)
+                    })
                 });
                 match next
                     .map(|(base, continuity)| (base, variant(base), continuity))
@@ -992,7 +1040,7 @@ impl World {
                 });
             }
             st.meter = (st.meter - def.meter_cost).max(0.0);
-            if def.cooldown > 0 {
+            if def.cooldown > 0 && def.charge.is_none() {
                 st.set_ready_at(r.action, tick + def.cooldown as u64);
             }
             st.combo = None;
@@ -1009,7 +1057,8 @@ impl World {
                 base: r.base,
                 outputs_done: false,
                 ct: 0,
-                steer: Vec2::ZERO,
+                // A charge keeps the press's raw aim for its cast; drags replace it.
+                steer: if def.charge.is_some() { r.raw_aim } else { Vec2::ZERO },
                 attached: Vec::new(),
                 hit: Vec::new(),
                 first_hit_tick: None,
@@ -1376,7 +1425,7 @@ impl World {
         }
         let element = e.loadout.as_ref().and_then(|l| l.active());
         let first = |s: SlotId| {
-            let base = arch.slots[s.0 as usize]?;
+            let base = st.slots[s.0 as usize]?;
             let def = self.pack.action_def(base)?;
             Some((base, self.pack.action_def(def.variant_for(base, element))?))
         };
@@ -1409,9 +1458,10 @@ impl World {
         let Some(e) = self.entities.get_mut(actor) else {
             return false;
         };
+        let slots = e.actions.as_ref().map_or(&[][..], |st| &st.slots[..]);
         let rule = self.pack.archetype_def(e.archetype).and_then(|a| {
             a.simple
-                .map(|r| (a.slots[slot.0 as usize], a.slots[r.far.0 as usize], r))
+                .map(|r| (slots[slot.0 as usize], slots[r.far.0 as usize], r))
         });
         let Some((near, far, _)) = rule.filter(|(_, _, r)| r.slot == slot) else {
             return false;
@@ -1584,7 +1634,7 @@ impl World {
                     .and_then(|a| a.current.as_ref())
                     .filter(|cur| cur.slot == slot)
                     .and_then(|cur| self.pack.action_def(cur.action))
-                    .is_some_and(|d| d.channel.is_some());
+                    .is_some_and(|d| d.channel.is_some() || d.charge.is_some());
                 let holds = self.slot_can_repeat(c.actor, slot);
                 if let Some(st) = self
                     .entities
@@ -1642,6 +1692,18 @@ impl World {
                     e.move_intent = Vec2::ZERO;
                     if let Some(st) = e.actions.as_mut() {
                         st.drop_held_input();
+                        // A pause never casts: a running charge ends without its cooldown.
+                        let pack = &self.pack;
+                        if let Some(cur) = st.current.take_if(|c| {
+                            pack.action_def(c.action).is_some_and(|d| d.charge.is_some())
+                        }) {
+                            self.events.push(Event::ActionEnded {
+                                actor: c.actor,
+                                action: cur.action,
+                                interrupted: true,
+                                serial: cur.serial,
+                            });
+                        }
                     }
                 }
             }
@@ -1655,6 +1717,9 @@ impl World {
                     st.drop_held_input();
                     st.combo = None;
                 }
+            }
+            CommandKind::EquipSpell { slot, action } => {
+                self.equip(c.actor, slot, action);
             }
             CommandKind::SetObstacle { index, enabled } => {
                 if let Some(o) = self.obstacles.get_mut(index as usize) {
@@ -1935,6 +2000,10 @@ impl World {
                             mix(b.ticks_left as u64);
                         }
                     }
+                    mix(a.slots.len() as u64);
+                    for s in &a.slots {
+                        mix(s.map_or(u64::MAX, |a| a.0 as u64));
+                    }
                     mix(a.cooldowns.len() as u64);
                     for &(act, t) in &a.cooldowns {
                         mix(act.0 as u64);
@@ -2012,12 +2081,12 @@ fn held_repeat(
     let repeats = |s: SlotId| {
         st.is_held(s)
             && (split.is_some_and(|r| s == r.slot || s == r.far)
-                || repeat && has_hold(pack, &arch.slots, s))
+                || repeat && has_hold(pack, &st.slots, s))
     };
     if let Some(s) = st.held_aim_slot.filter(|&s| repeats(s)) {
         return Some((s, st.held_aim));
     }
-    (0..arch.slots.len() as u8)
+    (0..st.slots.len() as u8)
         .map(SlotId)
         .find(|&s| repeats(s))
         .map(|s| (s, Vec2::ZERO))
@@ -2048,10 +2117,10 @@ fn press_action(
     tick: u64,
     far: Option<bool>,
 ) -> Option<(ActionId, Option<EntityId>)> {
-    let next = slot_action(st, pack, &arch.slots, slot, tick)?;
+    let next = slot_action(st, pack, &st.slots, slot, tick)?;
     let first = match (far, arch.simple) {
-        (Some(true), Some(r)) => arch.slots[r.far.0 as usize]?,
-        (Some(false), _) => arch.slots[slot.0 as usize]?,
+        (Some(true), Some(r)) => st.slots[r.far.0 as usize]?,
+        (Some(false), _) => st.slots[slot.0 as usize]?,
         _ => return Some((next, continuity_target(st, slot, tick))),
     };
     Some(if in_combo(pack, first, next) {

@@ -17,6 +17,7 @@ func _initialize() -> void:
 	main = load("res://main.tscn").instantiate()
 	root.add_child(main)
 	await _frames(3)
+	main.equip_old_moves() # M6.5a: these cast the pre-spell element moves
 	for i in 1200: # the effects warm-up pauses the sim
 		if main.water_view == null or not main.water_view.warming:
 			break

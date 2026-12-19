@@ -362,6 +362,7 @@ fn carried_piercing_wave_does_not_rehit_what_it_already_hit() {
     let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
     let start = w.map().unwrap().player_start;
     let p = w.spawn_actor(pack.archetype("player").unwrap(), start);
+    game_core::testing::equip_old_moves(&mut w, p); // pre-M6.5a moves
     w.set_loadout(p, &[pack.element("air").unwrap()]);
     let dummy = w.spawn_actor(
         pack.archetype("dummy").unwrap(),

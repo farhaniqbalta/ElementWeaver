@@ -242,6 +242,35 @@ pub struct Hold {
     pub into: ActionId,
 }
 
+/// Charged spell (M6.5a): the action lasts while the slot that started it is held, never
+/// ending by time; on release it starts the last level whose `at` (ticks held) was reached.
+/// Its own `cooldown` starts at that cast, so a dodge out of a charge costs nothing.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Charge {
+    /// (ticks held, level action), `at` strictly increasing from 0.
+    pub levels: Vec<(u32, ActionId)>,
+}
+
+impl Charge {
+    /// The level reached after `t` ticks held.
+    pub fn level_at(&self, t: u32) -> ActionId {
+        self.levels.iter().rev().find(|l| l.0 <= t).unwrap_or(&self.levels[0]).1
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawCharge {
+    levels: Vec<RawLevel>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawLevel {
+    at: u32,
+    into: String,
+}
+
 /// Held channel (M6.1b): while the slot that started the action is held, the action
 /// stays on its last active tick (`Action::channel_tick`); releasing it moves on to
 /// recovery. On channel ticks the aim steers toward the held drag (or, for movement-aim
@@ -408,6 +437,7 @@ pub struct Action {
     /// Present for Manipulate actions: executes once at the start of the active phase.
     pub manipulate: Option<Manipulate>,
     pub channel: Option<Channel>,
+    pub charge: Option<Charge>,
 }
 
 impl Action {
@@ -520,6 +550,8 @@ pub(crate) struct RawAction {
     manipulate: Option<RawManipulate>,
     #[serde(default)]
     channel: Option<Channel>,
+    #[serde(default)]
+    charge: Option<RawCharge>,
 }
 
 #[derive(Deserialize)]
@@ -749,6 +781,42 @@ pub(crate) fn build_actions(
                 errors.push(format!("{at}: invulnerable {x}..={y} outside action"));
             }
         }
+        let charge = a.charge.as_ref().map(|ch| {
+            let ats: Vec<u32> = ch.levels.iter().map(|l| l.at).collect();
+            if !(1..=4).contains(&ats.len())
+                || ats[0] != 0
+                || ats.windows(2).any(|w| w[0] >= w[1])
+            {
+                errors.push(format!(
+                    "{at}: charge needs 1-4 levels, `at` strictly increasing from 0"
+                ));
+            }
+            if !a.outputs.is_empty()
+                || a.manipulate.is_some()
+                || a.hold.is_some()
+                || a.combo_next.is_some()
+                || a.meter_cost != 0.0
+                || !a.variants.is_empty()
+                || a.channel.is_some()
+            {
+                errors.push(format!(
+                    "{at}: a charge has no outputs, manipulate, hold, combo_next, meter_cost, \
+                     variants or channel"
+                ));
+            }
+            let levels = ch
+                .levels
+                .iter()
+                .filter_map(|l| {
+                    let id = action_id(&l.into);
+                    if id.is_none() {
+                        errors.push(format!("{at}: unknown charge level {:?}", l.into));
+                    }
+                    Some((l.at, id?))
+                })
+                .collect();
+            Charge { levels }
+        });
         if let Some(ch) = &a.channel {
             if a.active == 0
                 || !(0.0..=180.0).contains(&ch.turn_deg)
@@ -967,7 +1035,16 @@ pub(crate) fn build_actions(
             aim_range: a.aim_range,
             on_hit: a.on_hit,
             channel: a.channel,
+            charge: charge.filter(|c| !c.levels.is_empty()),
         });
+    }
+    for a in &out {
+        let nested = a.charge.iter().flat_map(|c| &c.levels).any(|&(_, l)| {
+            out.get(l.0 as usize).is_some_and(|d| d.charge.is_some())
+        });
+        if nested {
+            errors.push(format!("actions ({:?}): a charge level cannot charge", a.name));
+        }
     }
     // Readiness and cost come from the resolved (variant) action, so a variant with a
     // cheaper cost would be a discounted or free Ultimate (R51-C02).
@@ -1064,6 +1141,9 @@ pub struct ActionState {
     pub meter: f32,
     /// The archetype's `simple` rule applies (M6.4e). On at spawn; no effect without a rule.
     pub simple_attack: bool,
+    /// This actor's slot table (M6.5a): the archetype's at spawn; `EquipSpell` rebinds the
+    /// spell slots. Every press reads this, never the archetype's table.
+    pub slots: Vec<Option<ActionId>>,
 }
 
 impl ActionState {
@@ -1220,6 +1300,7 @@ mod tests {
             outputs: Vec::new(),
             manipulate: None,
             channel: None,
+            charge: None,
         };
         let phases: Vec<_> = (0..10).map(|t| a.phase_at(t)).collect();
         use Phase::*;

@@ -18,6 +18,7 @@ func _initialize() -> void:
 	off.free()
 	main = load("res://main.tscn").instantiate()
 	root.add_child(main)
+	main.equip_old_moves() # M6.5a: these cast the pre-spell element moves
 	await _frames(3)
 	main.sim.set_player_elements(PackedStringArray(["air", "earth"]))
 	main._stop()

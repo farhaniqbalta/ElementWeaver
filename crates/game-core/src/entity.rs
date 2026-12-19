@@ -97,6 +97,7 @@ impl Entity {
             }),
             actions: def.slots.iter().any(Option::is_some).then(|| ActionState {
                 simple_attack: true,
+                slots: def.slots.clone(),
                 ..Default::default()
             }),
             hitstop: 0,

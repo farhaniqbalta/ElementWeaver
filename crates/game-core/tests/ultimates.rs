@@ -609,6 +609,7 @@ fn shipped(
     let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
     let start = w.map().unwrap().player_start;
     let p = w.spawn_actor(pack.archetype("player").unwrap(), start);
+    game_core::testing::equip_old_moves(&mut w, p); // pre-M6.5a moves
     let els: Vec<ElementId> = elements.iter().map(|e| pack.element(e).unwrap()).collect();
     w.set_loadout(p, &els);
     let ts = targets
@@ -1294,6 +1295,7 @@ fn all_four_overlap_without_errors_and_replay() {
         for (i, element) in ["water", "earth", "air"].iter().enumerate() {
             let at = start + Vec2::new(-30.0, 40.0 * (i as f32 + 1.0));
             let c = w.spawn_actor(pack.archetype("player").unwrap(), at);
+            game_core::testing::equip_old_moves(&mut w, c); // pre-M6.5a moves
             w.set_loadout(c, &[pack.element(element).unwrap()]);
             casters.push(c);
         }
@@ -1390,6 +1392,7 @@ fn a_front_cast_into_a_nearby_wall_still_hits_what_is_between() {
     let (mut w, _, _, _) = shipped(&["fire"], &[]);
     let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
     let p = w.spawn_actor(pack.archetype("player").unwrap(), Vec2::new(1200.0, 1550.0));
+    game_core::testing::equip_old_moves(&mut w, p); // pre-M6.5a moves
     w.set_loadout(p, &[pack.element("fire").unwrap()]);
     let d = w.spawn_actor(pack.archetype("dummy").unwrap(), Vec2::new(1200.0, 1590.0));
     cast(&mut w, p, Vec2::new(0.0, 1.0));
@@ -1410,6 +1413,7 @@ fn known_a_fire_ultimate_beside_the_pool_refills_the_meter_through_steam() {
         pack.archetype("player").unwrap(),
         pool - Vec2::new(250.0, 0.0),
     );
+    game_core::testing::equip_old_moves(&mut w, p); // pre-M6.5a moves
     w.set_loadout(p, &[pack.element("fire").unwrap()]);
     for d in [(-60.0, 0.0), (40.0, 50.0), (40.0, -50.0)] {
         w.spawn_actor(pack.archetype("dummy").unwrap(), pool + Vec2::new(d.0, d.1));
@@ -1471,11 +1475,13 @@ fn all_four_ultimates_under_saturation_stay_bounded_deterministic_and_counted() 
         let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
         let start = w.map().unwrap().player_start;
         let p = w.spawn_actor(pack.archetype("player").unwrap(), start);
+        game_core::testing::equip_old_moves(&mut w, p); // pre-M6.5a moves
         w.set_loadout(p, &[pack.element("fire").unwrap()]);
         let mut casters = vec![p];
         for (i, element) in ["water", "earth", "air"].iter().enumerate() {
             let at = start + Vec2::new(-30.0, 40.0 * (i as f32 + 1.0));
             let c = w.spawn_actor(pack.archetype("player").unwrap(), at);
+            game_core::testing::equip_old_moves(&mut w, c); // pre-M6.5a moves
             w.set_loadout(c, &[pack.element(element).unwrap()]);
             casters.push(c);
         }
@@ -1539,6 +1545,7 @@ fn a_refused_eruption_child_does_not_cancel_its_burst() {
     let mut w = World::from_map(pack.clone(), "graybox", 5).unwrap();
     let start = w.map().unwrap().player_start;
     let p = w.spawn_actor(pack.archetype("player").unwrap(), start);
+    game_core::testing::equip_old_moves(&mut w, p); // pre-M6.5a moves
     w.set_loadout(p, &[pack.element("earth").unwrap()]);
     let dummy = pack.archetype("dummy").unwrap();
     let t = [w.spawn_actor(dummy, start + Vec2::new(780.0, 0.0))];

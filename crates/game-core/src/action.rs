@@ -1064,6 +1064,9 @@ pub struct ActionState {
     pub meter: f32,
     /// The archetype's `simple` rule applies (M6.4e). On at spawn; no effect without a rule.
     pub simple_attack: bool,
+    /// This actor's slot table (M6.5a): the archetype's at spawn; `EquipSpell` rebinds the
+    /// spell slots. Every press reads this, never the archetype's table.
+    pub slots: Vec<Option<ActionId>>,
 }
 
 impl ActionState {

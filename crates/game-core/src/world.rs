@@ -336,8 +336,7 @@ impl World {
     /// or its element variant (combo links aside). UI previews and cooldowns read this.
     pub fn slot_variant(&self, actor: EntityId, slot: SlotId) -> Option<ActionId> {
         let e = self.entities.get(actor)?;
-        let arch = self.pack.archetype_def(e.archetype)?;
-        let base = arch.slots.get(slot.0 as usize).copied().flatten()?;
+        let base = e.actions.as_ref()?.slots.get(slot.0 as usize).copied().flatten()?;
         let element = e.loadout.as_ref().and_then(|l| l.active());
         Some(self.pack.action_def(base)?.variant_for(base, element))
     }
@@ -347,9 +346,9 @@ impl World {
     fn slot_can_repeat(&self, actor: EntityId, slot: SlotId) -> bool {
         self.entities
             .get(actor)
-            .and_then(|e| self.pack.archetype_def(e.archetype))
-            .is_some_and(|a| {
-                has_hold(&self.pack, &a.slots, slot)
+            .and_then(|e| Some((self.pack.archetype_def(e.archetype)?, e.actions.as_ref()?)))
+            .is_some_and(|(a, st)| {
+                has_hold(&self.pack, &st.slots, slot)
                     || a.simple.is_some_and(|r| slot == r.slot || slot == r.far)
             })
     }
@@ -903,11 +902,11 @@ impl World {
                 let def = pack.action_def(cur.base).expect("pack action");
                 // A press that went ranged keeps its slot's own upgrade (M6.4e).
                 let went_far = archetype.simple.filter(|r| {
-                    r.slot == cur.slot && archetype.slots[r.far.0 as usize] == Some(cur.base)
+                    r.slot == cur.slot && st.slots[r.far.0 as usize] == Some(cur.base)
                 });
                 let hold = match went_far {
                     _ if split_rule(st, archetype).is_some() => None, // its own button
-                    Some(r) => archetype.slots[r.slot.0 as usize]
+                    Some(r) => st.slots[r.slot.0 as usize]
                         .and_then(|a| pack.action_def(a))
                         .and_then(|d| d.hold),
                     None => def.hold,
@@ -1376,7 +1375,7 @@ impl World {
         }
         let element = e.loadout.as_ref().and_then(|l| l.active());
         let first = |s: SlotId| {
-            let base = arch.slots[s.0 as usize]?;
+            let base = st.slots[s.0 as usize]?;
             let def = self.pack.action_def(base)?;
             Some((base, self.pack.action_def(def.variant_for(base, element))?))
         };
@@ -1409,9 +1408,10 @@ impl World {
         let Some(e) = self.entities.get_mut(actor) else {
             return false;
         };
+        let slots = e.actions.as_ref().map_or(&[][..], |st| &st.slots[..]);
         let rule = self.pack.archetype_def(e.archetype).and_then(|a| {
             a.simple
-                .map(|r| (a.slots[slot.0 as usize], a.slots[r.far.0 as usize], r))
+                .map(|r| (slots[slot.0 as usize], slots[r.far.0 as usize], r))
         });
         let Some((near, far, _)) = rule.filter(|(_, _, r)| r.slot == slot) else {
             return false;
@@ -1654,6 +1654,23 @@ impl World {
                     st.simple_attack = on;
                     st.drop_held_input();
                     st.combo = None;
+                }
+            }
+            CommandKind::EquipSpell { slot, action } => {
+                let spell_slot = ["control", "manipulate", "ultimate"]
+                    .iter()
+                    .any(|n| self.pack.slot(n) == Some(slot));
+                let known = (action.0 as usize) < self.pack.actions().len();
+                if let Some(st) = self
+                    .entities
+                    .get_mut(c.actor)
+                    .and_then(|e| e.actions.as_mut())
+                    .filter(|_| spell_slot && known)
+                {
+                    st.slots[slot.0 as usize] = Some(action);
+                    if st.combo.is_some_and(|cb| cb.slot == slot) {
+                        st.combo = None;
+                    }
                 }
             }
             CommandKind::SetObstacle { index, enabled } => {
@@ -1935,6 +1952,10 @@ impl World {
                             mix(b.ticks_left as u64);
                         }
                     }
+                    mix(a.slots.len() as u64);
+                    for s in &a.slots {
+                        mix(s.map_or(u64::MAX, |a| a.0 as u64));
+                    }
                     mix(a.cooldowns.len() as u64);
                     for &(act, t) in &a.cooldowns {
                         mix(act.0 as u64);
@@ -2012,12 +2033,12 @@ fn held_repeat(
     let repeats = |s: SlotId| {
         st.is_held(s)
             && (split.is_some_and(|r| s == r.slot || s == r.far)
-                || repeat && has_hold(pack, &arch.slots, s))
+                || repeat && has_hold(pack, &st.slots, s))
     };
     if let Some(s) = st.held_aim_slot.filter(|&s| repeats(s)) {
         return Some((s, st.held_aim));
     }
-    (0..arch.slots.len() as u8)
+    (0..st.slots.len() as u8)
         .map(SlotId)
         .find(|&s| repeats(s))
         .map(|s| (s, Vec2::ZERO))
@@ -2048,10 +2069,10 @@ fn press_action(
     tick: u64,
     far: Option<bool>,
 ) -> Option<(ActionId, Option<EntityId>)> {
-    let next = slot_action(st, pack, &arch.slots, slot, tick)?;
+    let next = slot_action(st, pack, &st.slots, slot, tick)?;
     let first = match (far, arch.simple) {
-        (Some(true), Some(r)) => arch.slots[r.far.0 as usize]?,
-        (Some(false), _) => arch.slots[slot.0 as usize]?,
+        (Some(true), Some(r)) => st.slots[r.far.0 as usize]?,
+        (Some(false), _) => st.slots[slot.0 as usize]?,
         _ => return Some((next, continuity_target(st, slot, tick))),
     };
     Some(if in_combo(pack, first, next) {

@@ -48,6 +48,13 @@ pub enum CommandKind {
     /// Turn the archetype's `simple` rule on or off for `actor` (M6.4e). A change drops held
     /// slots, the buffered press and the combo.
     SetSimpleAttack { on: bool },
+    /// Bind `action` to `actor`'s spell slot `slot` (control, manipulate or ultimate; M6.5a).
+    /// Other slots and unknown actions are ignored. Cooldowns, the running action and the
+    /// loadout are untouched.
+    EquipSpell {
+        slot: SlotId,
+        action: crate::action::ActionId,
+    },
     /// Release all held slots, drop the input buffer and zero the move intent
     /// (app pause/resume, focus loss).
     ClearInput,
@@ -129,6 +136,11 @@ impl CommandKind {
             CommandKind::SetSimpleAttack { on } => {
                 mix(14);
                 mix(on as u64);
+            }
+            CommandKind::EquipSpell { slot, action } => {
+                mix(15);
+                mix(slot.0 as u64);
+                mix(action.0 as u64);
             }
         }
     }

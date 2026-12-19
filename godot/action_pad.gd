@@ -6,6 +6,7 @@ extends Node2D
 ## - "press" (Strike, Dodge, Ranged, Heavy): fires on touch-down with assisted aim, so there is no
 ##   recognition delay. Dragging past the threshold while held sends manual aim (re-aims
 ##   during windup; a held Strike's heavy upgrade uses it).
+## - "charge" (M6.5a charge spells): as "press", but a cancelled touch emits slot_cancelled.
 ## - "release" (Control, Manipulate, Ultimate): touch-down shows aim, release fires; a drag
 ##   past the threshold aims manually, otherwise the release is a tap (assisted aim).
 ## The swap button (M6) sits between Strike and the arc: current element large, next small.
@@ -16,6 +17,8 @@ extends Node2D
 signal slot_pressed(slot: int, aim: Vector2)
 signal slot_aimed(slot: int, aim: Vector2)
 signal slot_released(slot: int)
+## A "charge" touch the system cancelled (M6.5a): drop the charge, don't cast it.
+signal slot_cancelled(slot: int)
 signal swap_pressed()
 signal offer_chosen(serial: int, index: int)
 
@@ -193,7 +196,7 @@ func handle_input(event: InputEvent) -> bool:
 			if slot < 0:
 				return false
 			fingers[event.index] = {"slot": slot, "origin": centers[slot], "aim": Vector2.ZERO, "dragging": false}
-			if _mode(slot) == "press":
+			if _mode(slot) != "release":
 				slot_pressed.emit(slot, Vector2.ZERO) # tap = assisted aim, zero delay
 			queue_redraw()
 			return true
@@ -212,7 +215,9 @@ func handle_input(event: InputEvent) -> bool:
 				slot_pressed.emit(f.slot, ground_vector(f.aim) if f.dragging else Vector2.ZERO)
 			# The core holds one bit per slot: a held ("press") slot is let go only by its
 			# last finger.
-			if _mode(f.slot) == "release" or not is_down(f.slot):
+			if _mode(f.slot) == "charge" and event.canceled:
+				slot_cancelled.emit(f.slot) # a cancelled touch is not a choice: no cast
+			elif _mode(f.slot) == "release" or not is_down(f.slot):
 				slot_released.emit(f.slot)
 			queue_redraw()
 			return true
@@ -224,7 +229,7 @@ func handle_input(event: InputEvent) -> bool:
 		f.dragging = v.length() > drag_threshold_px
 		# Direction plus fraction of range (length <= 1) for point-aim actions.
 		f.aim = (v / max_drag_px).limit_length(1.0) if f.dragging else Vector2.ZERO
-		if f.dragging and _mode(f.slot) == "press":
+		if f.dragging and _mode(f.slot) != "release":
 			slot_aimed.emit(f.slot, ground_vector(f.aim))
 		queue_redraw()
 		return true

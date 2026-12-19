@@ -13,9 +13,8 @@ func _initialize() -> void:
 	var cfg := ConfigFile.new()
 	cfg.load("user://settings.cfg")
 	var before = cfg.get_value("dev", "spells") if cfg.has_section_key("dev", "spells") else null
-	if before != null:
-		cfg.erase_section_key("dev", "spells") # a first run gets the defaults
-	cfg.save("user://settings.cfg")
+	cfg.set_value("dev", "spells", PackedStringArray(["lightning", "lightning", "void"]))
+	cfg.save("user://settings.cfg") # test scripts must not pick this up
 	main = load("res://main.tscn").instantiate()
 	root.add_child(main)
 	await _frames(3)
@@ -36,7 +35,7 @@ func _initialize() -> void:
 	_expect(_bound("control") == "lightning", "spells survive restart (%s)" % _bound("control"))
 
 	# Charge through the pad: held, nothing cast and no cooldown; lifted, it casts.
-	_expect(main.pad.gesture["control"] == "press", "a charge spell presses on touch-down")
+	_expect(main.pad.gesture["control"] == "charge", "a charge spell uses the charge gesture")
 	_touch(slots.control, true)
 	await _frames(130)
 	_expect(main.sim.player_slot_cooldown(slots.control) == 0, "still charging after 130 ticks")

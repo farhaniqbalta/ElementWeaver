@@ -338,6 +338,7 @@ func _ready() -> void:
 	pad.slot_pressed.connect(_on_slot_pressed)
 	pad.slot_aimed.connect(func(slot: int, aim: Vector2) -> void: sim.submit_slot_aim(slot, aim))
 	pad.slot_released.connect(_on_slot_released)
+	pad.slot_cancelled.connect(func(_slot: int) -> void: sim.submit_clear_input())
 	pad.swap_pressed.connect(_swap)
 	pad.offer_chosen.connect(func(serial: int, index: int) -> void: sim.submit_accept_offer(serial, index))
 	$UI.add_child(pad)
@@ -350,7 +351,8 @@ func _ready() -> void:
 	feedback.shake_scale = _load_setting("shake_scale", 1.0)
 	_set_dev_tools(_load_setting("dev_tools", 0.0) > 0.0)
 	var cfg := ConfigFile.new()
-	if cfg.load(SETTINGS_PATH) == OK:
+	# Test scripts get the defaults, not the spells last picked on this machine.
+	if get_tree().get_script() == null and cfg.load(SETTINGS_PATH) == OK:
 		var saved = cfg.get_value("dev", "spells", spells)
 		if saved is PackedStringArray and saved.size() == SPELL_SLOTS.size():
 			for i in SPELL_SLOTS.size():
@@ -737,7 +739,7 @@ func _update_spell_buttons() -> void:
 			continue
 		labels[i] = _spell_label(sim.action_name(sim.player_slot_action(i)))
 		if not pad.is_down(i):
-			pad.gesture[name] = "press" if sim.player_slot_charges(i) else "release"
+			pad.gesture[name] = "charge" if sim.player_slot_charges(i) else "release"
 	pad.labels = labels
 
 

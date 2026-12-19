@@ -343,7 +343,7 @@ fn void_pulls_then_collapses() {
     steps(&mut w, 100);
     assert!(field_pos(&w, "void").is_some(), "the void opened");
     assert!(dist(&w, s, at) < start, "pulled in: {} -> {}", start, dist(&w, s, at));
-    steps(&mut w, 100);
+    steps(&mut w, 130); // cast 26 + void 186: the clap lands about tick 213
     assert_eq!(hp(&w, s), 48 - 40);
 }
 
@@ -424,4 +424,33 @@ fn manipulate_preview_follows_the_equipped_move() {
     assert!(w.preview_manipulate(p, slot, Vec2::ZERO).is_none(), "Water Sphere is no Manipulate");
     game_core::testing::equip_old_moves(&mut w, p);
     assert!(w.preview_manipulate(p, slot, Vec2::ZERO).is_some(), "Fire Vent previews");
+}
+
+// --- M6.5b: the lab's timings ---
+
+#[test]
+fn lab_timings() {
+    let (w, _) = world();
+    let pack = w.pack();
+    let act = |n: &str| pack.action_def(pack.action(n).unwrap()).unwrap();
+    let life = |n: &str| pack.phenomenon_def(pack.phenomenon(n).unwrap()).unwrap().lifetime;
+    assert_eq!(act("void").windup, 26);
+    assert_eq!(life("void"), 186);
+    let levels = &act("lightning").charge.as_ref().unwrap().levels;
+    let ids: Vec<_> = ["lightning_1", "lightning_2", "lightning_3"].map(|n| pack.action(n).unwrap()).into();
+    assert_eq!(levels, &vec![(0, ids[0]), (120, ids[1]), (190, ids[2])]);
+    assert_eq!(act("lightning_1").windup, 10);
+    assert_eq!(["water_sphere_fly_1", "water_sphere_fly_2", "water_sphere_fly_3"].map(life), [38, 46, 56]);
+    assert_eq!(life("lightning_fly_3"), 9);
+}
+
+#[test]
+fn lightning_hold_190_casts_level_3() {
+    for (ticks, level) in [(189, "lightning_2"), (190, "lightning_3")] {
+        let (mut w, p) = world();
+        equip(&mut w, p, "control", "lightning");
+        steps(&mut w, 1);
+        let s = charge_for(&mut w, p, ticks);
+        assert_eq!(s.last().map(String::as_str), Some(level), "{ticks}: {s:?}");
+    }
 }

@@ -42,6 +42,9 @@ var _wi := PackedInt32Array()
 var _wn := PackedVector3Array()
 var _rocks: Array[MeshInstance3D] = []
 var _rock_plan: Array[Dictionary] = []
+var _trail: Array[PackedVector3Array] = [] # game: each line's points so far, from _trail_lo, at whole ticks + _trail_ph
+var _trail_lo := PackedInt32Array()
+var _trail_ph := PackedFloat64Array()
 var _lines: Array[Dictionary] = []
 var _leaves: Array[MeshInstance3D] = []
 var _puffs: Array[Sprite3D] = []
@@ -277,17 +280,33 @@ func _line_at(ln: Dictionary, age: float) -> Vector3:
 
 
 func _draw_lines(t: float) -> void:
-	for ln in _lines:
+	if _trail.size() != _lines.size():
+		_trail.resize(_lines.size())
+		_trail_lo.resize(_lines.size())
+		_trail_ph.resize(_lines.size())
+		_trail_ph.fill(-1.0)
+	for i in range(_lines.size()):
+		var ln: Dictionary = _lines[i]
 		var age: float = t - float(ln.born)
 		var life: float = ln.life
 		if age <= 0.0 or age >= life:
 			continue
-		var pts := PackedVector3Array()
-		for j in range(TRAIL, -1, -1):
-			var back := age - j
-			if back >= 0.0:
-				pts.append(_line_at(ln, back))
-		var head := _line_at(ln, age)
+		# game: a line's point is a pure function of its age, and ages step by whole ticks, so each point is worked out
+		# once and kept (the lab works out all TRAIL + 1 of them every frame): the same trail, about a tenth of the work.
+		var base := floori(age)
+		var ph := age - base
+		var lo := maxi(base - TRAIL, 0)
+		var c: PackedVector3Array = _trail[i]
+		if _trail_ph[i] != ph or lo < _trail_lo[i] or lo > _trail_lo[i] + c.size():
+			c = PackedVector3Array()
+			_trail_lo[i] = lo
+			_trail_ph[i] = ph
+		var from: int = _trail_lo[i]
+		while from + c.size() <= base:
+			c.append(_line_at(ln, from + c.size() + ph))
+		_trail[i] = c
+		var pts := c.slice(lo - from, base - from + 1)
+		var head := c[base - from]
 		var fade := smoothstep(0.0, 5.0, age) * (1.0 - smoothstep(life - 8.0, life, age))
 		if ln.kind == IN or ln.kind == IN_FLOOR:
 			var u := pow(age / life, 2.0)
@@ -557,7 +576,7 @@ func _build_pools() -> void:
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(node)
 		_leaves.append(node)
-	var wisp := _wisp()
+	var wisp := wisp_texture()
 	for i in range(240):
 		var sprite := Sprite3D.new()
 		sprite.texture = wisp
@@ -604,7 +623,17 @@ func _build_pools() -> void:
 
 
 # Air 09's wisp: warped noise in a soft disc, porous rather than a round puff.
-func _wisp() -> ImageTexture:
+## game: one wisp for every cast (it took ~6 ms to make): made at the spells' warm-up (spell_fx), or on the first cast.
+static var _wisp_tex: ImageTexture
+
+
+static func wisp_texture() -> ImageTexture:
+	if _wisp_tex == null:
+		_wisp_tex = _wisp()
+	return _wisp_tex
+
+
+static func _wisp() -> ImageTexture:
 	var noise := FastNoiseLite.new()
 	noise.seed = 1109
 	noise.frequency = 0.028

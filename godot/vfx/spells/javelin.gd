@@ -46,6 +46,7 @@ var END := 0.0
 var D := Vector3.RIGHT # the throw's direction
 var eye: Camera3D
 var TARGET := Vector3(6.4, 0.0, 0.0) # where it strikes (game: the aim point, then the fly field)
+var _paths := {} # game: _path's results, by its arguments
 var enemies: Array[Vector3] = [] # game: the enemies inside the strike radius at the strike (local)
 var _t := -1.0
 var _start_tick := -1.0
@@ -267,6 +268,12 @@ func _ribbon(pts: PackedVector3Array, w: Variant, k: Variant, heat: float, flat 
 
 ## Midpoint displacement between a and b, deterministic for the seed; flat keeps it on the ground.
 func _path(a: Vector3, b: Vector3, seed: float, rough: float, flat := false) -> PackedVector3Array:
+	# game: a path is a pure function of its arguments, and most are asked for again (a bolt keeps its shape 2 ticks, a
+	# crack for good), so each is made once and kept: the same bolts for much less work.
+	var key := [a, b, seed, rough, flat]
+	var kept: Variant = _paths.get(key)
+	if kept != null:
+		return kept
 	var pts := PackedVector3Array([a, b])
 	var r := RandomNumberGenerator.new()
 	r.seed = int(seed * 7919.0) + 17
@@ -289,6 +296,9 @@ func _path(a: Vector3, b: Vector3, seed: float, rough: float, flat := false) -> 
 		next.append(pts[pts.size() - 1])
 		pts = next
 		amp *= 0.5
+	if _paths.size() > 600: # the aim moves while charging: old paths are never asked for again
+		_paths.clear()
+	_paths[key] = pts
 	return pts
 
 

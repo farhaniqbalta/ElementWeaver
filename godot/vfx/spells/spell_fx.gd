@@ -24,6 +24,10 @@ var cost := 0 # µs the last update took
 var live: Array[Dictionary] = []
 
 
+func _ready() -> void:
+	EFFECTS.void.wisp_texture() # made now, in the game's warm-up, not on the first Void
+
+
 func update(records: PackedFloat32Array, names: Dictionary, player: Dictionary, spawned: Dictionary, ended: Dictionary,
 		enemies: PackedVector2Array, tick: float, raw: float, big: bool) -> void:
 	var started := Time.get_ticks_usec()

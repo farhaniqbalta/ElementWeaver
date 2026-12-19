@@ -563,6 +563,7 @@ func _card_text(action: String) -> String:
 ## Equip `action` on spell slot `index` (0 = Control); saved, and kept in later worlds.
 func _equip(index: int, action: String, save := true) -> void:
 	if not sim.set_player_spell(_slot_index(SPELL_SLOTS[index]), action):
+		_refresh_book() # a tap already flipped the card's toggle: put the marks back
 		return
 	spells[index] = action
 	if save:
@@ -605,6 +606,8 @@ func _spell_label(action: String) -> String:
 
 ## Shows or hides the dev toolbar and the debug text; save: remember it (the Settings toggle).
 func _set_dev_tools(on: bool, save := false) -> void:
+	if not on:
+		spell_book.visible = false # the book is a dev tool: it goes with them
 	dev_box.visible = on
 	label.visible = on
 	dev_button.text = "Dev tools: on" if on else "Dev tools: off"

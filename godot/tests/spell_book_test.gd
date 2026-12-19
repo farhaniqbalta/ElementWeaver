@@ -62,6 +62,16 @@ func _initialize() -> void:
 	main.book_cards["water_sphere"].pressed.emit()
 	await _frames(3)
 
+	# A real tap flips a toggle before `pressed`: a refused equip must put the marks back.
+	main.book_cards["void"].set_pressed_no_signal(true)
+	main._equip(main.book_slot, "no_such_spell")
+	_check_marks()
+	# Turning the dev tools off closes the book with them.
+	main._toggle_book()
+	_expect(main.spell_book.visible, "the toolbar button opens the book")
+	main._set_dev_tools(false)
+	_expect(not main.spell_book.visible, "turning the dev tools off closes the book")
+
 	# Charge through the pad: held, nothing cast and no cooldown; lifted, it casts.
 	_expect(main.pad.gesture["control"] == "charge", "a charge spell uses the charge gesture")
 	_touch(slots.control, true)

@@ -22,6 +22,8 @@ extends SceneTree
 ## 6. Fire Meteor (Fire 23, look B): the cast's fire before the field; the fireball falls onto the field (not the aim)
 ##    and bursts there at 200 with an 8-tick freeze and impact frames (Big hits only); its tongues go into the flame
 ##    buffer (kept drawing while it lives); the burning sky on the spell screen layer; it ends AFTER ticks later.
+## 7. Star Pillar (Fire 24, look B): the star forms in the palms before the field; it drifts out to the field (not the
+##    aim) and touches down at HIT; the pillar erupts at 192 with a 6-tick freeze, burns 120 ticks, then lifts away.
 
 const DRIVER := preload("res://vfx/spells/spell_fx.gd")
 const STUB := preload("res://tests/spell_stub.gd")
@@ -32,6 +34,7 @@ const SPHERE := preload("res://vfx/spells/sphere.gd")
 const JAVELIN := preload("res://vfx/spells/javelin.gd")
 const ZERO := preload("res://vfx/spells/zero.gd")
 const METEOR := preload("res://vfx/spells/meteor.gd")
+const PILLAR := preload("res://vfx/spells/pillar.gd")
 var ok := true
 var done := 0 # checks that ran to their end: a script error only leaves its function
 
@@ -44,7 +47,8 @@ func _initialize() -> void:
 	_check_javelin()
 	_check_zero()
 	_check_meteor()
-	_expect(done == 6, "every check ran (%d)" % done)
+	_check_pillar()
+	_expect(done == 7, "every check ran (%d)" % done)
 	print("SPELL VFX %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -502,6 +506,52 @@ func _check_meteor() -> void:
 	fx.update(_meteor_s(200.0, 201.0, Vector2(250, 100), false))
 	_expect(fx.freeze == 0.0 and fx._post.get_shader_parameter("impact") == 0.0 and fx._post.get_shader_parameter("flash") == 0.0, "Big hits off: no freeze, impact frame or flash")
 	_expect(fx._mm_flame.visible_instance_count == 0, "no flame buffer (Fire VFX off): no tongues")
+	fx.free()
+	flame.free()
+	host.free()
+	view.free()
+	done += 1
+
+
+## Star Pillar at effect tick t (the field spawns at 58, the thrust, at `field_at`; the aim was elsewhere).
+static func _pillar_s(t: float, raw: float, field_at: Vector2, big := true) -> Dictionary:
+	var field := {} if t < 58.0 else {"pos": field_at, "age": t - 58.0, "remaining": maxf(312.0 - t, 0.0)}
+	return {"tick": 1000.0 + t, "raw": raw, "caster": Vector2.ZERO, "aim": Vector2.RIGHT, "aim_point": Vector2(300, 0),
+		"action": "star_pillar" if t < 73.0 else "", "t": t if t < 73.0 else 0.0, "level": 0, "field": field,
+		"field_gone": 1312.0 if t >= 312.0 else -1.0, "enemies": PackedVector2Array(), "big": big}
+
+
+func _check_pillar() -> void:
+	var view := _stage()
+	var host := CanvasLayer.new()
+	host.add_to_group("spell_screen")
+	root.add_child(host)
+	var flame := Node3D.new()
+	var fx: Node3D = PILLAR.new()
+	fx.flame = flame
+	view.add_child(fx)
+	var at := Vector2(200, 150)
+	fx.update(_pillar_s(45.0, 45.0, at))
+	_expect(fx._star.visible and fx._star.position.distance_to(Vector3.ZERO) < 1.5, "the star formed in the palms before the field")
+	fx.update(_pillar_s(120.0, 120.0, at))
+	var c: Vector3 = fx.to_global(fx.CENTRE)
+	_expect(c.is_equal_approx(Vector3(at.x, 0, at.y) / 64.0), "it comes down on the field, not the aim (%s)" % c)
+	fx.update(_pillar_s(178.0, 178.0, at))
+	var down := Vector2(fx.to_global(fx._star.position).x, fx.to_global(fx._star.position).z) * 64.0
+	_expect(down.distance_to(at) < 2.0, "the star touches down on the field at HIT (%s)" % down)
+	fx.update(_pillar_s(191.5, 191.5, at))
+	_expect(fx.freeze == 0.0, "no freeze before the eruption")
+	fx.update(_pillar_s(192.0, 192.0, at))
+	_expect(fx.freeze == 6.0, "one 6-tick freeze at the eruption (%s)" % fx.freeze)
+	fx.update(_pillar_s(192.0, 193.0, at))
+	_expect(fx.freeze == 0.0 and fx._post.get_shader_parameter("impact") == 1.0, "an impact frame, the freeze asked once")
+	fx.update(_pillar_s(250.0, 256.0, at))
+	var burning: int = fx._mm_flame.visible_instance_count
+	fx.update(_pillar_s(450.0, 456.0, at))
+	_expect(burning > 1000 and fx._mm_flame.visible_instance_count < burning / 4, "the pillar burns, then dies down (%d -> %d)" % [burning, fx._mm_flame.visible_instance_count])
+	_expect(not fx.finished(), "the aftermath plays")
+	fx.update(_pillar_s(453.0, 459.0, at))
+	_expect(fx.finished(), "it ends AFTER ticks after the pillar")
 	fx.free()
 	flame.free()
 	host.free()

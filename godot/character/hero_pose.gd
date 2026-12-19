@@ -10,7 +10,7 @@ extends RefCounted
 const BASE1 := Vector3(0.52, 0.62, 0.2)
 const BASE2 := Vector3(-0.52, 0.66, 0.16)
 const RUN_SPEED := 180.0 # px/s at which the glide lean is full
-const CHARGES := ["water_sphere", "lightning"] # M6.5b: held spells; their level actions (name_N) throw
+const CHARGES := ["water_sphere", "lightning", "boulder"] # M6.5b: held spells; their level actions (name_N) throw
 const SWAP_TIME := 1.2
 const FLINCH_TIME := 0.25
 
@@ -55,7 +55,7 @@ const SWAP := {"p": [0.0, 0.35, 0.5, 0.8, 1.2],
 
 ## The move an action plays, or "" (none: the idle hover).
 static func move_of(action: String) -> String:
-	if action.begins_with("ult_") or action == "void":
+	if action.begins_with("ult_") or action in ["void", "absolute_zero", "pressure_beam", "fire_meteor"]:
 		return "ultimate"
 	if action in CHARGES:
 		return "charge"
@@ -72,7 +72,7 @@ static func move_of(action: String) -> String:
 		return "finisher"
 	if action.ends_with("_strike_1") or action.ends_with("_strike_2") or action.ends_with("_ranged_1") or action.ends_with("_ranged_2"):
 		return "strike"
-	if action in ["fire_patch", "fire_vent", "water_surge", "water_draw", "earth_shock", "earth_fault", "air_crosswind", "air_carry"]:
+	if action in ["fire_patch", "fire_vent", "water_surge", "water_draw", "earth_shock", "earth_fault", "air_crosswind", "air_carry", "star_pillar"]:
 		return "cast"
 	return ""
 

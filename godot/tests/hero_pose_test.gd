@@ -68,6 +68,11 @@ func _initialize() -> void:
 		for lv in [1, 2, 3]:
 			_expect(P.move_of("%s_%d" % [charge, lv]) == "strike", "%s_%d throws forward" % [charge, lv])
 	_expect(P.move_of("water_sphere_fly_1") == "", "a spell's field name has no move")
+	# M6.5d spells
+	for a in ["absolute_zero", "pressure_beam", "fire_meteor"]:
+		_expect(P.move_of(a) == "ultimate", "%s raises the hands (got %s)" % [a, P.move_of(a)])
+	_expect(P.move_of("boulder") == "charge" and P.move_of("boulder_3") == "strike", "the boulder is held, then thrown")
+	_expect(P.move_of("star_pillar") == "cast", "Star Pillar is a cast (got %s)" % P.move_of("star_pillar"))
 	var cast: Dictionary = P.pose(_s("water_surge", 2, 13))
 	_expect(absf(cast.twist) > 10.0, "a cast sweeps across the body")
 

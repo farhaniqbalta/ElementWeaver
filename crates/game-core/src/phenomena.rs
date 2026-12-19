@@ -223,6 +223,10 @@ pub struct EmitBurst {
     pub damage: i32,
     #[serde(default)]
     pub impulse: f32,
+    /// Each target at most once per field (M6.5d): overlapping points along a line hurt an
+    /// enemy once. The field remembers whom it reached in its `hit` list.
+    #[serde(default)]
+    pub once: bool,
 }
 
 /// Repeating emitter rule (R51-C02): at field age `a >= start` with
@@ -281,6 +285,8 @@ pub struct PhenomenonDef {
     pub pull: f32,
     /// Never expires (environment sources); `lifetime` is ignored for expiry.
     pub permanent: bool,
+    /// M6.5d: holds the enemies inside it (Absolute Zero): see [`Hold`].
+    pub hold: Option<Hold>,
     /// Whether this phenomenon's damage charges the credited actor's meter (default
     /// true). False for an Ultimate's source and the phenomena it creates (R51-C02).
     pub meter: bool,
@@ -376,6 +382,28 @@ pub(crate) struct RawOnDraw {
     spawn: Option<String>,
 }
 
+/// M6.5d: a field that holds the enemies inside it (Absolute Zero). Each tick while the field's age is
+/// below `until`, every non-static body not of the owner's team within `radius x min(1, age / spread)` of
+/// the field's centre has its hitstop raised to `until - age`: frozen (movement, actions, AI) until then,
+/// still taking damage. Bodies that come in later are held too.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hold {
+    /// Ticks after spawn when the hold ends (<= lifetime).
+    pub until: u32,
+    /// Ticks for the radius to spread from 0 to `radius` (> 0).
+    pub spread: u32,
+    /// px, independent of the field's shape.
+    pub radius: f32,
+    /// The front's curve: radius x (age / spread)^power (Ice 01's front runs at 1.3; default 1, linear).
+    #[serde(default = "linear")]
+    pub power: f32,
+}
+
+fn linear() -> f32 {
+    1.0
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RawPhenomenon {
@@ -400,6 +428,8 @@ pub(crate) struct RawPhenomenon {
     pull: f32,
     #[serde(default)]
     permanent: bool,
+    #[serde(default)]
+    hold: Option<Hold>,
     #[serde(default = "yes")]
     meter: bool,
     #[serde(default)]
@@ -641,6 +671,9 @@ pub(crate) fn build_phenomena(
             if p.projectile.is_some_and(|pr| !(0.0..=90.0).contains(&pr.impulse_spread_deg)) {
                 errors.push(format!("{at}: projectile impulse_spread_deg in [0, 90]"));
             }
+            if p.hold.is_some_and(|h| h.spread == 0 || h.until > p.lifetime || !(0.0..=5000.0).contains(&h.radius) || !(0.25..=4.0).contains(&h.power)) {
+                errors.push(format!("{at}: hold needs spread > 0, until <= lifetime, radius in [0, 5000] and power in [0.25, 4]"));
+            }
             if (p.flow_fields && p.flow <= 0.0) || p.max_per_owner > 64 {
                 errors.push(format!("{at}: flow_fields needs flow > 0; max_per_owner <= 64"));
             }
@@ -650,6 +683,7 @@ pub(crate) fn build_phenomena(
                 flow: p.flow,
                 pull: p.pull,
                 permanent: p.permanent,
+                hold: p.hold,
                 meter: p.meter,
                 source: p.source,
                 swirl: p.swirl,

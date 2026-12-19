@@ -31,6 +31,7 @@ uniform float galaxy_band : hint_range(0.0, 1.0) = 0.0; // a hazy Milky Way band
 uniform float moon_dust : hint_range(0.0, 1.0) = 0.0; // fine glitter in the skin that flickers
 uniform float opacity : hint_range(0.5, 1.0) = 0.7; // the thick middle; edges, eyes and stars stay solid
 uniform bool dying = false;
+uniform float snow = 0.0; // M6.5d: Absolute Zero's snow turns the bodies snow white (the lab stage's SNOW_WHITE, linear)
 uniform float now; // the pool's clock
 uniform float death_seconds = 0.9;
 
@@ -164,6 +165,8 @@ void fragment() {
 	SPECULAR = 0.5 + 0.3 * gloss;
 	EMISSION = vec3(shine * 0.8 + v_flash * 0.2 * (1.0 - eye)) + vec3(sparkle * 0.6 + dust * 0.5 + crown * 0.25);
 	EMISSION += base * pow(rim, 3.0) * 0.06 * (1.0 - eye);
+	ALBEDO = mix(ALBEDO, vec3(0.89, 0.93, 1.0), snow * (1.0 - eye));
+	EMISSION *= 1.0 - 0.8 * snow;
 	// Jelly: the thick middle lets a little of the ground through, the edges stay solid.
 	ALPHA = mix(opacity, 1.0, clamp(max(max(pow(rim, 1.5), eye), stars * inner_stars + crown), 0.0, 1.0));
 	if (dying) {

@@ -270,7 +270,7 @@ func _set_live() -> void:
 	rect.visible = live
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if live else SubViewport.UPDATE_DISABLED
 	if ground_viewport != null:
-		var grounded: bool = water_live or (motion != null and motion.has_ground())
+		var grounded: bool = water_live or (motion != null and motion.has_ground()) or (spells != null and spells.grounded())
 		ground_rect.visible = grounded
 		ground_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if grounded else SubViewport.UPDATE_DISABLED
 
@@ -330,6 +330,7 @@ func enable_fusion(names: Array) -> void:
 
 func enable_spells() -> void:
 	spells = SPELLS.new()
+	spells.flame = fire.flame if fire != null else null # M6.5d: the fire spells draw into its buffer
 	viewport.add_child(spells)
 
 

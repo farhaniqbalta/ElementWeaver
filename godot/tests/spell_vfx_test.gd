@@ -15,6 +15,21 @@ extends SceneTree
 ##    hold) to the lab's lengths; it strikes where its fly field is, with a ground bolt to each enemy inside the
 ##    strike radius; freezes 3 / 5 / 12 (Big hits), impact frames at Lv 3 only; ends AFTER ticks later. With a
 ##    Void at once, the driver keeps the darkest of each and the longest freeze.
+## 5. Absolute Zero (Ice 01, M6.5d): the cast draws before the field (dust, no pane); from the slam the front runs as
+##    the lab's (the core's hold curve) and a shell grows on each enemy it reaches, none beyond; the frozen pane
+##    and its pieces on the spell screen layer; one 6-tick freeze at the shatter (Big hits), then the snow (the
+##    enemies turn white) and the thaw; it stays at the field when the caster walks off; it ends after the thaw.
+## 6. Fire Meteor (Fire 23, look B): the cast's fire before the field; the fireball falls onto the field (not the aim)
+##    and bursts there at 200 with an 8-tick freeze and impact frames (Big hits only); its tongues go into the flame
+##    buffer (kept drawing while it lives); the burning sky on the spell screen layer; it ends AFTER ticks later.
+## 7. Star Pillar (Fire 24, look B): the star forms in the palms before the field; it drifts out to the field (not the
+##    aim) and touches down at HIT; the pillar erupts at 192 with a 6-tick freeze, burns 120 ticks, then lifts away.
+## 8. Pressure Beam (Water 23): the ball charges over the caster and follows it; at the ignition (92) the line is fixed
+##    from where the caster stood through the field, and stays when the caster walks off; freezes 5 then 12 (the
+##    detonation, with impact frames), Big hits only; it ends AFTER ticks after the detonation.
+## 9. Gathering Boulder (Earth 24): the boulder's radius is the lab's level sizes at charge ticks 60 / 120 / 190
+##    (0.6 / 1.0 / 1.45 m); it forms over the aim point (in range) and follows it while charging; the release's level
+##    picks the freeze at the drop's burst (3 / 5 / 12) and Lv 3 alone has impact frames; it ends AFTER ticks later.
 
 const DRIVER := preload("res://vfx/spells/spell_fx.gd")
 const STUB := preload("res://tests/spell_stub.gd")
@@ -23,6 +38,11 @@ const NAMES := {0: "void", 1: "water_sphere_fly_2", 2: "wet_ground"}
 const VOID := preload("res://vfx/spells/void.gd")
 const SPHERE := preload("res://vfx/spells/sphere.gd")
 const JAVELIN := preload("res://vfx/spells/javelin.gd")
+const ZERO := preload("res://vfx/spells/zero.gd")
+const METEOR := preload("res://vfx/spells/meteor.gd")
+const PILLAR := preload("res://vfx/spells/pillar.gd")
+const BEAM := preload("res://vfx/spells/beam.gd")
+const BOULDER := preload("res://vfx/spells/boulder.gd")
 var ok := true
 var done := 0 # checks that ran to their end: a script error only leaves its function
 
@@ -33,7 +53,12 @@ func _initialize() -> void:
 	_check_void()
 	_check_sphere()
 	_check_javelin()
-	_expect(done == 4, "every check ran (%d)" % done)
+	_check_zero()
+	_check_meteor()
+	_check_pillar()
+	_check_beam()
+	_check_boulder()
+	_expect(done == 9, "every check ran (%d)" % done)
 	print("SPELL VFX %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -387,4 +412,293 @@ func _check_javelin() -> void:
 	var bolt_dark: float = d.live[1].fx.screen.p_dark
 	_expect(void_dark > 0.5 and bolt_dark > 0.1 and is_equal_approx(d.screen.dark, void_dark) and is_equal_approx(d.screen.p_dark, bolt_dark), "both darken the frame (%s, %s)" % [d.screen.dark, d.screen.p_dark])
 	d.free()
+	done += 1
+
+
+## Absolute Zero at effect tick t (lab ticks from the cast; the field spawns at the slam, 44), the caster at `caster`.
+static func _zero_s(t: float, raw: float, enemies: PackedVector2Array, caster := Vector2.ZERO, big := true) -> Dictionary:
+	var field := {} if t < 44.0 else {"pos": Vector2.ZERO, "age": t - 44.0, "remaining": maxf(444.0 - t, 0.0)}
+	return {"tick": 1000.0 + t, "raw": raw, "caster": caster, "aim": Vector2.RIGHT, "action": "absolute_zero" if t < 64.0 else "",
+		"t": t if t < 64.0 else 0.0, "level": 0, "field": field, "field_gone": 1444.0 if t >= 444.0 else -1.0, "enemies": enemies, "big": big}
+
+
+func _check_zero() -> void:
+	var view := _stage()
+	var host := CanvasLayer.new() # main's spell screen layer
+	host.add_to_group("spell_screen")
+	root.add_child(host)
+	var fx: Node3D = ZERO.new()
+	view.add_child(fx)
+	_expect(fx.ground, "it draws on the ground layer")
+	# two enemies toward +x (3 m and 9 m), one past the reach (25 m)
+	var crowd := PackedVector2Array([Vector2(192, 0), Vector2(576, 0), Vector2(1600, 0)])
+	fx.update(_zero_s(20.0, 20.0, crowd))
+	_expect(fx.visible and fx._held.is_empty() and fx._shells.is_empty(), "the cast: nothing frozen yet")
+	_expect(is_equal_approx(fx.CROWD.x, 6.0), "turned toward the crowd in reach, the centroid at 6 m (%s)" % fx.CROWD)
+	# the front as the lab's (and the core's hold): 0.3 + 20 (a / 50)^1.3 m
+	_expect(is_equal_approx(fx.front(10.0), 0.3 + 20.0 * pow(0.2, 1.3)) and is_equal_approx(fx.front(50.0), 20.3), "the lab's front")
+	fx.update(_zero_s(44.0 + 18.0, 62.0, crowd)) # front 7.0 m: the 3 m enemy is held, the 9 m one not yet
+	_expect(fx._held.size() == 1, "one shell at a = 18 (%d)" % fx._held.size())
+	fx.update(_zero_s(44.0 + 40.0, 84.0, crowd)) # front 15.6 m
+	_expect(fx._held.size() == 2 and fx._shells.size() == 2 and fx._shells[1].visible, "both in reach held, none past it (%d)" % fx._held.size())
+	_expect(fx._pieces.size() > 20 and fx._cover.visible, "the frozen pane and its pieces on the spell screen layer (%d)" % fx._pieces.size())
+	_expect(fx.screen.zoom != 1.0 and fx.shake > 0.0, "the camera moves (%s, %s)" % [fx.screen.zoom, fx.shake])
+	# the caster walks off: the ice stays at the field
+	fx.update(_zero_s(100.0, 100.0, crowd, Vector2(-400, 0)))
+	_expect(fx.position.is_equal_approx(Vector3.ZERO), "it stays at the field (%s)" % fx.position)
+	fx.update(_zero_s(143.5, 143.5, crowd))
+	_expect(fx.freeze == 0.0, "no freeze before the shatter")
+	fx.update(_zero_s(144.0, 144.0, crowd))
+	_expect(fx.freeze == 6.0, "one 6-tick freeze at the shatter (%s)" % fx.freeze)
+	fx.update(_zero_s(144.0, 145.0, crowd))
+	_expect(fx.freeze == 0.0 and fx._post.get_shader_parameter("impact") == 1.0, "the impact frame, asked once")
+	_expect(not fx._shells[0].visible, "the shells burst")
+	fx.update(_zero_s(300.0, 306.0, crowd))
+	_expect(fx.snow > 0.9 and fx._pieces.all(func(p): return not p.visible), "under the snow, the pane gone (%s)" % fx.snow)
+	fx.update(_zero_s(520.0, 526.0, crowd))
+	_expect(fx.snow < 0.1 and not fx.finished(), "the thaw: the world comes back")
+	fx.update(_zero_s(565.0, 571.0, crowd))
+	_expect(fx.finished(), "it ends after the thaw")
+	fx.free()
+	# Big hits off: no freeze, impact frames or flash
+	fx = ZERO.new()
+	view.add_child(fx)
+	fx.update(_zero_s(20.0, 20.0, crowd, Vector2.ZERO, false))
+	fx.update(_zero_s(144.0, 144.0, crowd, Vector2.ZERO, false))
+	fx.update(_zero_s(144.0, 145.0, crowd, Vector2.ZERO, false))
+	_expect(fx.freeze == 0.0 and fx._post.get_shader_parameter("impact") == 0.0 and fx._post.get_shader_parameter("flash") == 0.0, "Big hits off: no freeze, impact frame or flash")
+	fx.free()
+	_expect(host.get_children().all(func(c): return c.is_queued_for_deletion()), "the pane and its pieces go with the effect")
+	host.free()
+	view.free()
+	done += 1
+
+
+## Fire Meteor at effect tick t (the field spawns at 34, at `field_at`; the aim was elsewhere).
+static func _meteor_s(t: float, raw: float, field_at: Vector2, big := true) -> Dictionary:
+	var field := {} if t < 34.0 else {"pos": field_at, "age": t - 34.0, "remaining": maxf(200.0 - t, 0.0)}
+	return {"tick": 1000.0 + t, "raw": raw, "caster": Vector2.ZERO, "aim": Vector2.RIGHT, "aim_point": Vector2(300, 0),
+		"action": "fire_meteor" if t < 55.0 else "", "t": t if t < 55.0 else 0.0, "level": 0, "field": field,
+		"field_gone": 1200.0 if t >= 200.0 else -1.0, "enemies": PackedVector2Array(), "big": big}
+
+
+func _check_meteor() -> void:
+	var view := _stage()
+	var host := CanvasLayer.new()
+	host.add_to_group("spell_screen")
+	root.add_child(host)
+	var flame := Node3D.new() # the game's flame system: the driver counts the effects drawing into it
+	var fx: Node3D = METEOR.new()
+	fx.flame = flame
+	view.add_child(fx)
+	_expect(fx.ground and fx.flamed, "the scorch on the ground layer, the tongues in the flame buffer")
+	fx.update(_meteor_s(20.0, 20.0, Vector2(250, 100)))
+	var last := host.get_child_count() - 1
+	_expect(host.get_child(last) == fx._passes[0] and host.get_child(last - 1) is BackBufferCopy, "its screen pass reads a fresh copy of the frame (not the layer's first)")
+	_expect(fx.visible and fx._mm_flame.visible_instance_count > 0, "the stomp's fire before the field (%d)" % fx._mm_flame.visible_instance_count)
+	fx.update(_meteor_s(150.0, 150.0, Vector2(250, 100)))
+	var c: Vector3 = fx.to_global(fx.CENTRE)
+	_expect(c.is_equal_approx(Vector3(250, 0, 100) / 64.0), "it strikes the field, not the aim (%s)" % c)
+	_expect(fx.meteor_at(150.0).y > 1.0 and fx._post.get_shader_parameter("sky") > 0.5, "falling out of the burning sky")
+	fx.update(_meteor_s(199.5, 199.5, Vector2(250, 100)))
+	_expect(fx.freeze == 0.0, "no freeze before the impact")
+	fx.update(_meteor_s(200.0, 200.0, Vector2(250, 100)))
+	_expect(fx.freeze == 8.0, "one 8-tick freeze at the impact (%s)" % fx.freeze)
+	fx.update(_meteor_s(200.0, 201.0, Vector2(250, 100)))
+	_expect(fx.freeze == 0.0 and fx._post.get_shader_parameter("impact") == 1.0, "an impact frame, the freeze asked once")
+	fx.update(_meteor_s(260.0, 268.0, Vector2(250, 100)))
+	_expect(fx._crater.get_shader_parameter("open") == 1.0 and not fx.finished(), "the scorch burns on")
+	fx.update(_meteor_s(401.0, 409.0, Vector2(250, 100)))
+	_expect(fx.finished(), "it ends AFTER ticks after the impact")
+	fx.free()
+	fx = METEOR.new()
+	view.add_child(fx)
+	fx.update(_meteor_s(20.0, 20.0, Vector2(250, 100), false))
+	fx.update(_meteor_s(200.0, 200.0, Vector2(250, 100), false))
+	fx.update(_meteor_s(200.0, 201.0, Vector2(250, 100), false))
+	_expect(fx.freeze == 0.0 and fx._post.get_shader_parameter("impact") == 0.0 and fx._post.get_shader_parameter("flash") == 0.0, "Big hits off: no freeze, impact frame or flash")
+	_expect(fx._mm_flame.visible_instance_count == 0, "no flame buffer (Fire VFX off): no tongues")
+	fx.free()
+	flame.free()
+	host.free()
+	view.free()
+	done += 1
+
+
+## Star Pillar at effect tick t (the field spawns at 58, the thrust, at `field_at`; the aim was elsewhere).
+static func _pillar_s(t: float, raw: float, field_at: Vector2, big := true) -> Dictionary:
+	var field := {} if t < 58.0 else {"pos": field_at, "age": t - 58.0, "remaining": maxf(312.0 - t, 0.0)}
+	return {"tick": 1000.0 + t, "raw": raw, "caster": Vector2.ZERO, "aim": Vector2.RIGHT, "aim_point": Vector2(300, 0),
+		"action": "star_pillar" if t < 73.0 else "", "t": t if t < 73.0 else 0.0, "level": 0, "field": field,
+		"field_gone": 1312.0 if t >= 312.0 else -1.0, "enemies": PackedVector2Array(), "big": big}
+
+
+func _check_pillar() -> void:
+	var view := _stage()
+	var host := CanvasLayer.new()
+	host.add_to_group("spell_screen")
+	root.add_child(host)
+	var flame := Node3D.new()
+	var fx: Node3D = PILLAR.new()
+	fx.flame = flame
+	view.add_child(fx)
+	var at := Vector2(200, 150)
+	fx.update(_pillar_s(45.0, 45.0, at))
+	_expect(fx._star.visible and fx._star.position.distance_to(Vector3.ZERO) < 1.5, "the star formed in the palms before the field")
+	fx.update(_pillar_s(120.0, 120.0, at))
+	var c: Vector3 = fx.to_global(fx.CENTRE)
+	_expect(c.is_equal_approx(Vector3(at.x, 0, at.y) / 64.0), "it comes down on the field, not the aim (%s)" % c)
+	fx.update(_pillar_s(178.0, 178.0, at))
+	var down := Vector2(fx.to_global(fx._star.position).x, fx.to_global(fx._star.position).z) * 64.0
+	_expect(down.distance_to(at) < 2.0, "the star touches down on the field at HIT (%s)" % down)
+	fx.update(_pillar_s(191.5, 191.5, at))
+	_expect(fx.freeze == 0.0, "no freeze before the eruption")
+	fx.update(_pillar_s(192.0, 192.0, at))
+	_expect(fx.freeze == 6.0, "one 6-tick freeze at the eruption (%s)" % fx.freeze)
+	fx.update(_pillar_s(192.0, 193.0, at))
+	_expect(fx.freeze == 0.0 and fx._post.get_shader_parameter("impact") == 1.0, "an impact frame, the freeze asked once")
+	fx.update(_pillar_s(250.0, 256.0, at))
+	var burning: int = fx._mm_flame.visible_instance_count
+	fx.update(_pillar_s(450.0, 456.0, at))
+	_expect(burning > 1000 and fx._mm_flame.visible_instance_count < burning / 4, "the pillar burns, then dies down (%d -> %d)" % [burning, fx._mm_flame.visible_instance_count])
+	_expect(not fx.finished(), "the aftermath plays")
+	fx.update(_pillar_s(453.0, 459.0, at))
+	_expect(fx.finished(), "it ends AFTER ticks after the pillar")
+	fx.free()
+	flame.free()
+	host.free()
+	view.free()
+	done += 1
+
+
+## Pressure Beam at effect tick t, the caster at `caster`; its line field spawns at 92 at `centre`.
+static func _beam_s(t: float, raw: float, caster: Vector2, centre: Vector2, big := true) -> Dictionary:
+	var field := {} if t < 92.0 else {"pos": centre, "age": t - 92.0, "remaining": maxf(217.0 - t, 0.0)}
+	return {"tick": 1000.0 + t, "raw": raw, "caster": caster, "aim": Vector2.RIGHT, "aim_point": centre,
+		"action": "pressure_beam" if t < 142.0 else "", "t": t if t < 142.0 else 0.0, "level": 0, "field": field,
+		"field_gone": 1217.0 if t >= 217.0 else -1.0, "enemies": PackedVector2Array(), "big": big}
+
+
+func _check_beam() -> void:
+	var view := _stage()
+	var host := CanvasLayer.new()
+	host.add_to_group("spell_screen")
+	root.add_child(host)
+	var fx: Node3D = BEAM.new()
+	view.add_child(fx)
+	var dir := Vector2(0.6, 0.8)
+	var stood := Vector2(100, 50)
+	var centre := stood + dir * 307.0
+	fx.update(_beam_s(40.0, 40.0, Vector2(80, 50), centre))
+	fx.update(_beam_s(60.0, 60.0, stood, centre))
+	_expect(fx.orb_radius(60.0) > 0.1 and fx.position.is_equal_approx(Vector3(stood.x, 0, stood.y) / 64.0), "the ball charges over the caster, following it")
+	_expect(not fx._floor_node.visible and fx.ground, "no trail on the floor before the ignition")
+	fx.update(_beam_s(91.5, 91.5, stood, centre))
+	_expect(fx.freeze == 0.0, "no freeze before the ignition")
+	fx.update(_beam_s(92.0, 92.0, stood, centre))
+	_expect(fx.freeze == 5.0, "a 5-tick freeze at the ignition (%s)" % fx.freeze)
+	var start: Vector3 = fx.to_global(fx.trail(0.0))
+	var want := Vector3(stood.x, 0, stood.y) / 64.0 + Vector3(dir.x, 0, dir.y) * 0.9
+	_expect(start.is_equal_approx(want), "the line starts in front of where the caster stood, down the aim (%s, %s)" % [start, want])
+	fx.update(_beam_s(110.0, 115.0, Vector2(400, 400), centre))
+	_expect(fx.to_global(fx.trail(0.0)).is_equal_approx(want) and fx._floor_node.visible, "the line stays when the caster walks off")
+	fx.update(_beam_s(187.5, 192.5, Vector2(400, 400), centre))
+	_expect(fx.freeze == 0.0, "no freeze before the detonation")
+	fx.update(_beam_s(188.0, 193.0, Vector2(400, 400), centre))
+	_expect(fx.freeze == 12.0 and fx._post.get_shader_parameter("impact") == 1.0, "a 12-tick freeze and an impact frame at the detonation (%s)" % fx.freeze)
+	fx.update(_beam_s(188.0, 194.0, Vector2(400, 400), centre))
+	_expect(fx.freeze == 0.0, "the freeze asked once")
+	fx.update(_beam_s(357.0, 374.0, Vector2(400, 400), centre))
+	_expect(not fx.finished(), "the aftermath plays")
+	fx.update(_beam_s(358.0, 375.0, Vector2(400, 400), centre))
+	_expect(fx.finished(), "it ends AFTER ticks after the detonation")
+	fx.free()
+	fx = BEAM.new()
+	view.add_child(fx)
+	fx.update(_beam_s(92.0, 92.0, stood, centre, false))
+	var first: float = fx.freeze
+	fx.update(_beam_s(188.0, 188.0, stood, centre, false))
+	_expect(first == 0.0 and fx.freeze == 0.0 and fx._post.get_shader_parameter("impact") == 0.0, "Big hits off: no freezes, no impact frame")
+	fx.free()
+	host.free()
+	view.free()
+	done += 1
+
+
+## One Gathering Boulder cast: charged `held` ticks aiming at `aim`, released as `level`, its drop field at `drop`.
+## Returns {"fx", "freeze" (asked at the burst), "impact" (the impact frame just after it), "radius" (at the release)}.
+func _boulder_cast(view: Node, held: int, level: int, aim: Vector2, drop: Vector2) -> Dictionary:
+	var fx: Node3D = BOULDER.new()
+	view.add_child(fx)
+	var s := {"tick": 0.0, "raw": 0.0, "caster": Vector2.ZERO, "aim": Vector2.RIGHT, "aim_point": aim, "action": "boulder",
+		"t": 0.0, "level": 0, "field": {}, "field_gone": -1.0, "enemies": PackedVector2Array(), "big": true}
+	var raw := 0.0
+	for k in range(held + 1):
+		s.t = float(k)
+		s.raw = raw
+		fx.update(s)
+		raw += 1.0
+	var out := {"fx": fx, "radius": fx.radius(float(held)), "freeze": 0.0, "impact": 0.0}
+	s.action = "boulder_%d" % level
+	s.level = level
+	for k in range(12):
+		s.t = float(k)
+		s.raw = raw
+		fx.update(s)
+		raw += 1.0
+	s.action = ""
+	s.t = 0.0
+	for age in range(13):
+		s.field = {"pos": drop, "age": float(age), "remaining": 12.0 - age}
+		s.raw = raw
+		fx.update(s)
+		raw += 1.0
+		if age == 12:
+			out.freeze = fx.freeze
+	s.raw = raw
+	fx.update(s)
+	out.impact = fx._post.get_shader_parameter("impact")
+	return out
+
+
+func _check_boulder() -> void:
+	var view := _stage()
+	var host := CanvasLayer.new()
+	host.add_to_group("spell_screen")
+	root.add_child(host)
+	var fx: Node3D = BOULDER.new()
+	view.add_child(fx)
+	var radii: Array = [fx.radius(60.0), fx.radius(120.0), fx.radius(190.0)]
+	_expect(absf(radii[0] - 0.6) < 0.01 and absf(radii[1] - 1.0) < 0.01 and absf(radii[2] - 1.45) < 0.01, "the lab's level sizes at 60 / 120 / 190 (%s)" % [radii])
+	var s := {"tick": 0.0, "raw": 30.0, "caster": Vector2(100, 0), "aim": Vector2.RIGHT, "aim_point": Vector2(300, 200),
+		"action": "boulder", "t": 30.0, "level": 0, "field": {}, "field_gone": -1.0, "enemies": PackedVector2Array(), "big": true}
+	fx.update(s)
+	var over: Vector3 = fx.to_global(fx.centre(30.0))
+	_expect(is_equal_approx(over.x, 300.0 / 64.0) and is_equal_approx(over.z, 200.0 / 64.0), "it forms over the aim point (%s)" % over)
+	s.aim_point = Vector2(100, 1000)
+	s.t = 31.0
+	fx.update(s)
+	over = fx.to_global(fx.centre(31.0))
+	_expect(is_equal_approx(over.x, 100.0 / 64.0) and is_equal_approx(over.z, 420.0 / 64.0), "it follows the aim, within the release's range (%s)" % over)
+	s.aim_point = s.caster # the charge has no point aim: down the aim at the lab's crowd distance
+	s.t = 32.0
+	fx.update(s)
+	over = fx.to_global(fx.centre(32.0))
+	_expect(is_equal_approx(over.x, (100.0 + 5.6 * 64.0) / 64.0) and is_equal_approx(over.z, 0.0), "no point aim: down the aim (%s)" % over)
+	fx.free()
+	var lv1 := _boulder_cast(view, 60, 1, Vector2(300, 0), Vector2(300, 0))
+	var lv2 := _boulder_cast(view, 130, 2, Vector2(300, 0), Vector2(300, 0))
+	var lv3 := _boulder_cast(view, 195, 3, Vector2(300, 0), Vector2(320, 10))
+	_expect([lv1.freeze, lv2.freeze, lv3.freeze] == [3.0, 5.0, 12.0], "freezes 3 / 5 / 12 at the burst (%s)" % [[lv1.freeze, lv2.freeze, lv3.freeze]])
+	_expect(lv1.impact == 0.0 and lv2.impact == 0.0 and lv3.impact == 1.0, "impact frames at Lv 3 only")
+	var landed: Vector3 = lv3.fx.to_global(lv3.fx.CROWD)
+	_expect(is_equal_approx(landed.x, 320.0 / 64.0) and is_equal_approx(landed.z, 10.0 / 64.0), "it lands on its drop field (%s)" % landed)
+	_expect(lv1.fx._rocks.size() < lv3.fx._rocks.size() and not lv3.fx.finished(), "a short charge gathers less earth (%d < %d)" % [lv1.fx._rocks.size(), lv3.fx._rocks.size()])
+	var tap := _boulder_cast(view, 2, 1, Vector2(300, 0), Vector2(300, 0))
+	var dropped: float = tap.fx.radius(tap.fx.HOLD)
+	_expect(absf(dropped - 0.6 * 0.91) < 0.01 and tap.fx._rocks.size() >= 34, "a tap drops a Lv 1 boulder, crushed (%.2f m, %d chunks)" % [dropped, tap.fx._rocks.size()])
+	for c in [lv1, lv2, lv3, tap]:
+		c.fx.free()
+	host.free()
+	view.free()
 	done += 1

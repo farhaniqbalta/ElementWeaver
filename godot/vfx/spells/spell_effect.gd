@@ -27,6 +27,12 @@ var shake := 0.0 # the camera trauma this effect wants now (0-1): main raises tr
 var freeze := 0.0 # game ticks of hitstop asked for this frame (only when s.big)
 var screen := NEUTRAL.duplicate()
 var spent := 0 # µs its last frame took, measured by the driver
+var snow := 0.0 # M6.5d: how far the enemies are turned snow white (0-1; the driver passes the most to the jellies)
+var ground := false # M6.5d: it draws on the ground layer (under the actors), which then renders while it lives
+var flame: Node3D # M6.5d: the game's flame system (fire_fx's), whose buffer colours flame tongues; null without Fire VFX
+var flamed := false # M6.5d: it draws tongues into that buffer (FLAME_LAYER), which then renders while it lives
+var _passes: Array[ColorRect] = []
+var _copies: Array[BackBufferCopy] = [] # one before each screen-reading pass (see back_buffer)
 
 
 func update(_s: Dictionary) -> void:
@@ -56,6 +62,43 @@ func unit(p: Vector3) -> float:
 	if cam == null:
 		return 0.1
 	return (cam.unproject_position(p + cam.global_basis.x) - cam.unproject_position(p)).length() / float(get_viewport().size.y)
+
+
+## M6.5d: a lab stage's own full-screen pass (a canvas shader reading the screen), on main's spell screen layer under
+## the HUD (the effect itself renders in the overlay's viewport, whose screen is not the frame); null without one (a
+## bare test). It goes with the effect.
+func screen_pass(shader: Shader) -> ShaderMaterial:
+	var host := get_tree().get_first_node_in_group("spell_screen") if is_inside_tree() else null
+	if host == null:
+		return null
+	var cover := ColorRect.new()
+	cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cover.material = ShaderMaterial.new()
+	cover.material.shader = shader
+	back_buffer(host)
+	host.add_child(cover)
+	_passes.append(cover)
+	return cover.material
+
+
+## A fresh copy of the frame for the screen-reading item added next to `host`: without one, Godot's 2D renderer copies
+## the screen once, at the layer's first screen-reading item, and every later one reads that stale copy (erasing what
+## the passes before it drew: Void's lens under a Meteor's sky, one post under another).
+func back_buffer(host: Node) -> void:
+	var copy := BackBufferCopy.new()
+	copy.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
+	host.add_child(copy)
+	_copies.append(copy)
+
+
+func _exit_tree() -> void:
+	for cover in _passes:
+		if is_instance_valid(cover):
+			cover.queue_free()
+	for copy in _copies:
+		if is_instance_valid(copy):
+			copy.queue_free()
 
 
 static func at(px: Vector2, h := 0.0) -> Vector3:

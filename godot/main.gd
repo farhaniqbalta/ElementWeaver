@@ -82,7 +82,9 @@ var settings_box := HBoxContainer.new()
 # M6.5a spell slots: the dev Spell book equips any spell on Control, Manipulate or Ultimate.
 # M6.5c: slots first: tap a slot tile, then a spell card; old moves in a collapsed section.
 const SPELL_SLOTS := ["control", "manipulate", "ultimate"]
-const SPELL_BOOK := [["void", "Void", "air"], ["water_sphere", "Water Sphere", "water"], ["lightning", "Lightning", "lightning"]] # action, name, element
+const SPELL_BOOK := [["void", "Void", "air"], ["water_sphere", "Water Sphere", "water"], ["lightning", "Lightning", "lightning"],
+		["absolute_zero", "Absolute Zero", "ice"], ["pressure_beam", "Pressure Beam", "water"], ["fire_meteor", "Fire Meteor", "fire"],
+		["boulder", "Gathering Boulder", "earth"], ["star_pillar", "Star Pillar", "fire"]] # action, name, element
 ## The pre-M6.5a moves (following the active element), kept for revision.
 const OLD_MOVES := [["control_placeholder", "Old Control", ""], ["manipulate_placeholder", "Old Manipulate", ""]]
 const BOOK_COLORS := {"lightning": Color(1.0, 0.95, 0.45), "ice": Color(0.7, 0.9, 1.0), "": Color(0.6, 0.6, 0.6)} # beyond the pad's elements
@@ -134,7 +136,7 @@ var crest_hidden := false # tide_crest placeholder hidden while the Water 08 bre
 const WATER_VFX_FIELDS := ["spring_pool", "rain_pool", "flood_water", "torrent", "wake", "ski_pool", "water_bolt", "water_shot", "water_shot_big", "water_shot_burst", "steam", "wet_ground", "mud_trench"]
 const EARTH_VFX_FIELDS := ["stone_bastion", "fault_line", "cataclysm", "crater", "monument", "monument_wall", "earth_shot", "earth_shot_big", "earth_shot_burst", "magma_seam", "mud_trench"]
 const FIRE_VFX_FIELDS := ["fire_wave", "heat_patch", "ember_patch", "flame_rampart", "inferno_front", "fire_shot", "fire_shot_big", "fire_shot_burst", "magma_seam", "steam", "wet_ground"] # M6.4f: a fusion shows when either element's effects are on
-const SPELL_VFX_FIELDS := ["void", "water_sphere_fly_1", "water_sphere_fly_2", "water_sphere_fly_3", "lightning_fly_1", "lightning_fly_2", "lightning_fly_3", "scorch_1", "scorch_2", "scorch_3"]
+const SPELL_VFX_FIELDS := ["void", "water_sphere_fly_1", "water_sphere_fly_2", "water_sphere_fly_3", "lightning_fly_1", "lightning_fly_2", "lightning_fly_3", "scorch_1", "scorch_2", "scorch_3", "absolute_zero", "pressure_beam_line", "beam_cut", "fire_meteor_fall", "boulder_drop_1", "boulder_drop_2", "boulder_drop_3", "star_pillar_star"]
 const AIR_VFX_FIELDS := ["cyclone", "tempest", "heaven_breath", "air_shot", "air_shot_big", "air_shot_burst"] # gale_column keeps its shape: Carry can move it off A03's column
 var water_chain = preload("res://vfx/water/water_chain.gd").new()
 var water_tick_frac := 0.0
@@ -352,6 +354,7 @@ func _ready() -> void:
 	screen_pass.material.shader = preload("res://vfx/spells/screen.gdshader")
 	screen_pass.visible = false
 	screen_layer.add_child(screen_pass)
+	screen_layer.add_to_group("spell_screen") # M6.5d: Absolute Zero's frozen pane draws here too
 	_build_ui()
 	var names := PackedStringArray()
 	for i in sim.slot_count():
@@ -784,6 +787,8 @@ func _update_water(delta: float, events := PackedInt32Array()) -> void:
 		if big_hits:
 			freeze_left = maxf(freeze_left, spells.freeze)
 		_show_screen(spells.screen)
+		if character_view != null and character_view.enemies != null:
+			character_view.enemies.set_snow(spells.snow) # M6.5d: Absolute Zero's snow
 	if water_view.raised_live():
 		water_view.show_pawns(pawn_buffer, MM_STRIDE, lifted, lift, character_index)
 		water_view.show_character(character_view.viewport.get_texture() if character_index >= 0 else null, character_foot)

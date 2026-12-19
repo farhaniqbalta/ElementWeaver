@@ -30,6 +30,11 @@ func _initialize() -> void:
 		_expect(names[i] in main.book_tiles[i].text, "tile %d names %s (%s)" % [i, names[i], main.book_tiles[i].text])
 	_expect("air · point" in main._card_text("void") and "10 s" in main._card_text("void"), "Void's card: air, point, 10 s (%s)" % main._card_text("void"))
 	_expect("water · charge" in main._card_text("water_sphere") and "8 s" in main._card_text("water_sphere"), "Water Sphere's card: water, charge, 8 s (%s)" % main._card_text("water_sphere"))
+	# M6.5d: five more cards, from the pack
+	for a in ["absolute_zero", "pressure_beam", "fire_meteor", "boulder", "star_pillar"]:
+		_expect(main.book_cards.has(a), "the book has %s" % a)
+	_expect("ice" in main._card_text("absolute_zero") and "15 s" in main._card_text("absolute_zero"), "Absolute Zero's card: ice, 15 s (%s)" % main._card_text("absolute_zero"))
+	_expect("earth · charge" in main._card_text("boulder"), "Gathering Boulder's card: earth, charge (%s)" % main._card_text("boulder"))
 	_check_marks()
 
 	main.book_tiles[0].pressed.emit()

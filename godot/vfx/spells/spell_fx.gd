@@ -11,6 +11,11 @@ const EFFECTS := { # spell (its first action) -> effect script
 	"void": preload("res://vfx/spells/void.gd"),
 	"water_sphere": preload("res://vfx/spells/sphere.gd"),
 	"lightning": preload("res://vfx/spells/javelin.gd"),
+	"absolute_zero": preload("res://vfx/spells/zero.gd"), # M6.5d
+	"fire_meteor": preload("res://vfx/spells/meteor.gd"),
+	"star_pillar": preload("res://vfx/spells/pillar.gd"),
+	"pressure_beam": preload("res://vfx/spells/beam.gd"),
+	"boulder": preload("res://vfx/spells/boulder.gd"),
 }
 const LENS := ["centre", "core", "lens", "pinch", "reach", "rim", "heat", "ring", "ring_amp"] # from one effect
 const POST := ["focus", "tint", "lines", "clear", "seed", "vignette"]
@@ -18,6 +23,8 @@ const POST := ["focus", "tint", "lines", "clear", "seed", "vignette"]
 var effects: Dictionary = EFFECTS # tests swap in a recorder
 var shake := 0.0 # the strongest trauma level the effects want this frame
 var freeze := 0.0 # ticks: the longest hitstop asked this frame
+var snow := 0.0 # M6.5d: the most any effect turns the enemies snow white
+var flame: Node3D # M6.5d: the game's flame system, for the effects that draw flame tongues (water_view sets it)
 var screen := BASE.NEUTRAL.duplicate()
 var cost := 0 # µs the last update took
 ## Each: {fx, spell, serials (serial -> true), level, key (Vector2i, or null), field, gone, cancelled}
@@ -40,6 +47,7 @@ func update(records: PackedFloat32Array, names: Dictionary, player: Dictionary, 
 				if r >= 0 and String(names.get(int(records[r + 2]), "")).begins_with(e.spell):
 					e.key = key
 	freeze = 0.0
+	snow = 0.0
 	screen = BASE.NEUTRAL.duplicate()
 	var lens_best := 0.0
 	var post_best := 0.0
@@ -70,6 +78,7 @@ func update(records: PackedFloat32Array, names: Dictionary, player: Dictionary, 
 		e.fx.shake = 0.0
 		freeze = maxf(freeze, e.fx.freeze)
 		e.fx.freeze = 0.0
+		snow = maxf(snow, e.fx.snow)
 		var sc: Dictionary = e.fx.screen
 		for k in ["dark", "p_dark", "split", "p_split", "flash", "impact"]:
 			screen[k] = maxf(screen[k], sc[k])
@@ -87,6 +96,8 @@ func update(records: PackedFloat32Array, names: Dictionary, player: Dictionary, 
 		if e.fx.finished():
 			e.fx.free()
 			live.erase(e)
+	if flame != null:
+		flame.spell_guests = live.filter(func(e): return e.fx.get("flamed")).size()
 	cost = Time.get_ticks_usec() - started
 
 
@@ -114,6 +125,7 @@ func _cast(player: Dictionary) -> void:
 				e.level = level
 				return
 	var fx: Node3D = effects[spell].new()
+	fx.set("flame", flame)
 	add_child(fx)
 	live.append({"fx": fx, "spell": spell, "serials": {serial: true}, "level": level, "key": null,
 		"field": {}, "gone": -1.0, "cancelled": false})
@@ -126,6 +138,11 @@ static func _find(records: PackedFloat32Array, key: Vector2i) -> int:
 	return -1
 
 
+## M6.5d: an effect draws on the ground layer.
+func grounded() -> bool:
+	return live.any(func(e): return e.fx.ground)
+
+
 func count() -> int:
 	return live.size()
 
@@ -136,4 +153,5 @@ func reset() -> void:
 	live.clear()
 	shake = 0.0
 	freeze = 0.0
+	snow = 0.0
 	screen = BASE.NEUTRAL.duplicate()

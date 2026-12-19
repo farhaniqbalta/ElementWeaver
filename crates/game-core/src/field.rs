@@ -28,6 +28,7 @@ fn tangent(r: Vec2) -> Vec2 {
 struct Emission {
     spawn: Option<PhenomenonId>,
     burst: Option<crate::phenomena::EmitBurst>,
+    field: FieldId,
     pos: Vec2,
     angle: f32,
     origin: Origin,
@@ -730,6 +731,8 @@ impl World {
             .map(|mi| &pack.maps()[mi])
             .filter(|m| !m.boundary.is_empty());
         let mut settling: Vec<FieldId> = Vec::new();
+        // M6.5d holds: (centre, radius now, ticks left, team)
+        let mut holds: Vec<(Vec2, f32, u32, Option<TeamId>)> = Vec::new();
         // Attraction wells: (centre, angle, shape, pull, team, own id)
         let mut wells: Vec<(
             Vec2,
@@ -867,6 +870,7 @@ impl World {
                     emissions.push(Emission {
                         spawn: rule.spawn,
                         burst: rule.burst,
+                        field: id,
                         pos,
                         angle: f.angle + rule.turn,
                         origin,
@@ -895,6 +899,10 @@ impl World {
             if def.pull > 0.0 {
                 wells.push((f.pos, f.angle, def.shape, def.pull, f.owner_team, id));
             }
+            if let Some(h) = def.hold.filter(|h| f.age < h.until) {
+                let grown = (f.age as f32 / h.spread as f32).min(1.0).powf(h.power);
+                holds.push((f.pos, h.radius * grown, h.until - f.age, f.owner_team));
+            }
         }
         for id in expired {
             let stopped = self.fields.get(id).is_some_and(|f| f.stopped);
@@ -913,9 +921,16 @@ impl World {
                 self.spawn_field_oriented(child, e.pos, e.angle, e.origin);
             }
             if let Some(b) = e.burst {
-                self.radial_effect(
-                    e.pos, b.radius, b.damage, b.impulse, None, e.origin, e.meter,
+                let skip = match (b.once, self.fields.get(e.field)) {
+                    (true, Some(f)) => f.hit.clone(),
+                    _ => Vec::new(),
+                };
+                let reached = self.radial_effect_except(
+                    e.pos, b.radius, b.damage, b.impulse, None, e.origin, e.meter, &skip,
                 );
+                if let Some(f) = self.fields.get_mut(e.field).filter(|_| b.once) {
+                    f.hit.extend(reached);
+                }
             }
         }
         // Turning: a hostile projectile inside a turner changes sides and leaves along
@@ -1104,6 +1119,20 @@ impl World {
                         f.pos + to.normalize_or(Vec2::ZERO) * step
                     };
                 }
+            }
+        }
+        // Holds: enemies inside are frozen (hitstop) until the hold's end; late arrivals too.
+        let now = self.tick;
+        for &(c, radius, left, team) in &holds {
+            for e in self.entities.iter_mut() {
+                if e.motion == crate::entity::Motion::Static
+                    || Some(e.team) == team
+                    || (e.pos - c).length() > radius
+                {
+                    continue;
+                }
+                e.hitstop = e.hitstop.max(left);
+                e.held_until = e.held_until.max(now + left as u64);
             }
         }
         // Flows: bodies inside a moving Draw/Carry field, or a crosswind, are carried along

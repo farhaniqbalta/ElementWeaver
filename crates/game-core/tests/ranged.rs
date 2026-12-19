@@ -259,7 +259,11 @@ fn simple_swings_when_nobody_is_there() {
     assert_eq!(strike_starts(&mut w, p), ["fire_strike_1"]);
     let (mut w, p) = world("fire");
     dummy(&mut w, -400.0, 0.0);
-    assert_eq!(strike_starts(&mut w, p), ["fire_ranged_1"], "behind: M6.5 taps aim all round, so it turns and shoots");
+    assert_eq!(
+        strike_starts(&mut w, p),
+        ["fire_ranged_1"],
+        "behind: M6.5 taps aim all round, so it turns and shoots"
+    );
 }
 
 #[test]
@@ -318,7 +322,7 @@ fn late_drag_chooses_again() {
         let (mut w, p) = world(element);
         dummy(&mut w, 400.0, 0.0);
         dummy(&mut w, 0.0, 60.0);
-        assert_eq!(drag(&mut w, p, 2), [swing.clone()]);
+        assert_eq!(drag(&mut w, p, 2), std::slice::from_ref(&swing));
         // Same choice: the swing turns and goes on, as before.
         let (mut w, p) = world(element);
         dummy(&mut w, 60.0, 0.0);

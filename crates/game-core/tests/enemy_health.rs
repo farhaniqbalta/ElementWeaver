@@ -26,7 +26,12 @@ fn no_enemy_dies_to_one_ordinary_hit() {
     let mut hits = Vec::new();
     for a in pack["actions"].as_array().unwrap() {
         let id = a["id"].as_str().unwrap();
-        if ["strike_1", "strike_2", "strike_3", "ranged_1", "ranged_2", "ranged_3"].iter().any(|s| id.ends_with(s)) {
+        if [
+            "strike_1", "strike_2", "strike_3", "ranged_1", "ranged_2", "ranged_3",
+        ]
+        .iter()
+        .any(|s| id.ends_with(s))
+        {
             damages(a, &mut hits);
         }
     }
@@ -43,7 +48,10 @@ fn no_enemy_dies_to_one_ordinary_hit() {
             continue; // bouncer: a bench prop, not an enemy anyone fights
         }
         let health = a["stats"]["max_health"].as_f64().unwrap();
-        assert!(health > biggest, "{id}: {health} health dies to one {biggest} hit");
+        assert!(
+            health > biggest,
+            "{id}: {health} health dies to one {biggest} hit"
+        );
     }
 }
 
@@ -53,12 +61,23 @@ fn a_tap_turns_to_an_enemy_behind() {
     use game_core::{Pack, Vec2, World, WorldConfig};
     use std::sync::Arc;
     let pack = Arc::new(Pack::from_json(SHIPPED).unwrap());
-    let cfg = WorldConfig { width: 2000.0, height: 1400.0, ..WorldConfig::default() };
+    let cfg = WorldConfig {
+        width: 2000.0,
+        height: 1400.0,
+        ..WorldConfig::default()
+    };
     let mut w = World::new(cfg, pack.clone());
     let at = Vec2::new(600.0, 700.0);
     let p = w.spawn_actor(pack.archetype("player").unwrap(), at);
     w.set_loadout(p, &[pack.element("fire").unwrap()]);
-    w.spawn_actor(pack.archetype("swarm").unwrap(), at + Vec2::new(-120.0, 0.0)); // the player faces east
+    w.spawn_actor(
+        pack.archetype("swarm").unwrap(),
+        at + Vec2::new(-120.0, 0.0),
+    ); // the player faces east
     let aim = w.resolve_aim(p, pack.action("fire_strike_1").unwrap(), Vec2::ZERO, None);
-    assert!(aim.aim.x < -0.99, "the tap turns west to the enemy: {:?}", aim.aim);
+    assert!(
+        aim.aim.x < -0.99,
+        "the tap turns west to the enemy: {:?}",
+        aim.aim
+    );
 }

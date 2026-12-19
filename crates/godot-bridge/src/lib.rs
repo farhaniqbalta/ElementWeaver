@@ -717,7 +717,10 @@ impl Sim {
     #[func]
     fn set_player_spell(&mut self, slot: i64, action: GString) -> bool {
         let spell_slots = ["control", "manipulate", "ultimate"].map(|n| self.pack.slot(n));
-        let slot = u8::try_from(slot).ok().map(SlotId).filter(|s| spell_slots.contains(&Some(*s)));
+        let slot = u8::try_from(slot)
+            .ok()
+            .map(SlotId)
+            .filter(|s| spell_slots.contains(&Some(*s)));
         let (Some(slot), Some(action)) = (slot, self.pack.action(&action.to_string())) else {
             return false;
         };
@@ -732,7 +735,11 @@ impl Sim {
     #[func]
     fn spell_info(&self, name: GString) -> VarDictionary {
         let mut d = VarDictionary::new();
-        let Some(def) = self.pack.action(&name.to_string()).and_then(|id| self.pack.action_def(id)) else {
+        let Some(def) = self
+            .pack
+            .action(&name.to_string())
+            .and_then(|id| self.pack.action_def(id))
+        else {
             return d;
         };
         d.set(

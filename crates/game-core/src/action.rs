@@ -254,7 +254,12 @@ pub struct Charge {
 impl Charge {
     /// The level reached after `t` ticks held.
     pub fn level_at(&self, t: u32) -> ActionId {
-        self.levels.iter().rev().find(|l| l.0 <= t).unwrap_or(&self.levels[0]).1
+        self.levels
+            .iter()
+            .rev()
+            .find(|l| l.0 <= t)
+            .unwrap_or(&self.levels[0])
+            .1
     }
 }
 
@@ -783,9 +788,7 @@ pub(crate) fn build_actions(
         }
         let charge = a.charge.as_ref().map(|ch| {
             let ats: Vec<u32> = ch.levels.iter().map(|l| l.at).collect();
-            if !(1..=4).contains(&ats.len())
-                || ats[0] != 0
-                || ats.windows(2).any(|w| w[0] >= w[1])
+            if !(1..=4).contains(&ats.len()) || ats[0] != 0 || ats.windows(2).any(|w| w[0] >= w[1])
             {
                 errors.push(format!(
                     "{at}: charge needs 1-4 levels, `at` strictly increasing from 0"
@@ -1039,11 +1042,16 @@ pub(crate) fn build_actions(
         });
     }
     for a in &out {
-        let nested = a.charge.iter().flat_map(|c| &c.levels).any(|&(_, l)| {
-            out.get(l.0 as usize).is_some_and(|d| d.charge.is_some())
-        });
+        let nested = a
+            .charge
+            .iter()
+            .flat_map(|c| &c.levels)
+            .any(|&(_, l)| out.get(l.0 as usize).is_some_and(|d| d.charge.is_some()));
         if nested {
-            errors.push(format!("actions ({:?}): a charge level cannot charge", a.name));
+            errors.push(format!(
+                "actions ({:?}): a charge level cannot charge",
+                a.name
+            ));
         }
     }
     // Readiness and cost come from the resolved (variant) action, so a variant with a

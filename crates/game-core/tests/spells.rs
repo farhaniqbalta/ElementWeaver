@@ -454,3 +454,86 @@ fn lightning_hold_190_casts_level_3() {
         assert_eq!(s.last().map(String::as_str), Some(level), "{ticks}: {s:?}");
     }
 }
+
+// ---------------------------------------------------------------- M6.5d: a field's hold
+
+/// The shipped pack plus a field `test_hold` that holds for `until` ticks over 600 px, spreading in 50,
+/// with a 5-damage burst at 40; and a world with the player at `AT`, the field spawned on it by the player.
+fn hold_world(until: u32, lifetime: u32) -> (World, EntityId, EntityId) {
+    let mut json: serde_json::Value = serde_json::from_str(SHIPPED).unwrap();
+    json["phenomena"].as_array_mut().unwrap().push(serde_json::json!({
+        "id": "test_hold", "shape": { "circle": { "radius": 20 } }, "lifetime": lifetime,
+        "hold": { "until": until, "spread": 50, "radius": 600 },
+        "emit": [ { "every": 1000, "start": 40, "at": [[0, 0]], "burst": { "radius": 600, "damage": 5, "impulse": 0 } } ] }));
+    let pack = Arc::new(Pack::from_json(&json.to_string()).unwrap());
+    let cfg = WorldConfig { width: 2000.0, height: 1400.0, ..WorldConfig::default() };
+    let mut w = World::new(cfg, pack.clone());
+    let p = w.spawn_actor(pack.archetype("player").unwrap(), AT);
+    let def = pack.phenomenon("test_hold").unwrap();
+    let team = w.entity(p).unwrap().team;
+    let origin = game_core::field::Origin { owner: p, owner_team: Some(team), credited: p, lineage: 0 };
+    let f = w.spawn_field(def, AT, origin).unwrap();
+    let _ = f;
+    (w, p, p)
+}
+
+fn pos(w: &World, e: EntityId) -> Vec2 {
+    w.entity(e).unwrap().pos
+}
+
+#[test]
+fn hold_spreads_and_holds_until() {
+    let (mut w, _, _) = hold_world(100, 100);
+    let near = swarm(&mut w, 100.0, 0.0);
+    let far = swarm(&mut w, 500.0, 0.0);
+    steps(&mut w, 10); // radius 120: the near one is held, the far one walks in
+    let (n0, f0) = (pos(&w, near), pos(&w, far));
+    steps(&mut w, 1);
+    assert_eq!(pos(&w, near), n0, "the near enemy is held at age 10");
+    assert_ne!(pos(&w, far), f0, "the far enemy walks until the ice reaches it");
+    steps(&mut w, 50); // age 61: radius 600
+    let (n1, f1) = (pos(&w, near), pos(&w, far));
+    steps(&mut w, 10);
+    assert_eq!((pos(&w, near), pos(&w, far)), (n1, f1), "both held");
+    steps(&mut w, 35); // past 100
+    let (n2, f2) = (pos(&w, near), pos(&w, far));
+    steps(&mut w, 5);
+    assert!(pos(&w, near) != n2 || pos(&w, far) != f2, "they move again after the hold");
+}
+
+#[test]
+fn hold_ignores_own_team() {
+    let (mut w, p, _) = hold_world(100, 100);
+    steps(&mut w, 20);
+    assert_eq!(w.entity(p).unwrap().hitstop, 0, "the caster is never held");
+}
+
+#[test]
+fn hold_takes_late_arrivals() {
+    let (mut w, _, _) = hold_world(100, 100);
+    steps(&mut w, 70);
+    let late = swarm(&mut w, 200.0, 0.0);
+    steps(&mut w, 2);
+    let at = pos(&w, late);
+    steps(&mut w, 20);
+    assert_eq!(pos(&w, late), at, "an enemy arriving at age 70 is held too");
+}
+
+#[test]
+fn held_enemy_takes_burst_damage() {
+    let (mut w, _, _) = hold_world(100, 100);
+    let s = swarm(&mut w, 100.0, 0.0);
+    let full = hp(&w, s);
+    steps(&mut w, 45);
+    assert_eq!(hp(&w, s), full - 5, "the burst at 40 lands on the held enemy");
+}
+
+#[test]
+fn hold_validated() {
+    for hold in [serde_json::json!({ "until": 200, "spread": 50, "radius": 600 }), serde_json::json!({ "until": 50, "spread": 0, "radius": 600 })] {
+        let mut json: serde_json::Value = serde_json::from_str(SHIPPED).unwrap();
+        json["phenomena"].as_array_mut().unwrap().push(serde_json::json!({
+            "id": "bad_hold", "shape": { "circle": { "radius": 20 } }, "lifetime": 100, "hold": hold }));
+        assert!(Pack::from_json(&json.to_string()).is_err(), "{hold} must be refused");
+    }
+}

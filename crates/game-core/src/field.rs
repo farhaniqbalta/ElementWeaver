@@ -730,6 +730,8 @@ impl World {
             .map(|mi| &pack.maps()[mi])
             .filter(|m| !m.boundary.is_empty());
         let mut settling: Vec<FieldId> = Vec::new();
+        // M6.5d holds: (centre, radius now, ticks left, team)
+        let mut holds: Vec<(Vec2, f32, u32, Option<TeamId>)> = Vec::new();
         // Attraction wells: (centre, angle, shape, pull, team, own id)
         let mut wells: Vec<(
             Vec2,
@@ -894,6 +896,10 @@ impl World {
             }
             if def.pull > 0.0 {
                 wells.push((f.pos, f.angle, def.shape, def.pull, f.owner_team, id));
+            }
+            if let Some(h) = def.hold.filter(|h| f.age < h.until) {
+                let grown = (f.age as f32 / h.spread as f32).min(1.0);
+                holds.push((f.pos, h.radius * grown, h.until - f.age, f.owner_team));
             }
         }
         for id in expired {
@@ -1104,6 +1110,15 @@ impl World {
                         f.pos + to.normalize_or(Vec2::ZERO) * step
                     };
                 }
+            }
+        }
+        // Holds: enemies inside are frozen (hitstop) until the hold's end; late arrivals too.
+        for &(c, radius, left, team) in &holds {
+            for e in self.entities.iter_mut() {
+                if e.motion == crate::entity::Motion::Static || Some(e.team) == team || (e.pos - c).length() > radius {
+                    continue;
+                }
+                e.hitstop = e.hitstop.max(left);
             }
         }
         // Flows: bodies inside a moving Draw/Carry field, or a crosswind, are carried along

@@ -65,6 +65,8 @@ struct Sim {
     field_transforms: PackedFloat32Array,
     /// Player element pair applied at the next world start (empty = archetype default).
     player_elements: Vec<game_core::ElementId>,
+    /// Spells the player chose (M6.5a): equipped now and again in every new world.
+    player_spells: Vec<(SlotId, game_core::ActionId)>,
 }
 
 /// Bound on stored tick samples (~68 s at 60 Hz); later samples are not recorded.
@@ -100,6 +102,7 @@ impl IRefCounted for Sim {
             field_styles: Vec::new(),
             field_transforms: PackedFloat32Array::new(),
             player_elements: Vec::new(),
+            player_spells: Vec::new(),
         };
         sim.spawn_player();
         sim
@@ -121,6 +124,9 @@ impl Sim {
             self.world.set_loadout(self.player, &els);
         }
         self.set_simple_attack(self.simple_attack);
+        for (slot, action) in self.player_spells.clone() {
+            self.submit(self.player, CommandKind::EquipSpell { slot, action });
+        }
     }
 
     /// Replace the world (fresh clock, no workload).
@@ -703,6 +709,32 @@ impl Sim {
             d.set("target_pos", Vector2::new(t.pos.x, t.pos.y));
         }
         d
+    }
+
+    /// Equip spell `action` (an action name) on the player's spell slot `slot` (control,
+    /// manipulate or ultimate), now and in every later world. False when either is unknown.
+    #[func]
+    fn set_player_spell(&mut self, slot: i64, action: GString) -> bool {
+        let spell_slots = ["control", "manipulate", "ultimate"].map(|n| self.pack.slot(n));
+        let slot = u8::try_from(slot).ok().map(SlotId).filter(|s| spell_slots.contains(&Some(*s)));
+        let (Some(slot), Some(action)) = (slot, self.pack.action(&action.to_string())) else {
+            return false;
+        };
+        self.player_spells.retain(|(s, _)| *s != slot);
+        self.player_spells.push((slot, action));
+        self.submit(self.player, CommandKind::EquipSpell { slot, action });
+        true
+    }
+
+    /// Whether the player's action on `slot` is a charge (held to power up, cast on
+    /// release), so the pad can press on touch-down.
+    #[func]
+    fn player_slot_charges(&self, slot: i64) -> bool {
+        u8::try_from(slot)
+            .ok()
+            .and_then(|s| self.world.slot_variant(self.player, SlotId(s)))
+            .and_then(|a| self.pack.action_def(a))
+            .is_some_and(|d| d.charge.is_some())
     }
 
     /// The player's action id for `slot` (-1 = none), for slot-level indicators.

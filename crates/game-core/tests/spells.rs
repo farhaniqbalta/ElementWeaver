@@ -297,3 +297,104 @@ fn equip_mid_charge_keeps_running_charge() {
     let s = starts(&mut w, p, 3);
     assert_eq!(s, ["earth_fault"]);
 }
+
+// --- Task 3: Void and Lightning ---
+
+/// Void, Water Sphere and Lightning on Control, Manipulate and Ultimate.
+fn spell_world(elements: &[&str]) -> (World, EntityId) {
+    let (mut w, p) = world_with(elements);
+    equip(&mut w, p, "control", "void");
+    equip(&mut w, p, "manipulate", "water_sphere");
+    equip(&mut w, p, "ultimate", "lightning");
+    steps(&mut w, 1);
+    (w, p)
+}
+
+
+fn swarm(w: &mut World, x: f32, y: f32) -> EntityId {
+    let a = w.pack().archetype("swarm").unwrap();
+    w.spawn_actor(a, AT + Vec2::new(x, y))
+}
+
+fn dist(w: &World, e: EntityId, to: Vec2) -> f32 {
+    (w.entity(e).unwrap().pos - to).length()
+}
+
+/// The first live field named `name`.
+fn field_pos(w: &World, name: &str) -> Option<Vec2> {
+    let def = w.pack().phenomenon(name).unwrap();
+    w.fields().iter().find(|(_, f)| f.def == def).map(|(_, f)| f.pos)
+}
+
+/// Cast the spell on `slot` at `AT` + (x, 0) with a manual aim (point range `range`).
+fn cast_at(w: &mut World, p: EntityId, slot: &str, x: f32, range: f32) {
+    press_at(w, p, slot, Vec2::new(x / range, 0.0));
+    release(w, p, slot);
+}
+
+#[test]
+fn void_pulls_then_collapses() {
+    let (mut w, p) = spell_world(&["fire", "water"]);
+    // Beyond the swarm: walking to the player takes it away from the void.
+    let at = AT + Vec2::new(340.0, 0.0);
+    let s = swarm(&mut w, 200.0, 0.0);
+    let start = dist(&w, s, at);
+    cast_at(&mut w, p, "control", 340.0, 360.0);
+    steps(&mut w, 100);
+    assert!(field_pos(&w, "void").is_some(), "the void opened");
+    assert!(dist(&w, s, at) < start, "pulled in: {} -> {}", start, dist(&w, s, at));
+    steps(&mut w, 100);
+    assert_eq!(hp(&w, s), 48 - 40);
+}
+
+#[test]
+fn void_drags_a_heat_patch() {
+    let (mut w, p) = spell_world(&["fire", "water"]);
+    let at = AT + Vec2::new(300.0, 0.0);
+    let def = w.pack().phenomenon("heat_patch").unwrap();
+    let o = game_core::field::Origin::ENVIRONMENT;
+    w.spawn_field(def, at + Vec2::new(0.0, 120.0), o).unwrap();
+    cast_at(&mut w, p, "control", 300.0, 360.0);
+    steps(&mut w, 80);
+    let d = (field_pos(&w, "heat_patch").unwrap() - at).length();
+    assert!(d < 100.0, "heat patch at {d} px from the void");
+}
+
+#[test]
+fn lightning_tap_hits_the_target() {
+    let (mut w, p) = spell_world(&["fire", "water"]);
+    let d = dummy(&mut w, 200.0, 0.0);
+    press(&mut w, p, "ultimate");
+    release(&mut w, p, "ultimate");
+    steps(&mut w, 30);
+    assert_eq!(200 - hp(&w, d), 25);
+    assert_eq!(fields_named(&w, "scorch_1"), 1);
+}
+
+#[test]
+fn lightning_on_wet_ground_makes_steam() {
+    let (mut w, p) = spell_world(&["fire", "water"]);
+    cast_at(&mut w, p, "manipulate", 200.0, 360.0);
+    steps(&mut w, 60);
+    assert_eq!(fields_named(&w, "wet_ground"), 1);
+    cast_at(&mut w, p, "ultimate", 200.0, 420.0);
+    steps(&mut w, 40);
+    assert!(fields_named(&w, "steam") > 0, "steam from scorch on wet ground");
+}
+
+#[test]
+fn lightning_on_a_fault_line_makes_magma() {
+    let (mut w, p) = spell_world(&["earth", "fire"]);
+    equip(&mut w, p, "manipulate", "manipulate_placeholder");
+    steps(&mut w, 1);
+    cast_at(&mut w, p, "manipulate", 200.0, 280.0);
+    steps(&mut w, 20); // a fault line lives 45 ticks
+    assert_eq!(fields_named(&w, "fault_line"), 1);
+    let at = field_pos(&w, "fault_line").unwrap() - AT;
+    while current(&w, p).is_some() {
+        steps(&mut w, 1); // Fault's recovery takes no other press
+    }
+    cast_at(&mut w, p, "ultimate", at.x, 420.0);
+    steps(&mut w, 25);
+    assert_eq!(fields_named(&w, "magma_seam"), 1);
+}

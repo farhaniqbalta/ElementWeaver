@@ -13,6 +13,7 @@ const GROUND := preload("res://vfx/water/layers.gd").GROUND
 const STAND_INS := preload("res://vfx/depth_stand_ins.gd")
 const WATER_SHOTS := preload("res://vfx/ranged/water_shots.gd")
 const FUSION := preload("res://vfx/fusion/fusion_fx.gd")
+const SPELLS := preload("res://vfx/spells/spell_fx.gd")
 
 var viewport := SubViewport.new()
 var camera := Camera3D.new()
@@ -26,6 +27,7 @@ var fx: Node3D
 var fields: Node3D = FIELDS.new()
 var water_shots: Node3D # the ranged combo (Water 20), made with the first Water frame
 var fusion: Node3D # the fusions' effects (M6.4f): magma seam, steam, mud trench
+var spells: Node3D # the spells' effects (M6.5b): Void, Water Sphere, Lightning
 var stand_ins: Node3D = STAND_INS.new() # pawns and cover, so effects behind them stay behind
 var earth: Node3D # the Earth effects (earth_fx.gd), when enabled
 var air: Node3D # the Air effects (air_fx.gd), when enabled
@@ -230,6 +232,8 @@ func diagnostics() -> Dictionary:
 			d.dissipating += gone
 			d.live += driver.count() - gone
 	d.live += fields.count() + effect_count()
+	if spells != null:
+		d.live += spells.count()
 	for driver in [water_shots, fusion]:
 		if driver != null:
 			d.dissipating += driver.dissipating()
@@ -262,7 +266,7 @@ static func _nodes(n: Node) -> int:
 ## Renders only while something is live.
 func _set_live() -> void:
 	var water_live: bool = warming or fx != null or fields.count() > 0 or (water_shots != null and water_shots.count() > 0) or (fusion != null and fusion.count() > 0) # fusions draw on the ground
-	var live: bool = water_live or (motion != null and motion.has_airborne()) or (earth != null and earth.count() > 0) or (air != null and air.count() > 0) or (fire != null and fire.count() > 0)
+	var live: bool = water_live or (motion != null and motion.has_airborne()) or (earth != null and earth.count() > 0) or (air != null and air.count() > 0) or (fire != null and fire.count() > 0) or (spells != null and spells.count() > 0)
 	rect.visible = live
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if live else SubViewport.UPDATE_DISABLED
 	if ground_viewport != null:
@@ -299,6 +303,8 @@ func reset() -> void:
 		water_shots.reset()
 	if fusion != null:
 		fusion.reset()
+	if spells != null:
+		spells.reset()
 	if motion != null:
 		motion.free()
 		motion = null
@@ -320,6 +326,18 @@ func enable_fusion(names: Array) -> void:
 	for name in names:
 		fusion.effects[name] = FUSION.EFFECTS[name]
 	viewport.add_child(fusion)
+
+
+func enable_spells() -> void:
+	spells = SPELLS.new()
+	viewport.add_child(spells)
+
+
+## The spells' effects; player: its action and decisions (spawned, ended), from main.
+func show_spells(records: PackedFloat32Array, names: Dictionary, player: Dictionary, enemies: PackedVector2Array,
+		tick: float, raw: float, big: bool) -> void:
+	spells.update(records, names, player, player.spawned, player.ended, enemies, tick, raw, big)
+	_set_live()
 
 
 ## The fusions from the phenomena buffer; player: its Vents (manips).

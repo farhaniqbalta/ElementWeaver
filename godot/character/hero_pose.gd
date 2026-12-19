@@ -10,6 +10,7 @@ extends RefCounted
 const BASE1 := Vector3(0.52, 0.62, 0.2)
 const BASE2 := Vector3(-0.52, 0.66, 0.16)
 const RUN_SPEED := 180.0 # px/s at which the glide lean is full
+const CHARGES := ["water_sphere", "lightning"] # M6.5b: held spells; their level actions (name_N) throw
 const SWAP_TIME := 1.2
 const FLINCH_TIME := 0.25
 
@@ -54,8 +55,13 @@ const SWAP := {"p": [0.0, 0.35, 0.5, 0.8, 1.2],
 
 ## The move an action plays, or "" (none: the idle hover).
 static func move_of(action: String) -> String:
-	if action.begins_with("ult_"):
+	if action.begins_with("ult_") or action == "void":
 		return "ultimate"
+	if action in CHARGES:
+		return "charge"
+	for c in CHARGES:
+		if action.length() == c.length() + 2 and action.begins_with(c + "_") and action.right(1).is_valid_int():
+			return "strike"
 	if action == "air_dodge":
 		return "ride"
 	if action.ends_with("dodge"):
@@ -86,8 +92,10 @@ static func pose(s: Dictionary) -> Dictionary:
 	if float(s.get("swap_age", INF)) < SWAP_TIME: # under any move: its open keys start and end at the swap pose
 		_apply(q, SWAP, s.swap_age)
 	if move != "":
-		var at := _p(s)
-		_apply(q, MOVES[move], at)
+		if move == "charge": # held: the ultimate's raise, however long the hold
+			_apply(q, MOVES.ultimate, 1.0)
+		else:
+			_apply(q, MOVES[move], _p(s))
 		if move == "heavy" and int(s.phase) == 2: # held: the hands keep gathering on the channel's ticks
 			var ct := float(s.get("ct", 0))
 			q.glow += 1.5 * minf(ct / 60.0, 1.0)

@@ -113,6 +113,11 @@ var character_index := -1 # pawn instance drawn as the 3D character this frame, 
 var character_foot := Vector2.ZERO
 # Fire 14-17 lab effects over every Fire move (presentation only); off with --no-fire-vfx.
 var fire_vfx := not ("--no-fire-vfx" in OS.get_cmdline_user_args())
+var spell_vfx := not ("--no-spell-vfx" in OS.get_cmdline_user_args()) # M6.5b: the lab's effects on the spells
+var big_hits := false # Settings: the spells' freezes, impact frames, white flash and zoom (players default on)
+var freeze_left := 0.0 # ticks of hitstop left: the sim is not advanced meanwhile (input is kept, unlike a pause)
+var raw_ticks := 0.0 # real time in ticks, running through a freeze: the effects' impact frames count it
+var screen_pass: ColorRect # the spells' full-screen pass (screen.gdshader), under the HUD
 var water_view: CanvasLayer
 var arena_view: Node # the Arena 04 layer, only on the meadow (default; not with --graybox)
 var pillar_height := PILLAR_HEIGHT # view px; the arena map's ruin columns are taller
@@ -123,6 +128,7 @@ var crest_hidden := false # tide_crest placeholder hidden while the Water 08 bre
 const WATER_VFX_FIELDS := ["spring_pool", "rain_pool", "flood_water", "torrent", "wake", "ski_pool", "water_bolt", "water_shot", "water_shot_big", "water_shot_burst", "steam", "wet_ground", "mud_trench"]
 const EARTH_VFX_FIELDS := ["stone_bastion", "fault_line", "cataclysm", "crater", "monument", "monument_wall", "earth_shot", "earth_shot_big", "earth_shot_burst", "magma_seam", "mud_trench"]
 const FIRE_VFX_FIELDS := ["fire_wave", "heat_patch", "ember_patch", "flame_rampart", "inferno_front", "fire_shot", "fire_shot_big", "fire_shot_burst", "magma_seam", "steam", "wet_ground"] # M6.4f: a fusion shows when either element's effects are on
+const SPELL_VFX_FIELDS := ["void", "water_sphere_fly_1", "water_sphere_fly_2", "water_sphere_fly_3", "lightning_fly_1", "lightning_fly_2", "lightning_fly_3", "scorch_1", "scorch_2", "scorch_3"]
 const AIR_VFX_FIELDS := ["cyclone", "tempest", "heaven_breath", "air_shot", "air_shot_big", "air_shot_burst"] # gale_column keeps its shape: Carry can move it off A03's column
 var water_chain = preload("res://vfx/water/water_chain.gd").new()
 var water_tick_frac := 0.0
@@ -164,6 +170,7 @@ var carrier_elements := {} # archetype index -> element its orb carries
 var last_ints := PackedInt32Array()
 var last_floats := PackedFloat32Array()
 var shake_button: Button
+var big_button: Button
 var simple_button: Button # M6.4e: one attack button (on), or Strike, Ranged and Heavy (off)
 var pair_button: Button
 # Sandbox/testing pair choice (M5b six-pair check); applies on restart.
@@ -312,7 +319,7 @@ func _ready() -> void:
 		add_child(character_view) # under the effects layer, over the 2D world
 		if enemy_model:
 			character_view.enemies.set_archetypes(archetype_names)
-	if water_vfx or earth_vfx or air_vfx or fire_vfx:
+	if water_vfx or earth_vfx or air_vfx or fire_vfx or spell_vfx:
 		water_view = preload("res://vfx/water/water_view.gd").new()
 		add_child(water_view) # before the UI layer: drawn under the HUD
 		if water_vfx:
@@ -324,10 +331,21 @@ func _ready() -> void:
 		if fire_vfx:
 			water_view.enable_fire()
 		water_view.enable_fusion(water_view.FUSION.EFFECTS.keys().filter(_vfx_hides))
+		if spell_vfx:
+			water_view.enable_spells()
 	if ARENA_ON:
 		arena_view = ARENA_VIEW.new()
 		add_child(arena_view)
 		arena_view.mount(self)
+	var screen_layer := CanvasLayer.new() # over the world and the overlay, under the HUD (tree order)
+	add_child(screen_layer)
+	screen_pass = ColorRect.new()
+	screen_pass.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	screen_pass.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	screen_pass.material = ShaderMaterial.new()
+	screen_pass.material.shader = preload("res://vfx/spells/screen.gdshader")
+	screen_pass.visible = false
+	screen_layer.add_child(screen_pass)
 	_build_ui()
 	var names := PackedStringArray()
 	for i in sim.slot_count():
@@ -360,6 +378,9 @@ func _ready() -> void:
 	_update_shake_button()
 	# A test script (-s) starts from the default, whatever this machine has saved.
 	set_simple(get_tree().get_script() != null or _load_setting("simple_attack", 1.0) > 0.0)
+	# Test scripts start with Big hits off, so a cast's freeze never shifts their timing; freeze tests turn it on.
+	big_hits = get_tree().get_script() == null and _load_setting("big_hits", 1.0) > 0.0
+	_update_big_button()
 
 	var args := OS.get_cmdline_user_args()
 	var first := fixtures[0] if not fixtures.is_empty() else ""
@@ -424,6 +445,7 @@ func _build_ui() -> void:
 	settings_box.visible = false
 	top.add_child(settings_box)
 	shake_button = _button(settings_box, "Shake", _cycle_shake)
+	big_button = _button(settings_box, "Big hits: on", _toggle_big_hits)
 	simple_button = _button(settings_box, "Simple: on", _toggle_simple)
 	dev_button = _button(settings_box, "Dev tools: off", func() -> void: _set_dev_tools(not dev_box.visible, true))
 	var box := dev_box # wraps: the dev toolbar is wider than the screen
@@ -697,6 +719,14 @@ func _update_water(delta: float, events := PackedInt32Array()) -> void:
 	water_view.show_fusion(feedback.fields, field_names, player, tick)
 	feedback.trauma = minf(1.0, feedback.trauma + water_view.fusion.shake) # feedback scales by the Shake setting
 	water_view.fusion.shake = 0.0
+	if water_view.spells != null:
+		var spells: Node3D = water_view.spells
+		water_view.show_spells(feedback.fields, field_names, player, _enemy_positions(), tick, raw_ticks, big_hits)
+		feedback.trauma = clampf(spells.shake, feedback.trauma, 1.0) # a level, held while the effect wants it
+		spells.shake = 0.0
+		if big_hits:
+			freeze_left = maxf(freeze_left, spells.freeze)
+		_show_screen(spells.screen)
 	if water_view.raised_live():
 		water_view.show_pawns(pawn_buffer, MM_STRIDE, lifted, lift, character_index)
 		water_view.show_character(character_view.viewport.get_texture() if character_index >= 0 else null, character_foot)
@@ -730,6 +760,34 @@ func _add_decisions(player: Dictionary, events: PackedInt32Array) -> void:
 
 ## Spell buttons show the equipped spell; a charge spell presses on touch-down (held to charge,
 ## cast on lift), any other fires on lift with the drag aim. A gesture changes only between touches.
+func _enemy_positions() -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in last_ints.size() / INT_STRIDE:
+		if last_ints[i * INT_STRIDE + 3] != 0: # team 0 is the player's
+			out.append(Vector2(last_floats[i * FLOAT_STRIDE], last_floats[i * FLOAT_STRIDE + 1]))
+	return out
+
+
+## The spells' screen numbers to the full-screen pass, which only draws when they are not at rest; the
+## zoom moves the camera (Big hits only).
+func _show_screen(screen: Dictionary) -> void:
+	var rest: Dictionary = water_view.SPELLS.BASE.NEUTRAL
+	var on := false
+	for k in screen:
+		if k != "zoom" and screen[k] != rest[k]:
+			on = true
+			break
+	screen_pass.visible = on
+	if on:
+		var mat: ShaderMaterial = screen_pass.material
+		var size := get_viewport_rect().size
+		mat.set_shader_parameter("aspect", size.x / size.y)
+		for k in screen:
+			if k != "zoom":
+				mat.set_shader_parameter(k, screen[k])
+	camera.zoom = Vector2(1.2, 1.2) / (screen.zoom if big_hits else 1.0)
+
+
 func _update_spell_buttons() -> void:
 	var labels := PackedStringArray()
 	labels.resize(sim.slot_count())
@@ -805,7 +863,7 @@ func _set_field_styles() -> void:
 
 ## An effect draws this field in place of its 2D placeholder.
 func _vfx_hides(name: String) -> bool:
-	return (water_vfx and name in WATER_VFX_FIELDS) or (earth_vfx and name in EARTH_VFX_FIELDS) or (air_vfx and name in AIR_VFX_FIELDS) or (fire_vfx and name in FIRE_VFX_FIELDS)
+	return (spell_vfx and name in SPELL_VFX_FIELDS) or (water_vfx and name in WATER_VFX_FIELDS) or (earth_vfx and name in EARTH_VFX_FIELDS) or (air_vfx and name in AIR_VFX_FIELDS) or (fire_vfx and name in FIRE_VFX_FIELDS)
 
 
 ## Manipulate source selection comparison (applies by restarting the current setup).
@@ -830,6 +888,17 @@ func _update_shake_button() -> void:
 	if shake_button:
 		var s: float = feedback.shake_scale
 		shake_button.text = "Shake: off" if s <= 0.0 else "Shake: %d%%" % int(round(s * 100.0))
+
+
+func _toggle_big_hits() -> void:
+	big_hits = not big_hits
+	_save_setting("big_hits", 1.0 if big_hits else 0.0)
+	_update_big_button()
+
+
+func _update_big_button() -> void:
+	if big_button:
+		big_button.text = "Big hits: on" if big_hits else "Big hits: off"
 
 
 func _toggle_simple() -> void:
@@ -913,9 +982,12 @@ func _after_world_change() -> void:
 	hero_swap_at = -1.0
 	hero_hit_at = -1.0
 	hero_clock = -1.0
+	freeze_left = 0.0
 	if water_view != null: # the new world's tick restarts at 0: no effect may carry over
 		water_chain = preload("res://vfx/water/water_chain.gd").new()
 		water_view.reset()
+		if water_view.spells != null:
+			_show_screen(water_view.SPELLS.BASE.NEUTRAL)
 		player_serial = -1
 		if crest_hidden:
 			crest_hidden = false
@@ -1024,7 +1096,13 @@ func _process(delta: float) -> void:
 		input = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 	if mode != "bench":
 		sim.submit_move(pad.ground_vector(input))
-	last_ticks = sim.advance(delta)
+	raw_ticks += delta * 60.0
+	var frozen := freeze_left > 0.0
+	if frozen: # hitstop: the game's clock holds; input queues and applies on the next tick
+		freeze_left = maxf(0.0, freeze_left - delta * 60.0)
+		last_ticks = 0
+	else:
+		last_ticks = sim.advance(delta)
 	sim_usec = sim.last_step_usec()
 	var events: PackedInt32Array = sim.drain_events()
 	event_count += events.size() / EVENT_STRIDE
@@ -1065,7 +1143,8 @@ func _process(delta: float) -> void:
 	if arena_view != null and arena_view.active:
 		camera.force_update_scroll()
 		arena_view.sync_camera(get_viewport().get_canvas_transform() * transform, get_viewport_rect().size, get_window().size)
-	water_tick_frac = clampf(water_tick_frac + delta * 60.0 - last_ticks, 0.0, 0.999) # the bridge clock's sub-tick position, mirrored
+	if not frozen:
+		water_tick_frac = clampf(water_tick_frac + delta * 60.0 - last_ticks, 0.0, 0.999) # the bridge clock's sub-tick position, mirrored
 	var tc := Time.get_ticks_usec()
 	_update_character(events)
 	character_usec = Time.get_ticks_usec() - tc

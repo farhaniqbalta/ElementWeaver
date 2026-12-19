@@ -57,6 +57,17 @@ func _initialize() -> void:
 	_expect(ult.h1.y > 0.85 and ult.h2.y > 0.85, "ultimate windup raises the hands")
 	_expect(P.pose(_s("earth_dodge", 2, 14)).lean > 15.0, "a dodge leans hard")
 	_expect(P.pose(_s("air_dodge", 2, 10, 30)).lean > 15.0, "the air ride holds its lean")
+	# M6.5b spells: Void raises as an ultimate; a charge holds the raise however long; its release throws forward
+	_expect(P.move_of("void") == "ultimate" and P.pose(_s("void", 1, 10)).h1.y > 0.85, "Void raises the hands")
+	for charge in ["water_sphere", "lightning"]:
+		_expect(P.move_of(charge) == "charge", "%s is a charge (got %s)" % [charge, P.move_of(charge)])
+		var held: Dictionary = P.pose(_s(charge, 2, 60, 60))
+		_expect(held.h1.y > 0.85 and held.h2.y > 0.85, "%s holds the hands raised" % charge)
+		for ph in [1, 2, 3]:
+			_expect(P.pose(_s(charge, ph, 500, 500)) == held, "%s phase %d at 500 ticks is the pose at 60 (held)" % [charge, ph])
+		for lv in [1, 2, 3]:
+			_expect(P.move_of("%s_%d" % [charge, lv]) == "strike", "%s_%d throws forward" % [charge, lv])
+	_expect(P.move_of("water_sphere_fly_1") == "", "a spell's field name has no move")
 	var cast: Dictionary = P.pose(_s("water_surge", 2, 13))
 	_expect(absf(cast.twist) > 10.0, "a cast sweeps across the body")
 

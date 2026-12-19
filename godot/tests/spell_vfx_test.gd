@@ -24,6 +24,9 @@ extends SceneTree
 ##    buffer (kept drawing while it lives); the burning sky on the spell screen layer; it ends AFTER ticks later.
 ## 7. Star Pillar (Fire 24, look B): the star forms in the palms before the field; it drifts out to the field (not the
 ##    aim) and touches down at HIT; the pillar erupts at 192 with a 6-tick freeze, burns 120 ticks, then lifts away.
+## 8. Pressure Beam (Water 23): the ball charges over the caster and follows it; at the ignition (92) the line is fixed
+##    from where the caster stood through the field, and stays when the caster walks off; freezes 5 then 12 (the
+##    detonation, with impact frames), Big hits only; it ends AFTER ticks after the detonation.
 
 const DRIVER := preload("res://vfx/spells/spell_fx.gd")
 const STUB := preload("res://tests/spell_stub.gd")
@@ -35,6 +38,7 @@ const JAVELIN := preload("res://vfx/spells/javelin.gd")
 const ZERO := preload("res://vfx/spells/zero.gd")
 const METEOR := preload("res://vfx/spells/meteor.gd")
 const PILLAR := preload("res://vfx/spells/pillar.gd")
+const BEAM := preload("res://vfx/spells/beam.gd")
 var ok := true
 var done := 0 # checks that ran to their end: a script error only leaves its function
 
@@ -48,7 +52,8 @@ func _initialize() -> void:
 	_check_zero()
 	_check_meteor()
 	_check_pillar()
-	_expect(done == 7, "every check ran (%d)" % done)
+	_check_beam()
+	_expect(done == 8, "every check ran (%d)" % done)
 	print("SPELL VFX %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -554,6 +559,60 @@ func _check_pillar() -> void:
 	_expect(fx.finished(), "it ends AFTER ticks after the pillar")
 	fx.free()
 	flame.free()
+	host.free()
+	view.free()
+	done += 1
+
+
+## Pressure Beam at effect tick t, the caster at `caster`; its line field spawns at 92 at `centre`.
+static func _beam_s(t: float, raw: float, caster: Vector2, centre: Vector2, big := true) -> Dictionary:
+	var field := {} if t < 92.0 else {"pos": centre, "age": t - 92.0, "remaining": maxf(217.0 - t, 0.0)}
+	return {"tick": 1000.0 + t, "raw": raw, "caster": caster, "aim": Vector2.RIGHT, "aim_point": centre,
+		"action": "pressure_beam" if t < 142.0 else "", "t": t if t < 142.0 else 0.0, "level": 0, "field": field,
+		"field_gone": 1217.0 if t >= 217.0 else -1.0, "enemies": PackedVector2Array(), "big": big}
+
+
+func _check_beam() -> void:
+	var view := _stage()
+	var host := CanvasLayer.new()
+	host.add_to_group("spell_screen")
+	root.add_child(host)
+	var fx: Node3D = BEAM.new()
+	view.add_child(fx)
+	var dir := Vector2(0.6, 0.8)
+	var stood := Vector2(100, 50)
+	var centre := stood + dir * 307.0
+	fx.update(_beam_s(40.0, 40.0, Vector2(80, 50), centre))
+	fx.update(_beam_s(60.0, 60.0, stood, centre))
+	_expect(fx.orb_radius(60.0) > 0.1 and fx.position.is_equal_approx(Vector3(stood.x, 0, stood.y) / 64.0), "the ball charges over the caster, following it")
+	_expect(not fx._floor_node.visible and fx.ground, "no trail on the floor before the ignition")
+	fx.update(_beam_s(91.5, 91.5, stood, centre))
+	_expect(fx.freeze == 0.0, "no freeze before the ignition")
+	fx.update(_beam_s(92.0, 92.0, stood, centre))
+	_expect(fx.freeze == 5.0, "a 5-tick freeze at the ignition (%s)" % fx.freeze)
+	var start: Vector3 = fx.to_global(fx.trail(0.0))
+	var want := Vector3(stood.x, 0, stood.y) / 64.0 + Vector3(dir.x, 0, dir.y) * 0.9
+	_expect(start.is_equal_approx(want), "the line starts in front of where the caster stood, down the aim (%s, %s)" % [start, want])
+	fx.update(_beam_s(110.0, 115.0, Vector2(400, 400), centre))
+	_expect(fx.to_global(fx.trail(0.0)).is_equal_approx(want) and fx._floor_node.visible, "the line stays when the caster walks off")
+	fx.update(_beam_s(187.5, 192.5, Vector2(400, 400), centre))
+	_expect(fx.freeze == 0.0, "no freeze before the detonation")
+	fx.update(_beam_s(188.0, 193.0, Vector2(400, 400), centre))
+	_expect(fx.freeze == 12.0 and fx._post.get_shader_parameter("impact") == 1.0, "a 12-tick freeze and an impact frame at the detonation (%s)" % fx.freeze)
+	fx.update(_beam_s(188.0, 194.0, Vector2(400, 400), centre))
+	_expect(fx.freeze == 0.0, "the freeze asked once")
+	fx.update(_beam_s(357.0, 374.0, Vector2(400, 400), centre))
+	_expect(not fx.finished(), "the aftermath plays")
+	fx.update(_beam_s(358.0, 375.0, Vector2(400, 400), centre))
+	_expect(fx.finished(), "it ends AFTER ticks after the detonation")
+	fx.free()
+	fx = BEAM.new()
+	view.add_child(fx)
+	fx.update(_beam_s(92.0, 92.0, stood, centre, false))
+	var first: float = fx.freeze
+	fx.update(_beam_s(188.0, 188.0, stood, centre, false))
+	_expect(first == 0.0 and fx.freeze == 0.0 and fx._post.get_shader_parameter("impact") == 0.0, "Big hits off: no freezes, no impact frame")
+	fx.free()
 	host.free()
 	view.free()
 	done += 1

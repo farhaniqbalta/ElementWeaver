@@ -7,6 +7,8 @@ extends SceneTree
 ## holds the game 10 ticks at its clap. Water Sphere charged to Lv 3 through the pad flies to its field, holds the
 ## game 8 ticks at the landing and leaves real wet ground. Lightning held to Lv 3 strikes its field, cuts to an
 ## inverted impact frame and holds the game 12 ticks.
+## M6.5d: Absolute Zero by play: its effect is Ice 01's; an enemy in reach stops where the ice reaches it and stays
+## put through the shatter and the snow; the jellies turn snow white under it.
 
 const STUB := preload("res://tests/spell_stub.gd")
 
@@ -27,7 +29,8 @@ func _initialize() -> void:
 	await _check_void()
 	await _check_sphere()
 	await _check_lightning()
-	_expect(done == 4, "every check ran (%d)" % done)
+	await _check_absolute_zero()
+	_expect(done == 5, "every check ran (%d)" % done)
 	print("SPELL MAIN %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -182,6 +185,41 @@ func _check_lightning() -> void:
 	_expect(_has_field("scorch_3") and main._vfx_hides("scorch_3"), "the game's scorch is there, under the javelin's own")
 	main.big_hits = false
 	done += 1
+
+
+func _check_absolute_zero() -> void:
+	main._stop()
+	await _frames(3)
+	main.big_hits = false
+	var spells = main.water_view.spells
+	spells.effects = spells.EFFECTS
+	main._equip(0, "absolute_zero", false)
+	var at: Vector2 = main.sim.player_position() + Vector2(300, 0)
+	main.sim.call("debug_spawn", "swarm", at)
+	await _frames(2)
+	var control := Array(main.pad.slot_names).find("control")
+	main.sim.submit_slot_press(control, Vector2.RIGHT)
+	await _frames(2)
+	main.sim.submit_slot_release(control)
+	await _frames(44 + 30) # the slam, then the front passes 300 px (about 16 ticks)
+	if not _expect(spells.count() == 1, "casting Absolute Zero makes its effect (%d)" % spells.count()):
+		return
+	_expect(spells.live[0].fx.get_script().resource_path == "res://vfx/spells/zero.gd", "the effect is Ice 01's")
+	var held: Vector2 = _nearest(at)
+	await _frames(200) # through the shatter (lab tick 144) into the snow
+	_expect(_nearest(at).distance_to(held) < 0.5, "the enemy stays where the ice caught it (%s -> %s)" % [held, _nearest(at)])
+	var snow: float = main.character_view.enemies.layers.values()[0].mat.get_shader_parameter("snow") if main.character_view != null else 1.0
+	_expect(spells.snow > 0.8 and snow > 0.8, "the enemies turn snow white (%s, %s)" % [spells.snow, snow])
+	main._equip(0, "void", false)
+	done += 1
+
+
+func _nearest(to: Vector2) -> Vector2:
+	var best := Vector2.INF
+	for e in main._enemy_positions():
+		if e.distance_to(to) < best.distance_to(to):
+			best = e
+	return best
 
 
 func _has_field(name: String) -> bool:

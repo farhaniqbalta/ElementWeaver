@@ -11,6 +11,7 @@ const EFFECTS := { # spell (its first action) -> effect script
 	"void": preload("res://vfx/spells/void.gd"),
 	"water_sphere": preload("res://vfx/spells/sphere.gd"),
 	"lightning": preload("res://vfx/spells/javelin.gd"),
+	"absolute_zero": preload("res://vfx/spells/zero.gd"), # M6.5d
 }
 const LENS := ["centre", "core", "lens", "pinch", "reach", "rim", "heat", "ring", "ring_amp"] # from one effect
 const POST := ["focus", "tint", "lines", "clear", "seed", "vignette"]
@@ -18,6 +19,7 @@ const POST := ["focus", "tint", "lines", "clear", "seed", "vignette"]
 var effects: Dictionary = EFFECTS # tests swap in a recorder
 var shake := 0.0 # the strongest trauma level the effects want this frame
 var freeze := 0.0 # ticks: the longest hitstop asked this frame
+var snow := 0.0 # M6.5d: the most any effect turns the enemies snow white
 var screen := BASE.NEUTRAL.duplicate()
 var cost := 0 # µs the last update took
 ## Each: {fx, spell, serials (serial -> true), level, key (Vector2i, or null), field, gone, cancelled}
@@ -40,6 +42,7 @@ func update(records: PackedFloat32Array, names: Dictionary, player: Dictionary, 
 				if r >= 0 and String(names.get(int(records[r + 2]), "")).begins_with(e.spell):
 					e.key = key
 	freeze = 0.0
+	snow = 0.0
 	screen = BASE.NEUTRAL.duplicate()
 	var lens_best := 0.0
 	var post_best := 0.0
@@ -70,6 +73,7 @@ func update(records: PackedFloat32Array, names: Dictionary, player: Dictionary, 
 		e.fx.shake = 0.0
 		freeze = maxf(freeze, e.fx.freeze)
 		e.fx.freeze = 0.0
+		snow = maxf(snow, e.fx.snow)
 		var sc: Dictionary = e.fx.screen
 		for k in ["dark", "p_dark", "split", "p_split", "flash", "impact"]:
 			screen[k] = maxf(screen[k], sc[k])
@@ -126,6 +130,11 @@ static func _find(records: PackedFloat32Array, key: Vector2i) -> int:
 	return -1
 
 
+## M6.5d: an effect draws on the ground layer.
+func grounded() -> bool:
+	return live.any(func(e): return e.fx.ground)
+
+
 func count() -> int:
 	return live.size()
 
@@ -136,4 +145,5 @@ func reset() -> void:
 	live.clear()
 	shake = 0.0
 	freeze = 0.0
+	snow = 0.0
 	screen = BASE.NEUTRAL.duplicate()

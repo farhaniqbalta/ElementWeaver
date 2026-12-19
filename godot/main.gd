@@ -354,6 +354,7 @@ func _ready() -> void:
 	screen_pass.material.shader = preload("res://vfx/spells/screen.gdshader")
 	screen_pass.visible = false
 	screen_layer.add_child(screen_pass)
+	screen_layer.add_to_group("spell_screen") # M6.5d: Absolute Zero's frozen pane draws here too
 	_build_ui()
 	var names := PackedStringArray()
 	for i in sim.slot_count():
@@ -786,6 +787,8 @@ func _update_water(delta: float, events := PackedInt32Array()) -> void:
 		if big_hits:
 			freeze_left = maxf(freeze_left, spells.freeze)
 		_show_screen(spells.screen)
+		if character_view != null and character_view.enemies != null:
+			character_view.enemies.set_snow(spells.snow) # M6.5d: Absolute Zero's snow
 	if water_view.raised_live():
 		water_view.show_pawns(pawn_buffer, MM_STRIDE, lifted, lift, character_index)
 		water_view.show_character(character_view.viewport.get_texture() if character_index >= 0 else null, character_foot)

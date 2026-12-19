@@ -15,6 +15,10 @@ extends SceneTree
 ##    hold) to the lab's lengths; it strikes where its fly field is, with a ground bolt to each enemy inside the
 ##    strike radius; freezes 3 / 5 / 12 (Big hits), impact frames at Lv 3 only; ends AFTER ticks later. With a
 ##    Void at once, the driver keeps the darkest of each and the longest freeze.
+## 5. Absolute Zero (Ice 01, M6.5d): the cast draws before the field (dust, no pane); from the slam the front runs as
+##    the lab's (the core's hold curve) and a shell grows on each enemy it reaches, none beyond; the frozen pane
+##    and its pieces on the spell screen layer; one 6-tick freeze at the shatter (Big hits), then the snow (the
+##    enemies turn white) and the thaw; it stays at the field when the caster walks off; it ends after the thaw.
 
 const DRIVER := preload("res://vfx/spells/spell_fx.gd")
 const STUB := preload("res://tests/spell_stub.gd")
@@ -23,6 +27,7 @@ const NAMES := {0: "void", 1: "water_sphere_fly_2", 2: "wet_ground"}
 const VOID := preload("res://vfx/spells/void.gd")
 const SPHERE := preload("res://vfx/spells/sphere.gd")
 const JAVELIN := preload("res://vfx/spells/javelin.gd")
+const ZERO := preload("res://vfx/spells/zero.gd")
 var ok := true
 var done := 0 # checks that ran to their end: a script error only leaves its function
 
@@ -33,7 +38,8 @@ func _initialize() -> void:
 	_check_void()
 	_check_sphere()
 	_check_javelin()
-	_expect(done == 4, "every check ran (%d)" % done)
+	_check_zero()
+	_expect(done == 5, "every check ran (%d)" % done)
 	print("SPELL VFX %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -387,4 +393,63 @@ func _check_javelin() -> void:
 	var bolt_dark: float = d.live[1].fx.screen.p_dark
 	_expect(void_dark > 0.5 and bolt_dark > 0.1 and is_equal_approx(d.screen.dark, void_dark) and is_equal_approx(d.screen.p_dark, bolt_dark), "both darken the frame (%s, %s)" % [d.screen.dark, d.screen.p_dark])
 	d.free()
+	done += 1
+
+
+## Absolute Zero at effect tick t (lab ticks from the cast; the field spawns at the slam, 44), the caster at `caster`.
+static func _zero_s(t: float, raw: float, enemies: PackedVector2Array, caster := Vector2.ZERO, big := true) -> Dictionary:
+	var field := {} if t < 44.0 else {"pos": Vector2.ZERO, "age": t - 44.0, "remaining": maxf(444.0 - t, 0.0)}
+	return {"tick": 1000.0 + t, "raw": raw, "caster": caster, "aim": Vector2.RIGHT, "action": "absolute_zero" if t < 64.0 else "",
+		"t": t if t < 64.0 else 0.0, "level": 0, "field": field, "field_gone": 1444.0 if t >= 444.0 else -1.0, "enemies": enemies, "big": big}
+
+
+func _check_zero() -> void:
+	var view := _stage()
+	var host := CanvasLayer.new() # main's spell screen layer
+	host.add_to_group("spell_screen")
+	root.add_child(host)
+	var fx: Node3D = ZERO.new()
+	view.add_child(fx)
+	_expect(fx.ground, "it draws on the ground layer")
+	# two enemies toward +x (3 m and 9 m), one past the reach (25 m)
+	var crowd := PackedVector2Array([Vector2(192, 0), Vector2(576, 0), Vector2(1600, 0)])
+	fx.update(_zero_s(20.0, 20.0, crowd))
+	_expect(fx.visible and fx._held.is_empty() and fx._shells.is_empty(), "the cast: nothing frozen yet")
+	_expect(is_equal_approx(fx.CROWD.x, 6.0), "turned toward the crowd in reach, the centroid at 6 m (%s)" % fx.CROWD)
+	# the front as the lab's (and the core's hold): 0.3 + 20 (a / 50)^1.3 m
+	_expect(is_equal_approx(fx.front(10.0), 0.3 + 20.0 * pow(0.2, 1.3)) and is_equal_approx(fx.front(50.0), 20.3), "the lab's front")
+	fx.update(_zero_s(44.0 + 18.0, 62.0, crowd)) # front 7.0 m: the 3 m enemy is held, the 9 m one not yet
+	_expect(fx._held.size() == 1, "one shell at a = 18 (%d)" % fx._held.size())
+	fx.update(_zero_s(44.0 + 40.0, 84.0, crowd)) # front 15.6 m
+	_expect(fx._held.size() == 2 and fx._shells.size() == 2 and fx._shells[1].visible, "both in reach held, none past it (%d)" % fx._held.size())
+	_expect(fx._pieces.size() > 20 and fx._cover.visible, "the frozen pane and its pieces on the spell screen layer (%d)" % fx._pieces.size())
+	_expect(fx.screen.zoom != 1.0 and fx.shake > 0.0, "the camera moves (%s, %s)" % [fx.screen.zoom, fx.shake])
+	# the caster walks off: the ice stays at the field
+	fx.update(_zero_s(100.0, 100.0, crowd, Vector2(-400, 0)))
+	_expect(fx.position.is_equal_approx(Vector3.ZERO), "it stays at the field (%s)" % fx.position)
+	fx.update(_zero_s(143.5, 143.5, crowd))
+	_expect(fx.freeze == 0.0, "no freeze before the shatter")
+	fx.update(_zero_s(144.0, 144.0, crowd))
+	_expect(fx.freeze == 6.0, "one 6-tick freeze at the shatter (%s)" % fx.freeze)
+	fx.update(_zero_s(144.0, 145.0, crowd))
+	_expect(fx.freeze == 0.0 and fx._post.get_shader_parameter("impact") == 1.0, "the impact frame, asked once")
+	_expect(not fx._shells[0].visible, "the shells burst")
+	fx.update(_zero_s(300.0, 306.0, crowd))
+	_expect(fx.snow > 0.9 and fx._pieces.all(func(p): return not p.visible), "under the snow, the pane gone (%s)" % fx.snow)
+	fx.update(_zero_s(520.0, 526.0, crowd))
+	_expect(fx.snow < 0.1 and not fx.finished(), "the thaw: the world comes back")
+	fx.update(_zero_s(565.0, 571.0, crowd))
+	_expect(fx.finished(), "it ends after the thaw")
+	fx.free()
+	# Big hits off: no freeze, impact frames or flash
+	fx = ZERO.new()
+	view.add_child(fx)
+	fx.update(_zero_s(20.0, 20.0, crowd, Vector2.ZERO, false))
+	fx.update(_zero_s(144.0, 144.0, crowd, Vector2.ZERO, false))
+	fx.update(_zero_s(144.0, 145.0, crowd, Vector2.ZERO, false))
+	_expect(fx.freeze == 0.0 and fx._post.get_shader_parameter("impact") == 0.0 and fx._post.get_shader_parameter("flash") == 0.0, "Big hits off: no freeze, impact frame or flash")
+	fx.free()
+	_expect(host.get_children().all(func(c): return c.is_queued_for_deletion()), "the pane and its pieces go with the effect")
+	host.free()
+	view.free()
 	done += 1

@@ -27,6 +27,8 @@ var shake := 0.0 # the camera trauma this effect wants now (0-1): main raises tr
 var freeze := 0.0 # game ticks of hitstop asked for this frame (only when s.big)
 var screen := NEUTRAL.duplicate()
 var spent := 0 # µs its last frame took, measured by the driver
+var snow := 0.0 # M6.5d: how far the enemies are turned snow white (0-1; the driver passes the most to the jellies)
+var ground := false # M6.5d: it draws on the ground layer (under the actors), which then renders while it lives
 
 
 func update(_s: Dictionary) -> void:

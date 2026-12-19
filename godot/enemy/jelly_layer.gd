@@ -43,6 +43,7 @@ var kind_of := {} # archetype index -> kind name, from set_archetypes
 var layers := {} # variant -> {mm, mat, smm, smat, dmm, dmat, next}
 var motes := MultiMesh.new()
 var mote_mat := ShaderMaterial.new()
+var _snow := 0.0
 var _next_mote := 0
 var _last := {} # entity key -> its row in the previous frame's snapshot (kept below), for deaths
 var _last_ints := PackedInt32Array()
@@ -104,6 +105,15 @@ func _multimesh(mesh: Mesh, count: int, mat: ShaderMaterial) -> MultiMesh:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	return mm
+
+
+## M6.5d: how far the bodies are turned snow white (Absolute Zero's snow; 0 = as drawn).
+func set_snow(k: float) -> void:
+	if k == _snow:
+		return
+	_snow = k
+	for v in layers:
+		layers[v].mat.set_shader_parameter("snow", k)
 
 
 func _add_layer(variant: String, mesh: Mesh, params: Dictionary) -> void:

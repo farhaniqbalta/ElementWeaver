@@ -727,6 +727,27 @@ impl Sim {
         true
     }
 
+    /// A spell's card in the dev Spell book (M6.5c): {aim: "point"|"enemy"|"movement",
+    /// cooldown (ticks), charge (held, cast on release)}. Empty for an unknown action.
+    #[func]
+    fn spell_info(&self, name: GString) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(def) = self.pack.action(&name.to_string()).and_then(|id| self.pack.action_def(id)) else {
+            return d;
+        };
+        d.set(
+            "aim",
+            match def.aim {
+                game_core::action::AimMode::Enemy => "enemy",
+                game_core::action::AimMode::Point => "point",
+                game_core::action::AimMode::Movement => "movement",
+            },
+        );
+        d.set("cooldown", def.cooldown as i64);
+        d.set("charge", def.charge.is_some());
+        d
+    }
+
     /// Whether the player's action on `slot` is a charge (held to power up, cast on
     /// release), so the pad can press on touch-down.
     #[func]

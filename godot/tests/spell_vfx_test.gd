@@ -3,11 +3,16 @@ extends SceneTree
 ## 1. Driver: one effect per cast, keyed by the action serial; a charge's level action joins its cast;
 ##    the landing field is the one its cast's action spawned; a charge that ends with no cast is
 ##    cancelled and goes when finished; freezes and screens combine; reset clears everything.
+## 2. Void (Air 12): nothing before its field; the void draws, darkens and bends the frame where the field
+##    is; the wind is as dense as the lab's; at the clap (its field's end) one 10-tick freeze with the lab's
+##    impact frames counted on the raw clock, then the flash and the refraction ring; Big hits off: no
+##    freeze, impact frames, flash or zoom; it ends AFTER ticks after the clap.
 
 const DRIVER := preload("res://vfx/spells/spell_fx.gd")
 const STUB := preload("res://tests/spell_stub.gd")
 const NEUTRAL: Dictionary = preload("res://vfx/spells/spell_effect.gd").NEUTRAL
 const NAMES := {0: "void", 1: "water_sphere_fly_2", 2: "wet_ground"}
+const VOID := preload("res://vfx/spells/void.gd")
 var ok := true
 var done := 0 # checks that ran to their end: a script error only leaves its function
 
@@ -15,7 +20,8 @@ var done := 0 # checks that ran to their end: a script error only leaves its fun
 func _initialize() -> void:
 	await process_frame
 	_check_driver()
-	_expect(done == 1, "every check ran (%d)" % done)
+	_check_void()
+	_expect(done == 2, "every check ran (%d)" % done)
 	print("SPELL VFX %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -105,4 +111,95 @@ func _check_driver() -> void:
 	d.reset()
 	_expect(d.count() == 0 and d.freeze == 0.0 and d.shake == 0.0 and d.screen == NEUTRAL, "reset clears spells and screen")
 	d.free()
+	done += 1
+
+
+## A viewport with the game's overlay camera (looking down, 64 px a unit), for screen positions.
+func _stage() -> SubViewport:
+	var view := SubViewport.new()
+	view.size = Vector2i(1000, 1000)
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = 1000.0 / 64.0
+	cam.rotation.x = -PI / 2.0
+	cam.position = Vector3(0, 20, 0)
+	view.add_child(cam)
+	root.add_child(view)
+	cam.current = true
+	return view
+
+
+static func _void_s(age: float, gone: float, raw: float, big := true, pos := Vector2.ZERO) -> Dictionary:
+	var field := {} if age < 0.0 else {"pos": pos, "age": age, "remaining": maxf(186.0 - age, 0.0)}
+	return {"tick": 1000.0 + age, "raw": raw, "caster": pos - Vector2(300, 0), "aim": Vector2.RIGHT,
+		"action": "void" if age < 15.0 else "", "t": 26.0 + age if age < 15.0 else 0.0, "level": 0, "field": field,
+		"field_gone": gone, "enemies": PackedVector2Array(), "big": big}
+
+
+func _check_void() -> void:
+	var view := _stage()
+	var fx: Node3D = VOID.new()
+	view.add_child(fx)
+	var cast := _void_s(-1.0, -1.0, 10.0)
+	cast.action = "void"
+	cast.t = 10.0
+	fx.update(cast)
+	_expect(fx.screen.core == 0.0 and fx.freeze == 0.0 and fx.strokes == 0, "nothing before the field")
+	fx.update(_void_s(74.0, -1.0, 100.0)) # lab tick 100
+	_expect(fx.screen.core > 0.0 and fx.screen.dark > 0.6 and fx.screen.pinch > 0.2, "the void draws and darkens: %s" % fx.screen)
+	_expect(fx._lines.size() == 506, "the lab's 506 wind lines are planned (%d)" % fx._lines.size())
+	_expect(fx.shake > 0.2 and fx.screen.zoom < 1.0, "the camera rumbles and creeps in (%s, %s)" % [fx.shake, fx.screen.zoom])
+	fx.update(_void_s(164.0, -1.0, 190.0))
+	_expect(fx.strokes >= 95, "the wind thickens as the draw builds, as in the lab (%d strokes)" % fx.strokes)
+	fx.update(_void_s(185.5, -1.0, 211.5)) # the crush
+	_expect(fx.freeze == 0.0 and fx.screen.heat > 0.8 and fx.screen.core < 0.3 * fx.screen.lens + 0.05, "the crush: no freeze yet, the heart blazes: %s" % fx.screen)
+	fx.update(_void_s(186.0, 1186.0, 212.0)) # the clap: the field is gone
+	_expect(fx.freeze == 10.0, "one 10-tick freeze at the clap (%s)" % fx.freeze)
+	fx.update(_void_s(186.0, 1186.0, 213.0)) # frozen: the game's clock holds, raw runs
+	_expect(fx.freeze == 0.0, "the freeze is asked once (%s)" % fx.freeze)
+	_expect(fx.screen.impact == 1.0, "an inverted impact frame (raw +1)")
+	fx.update(_void_s(186.0, 1186.0, 216.0))
+	_expect(fx.screen.impact == 0.0, "a beat of the real frame (raw +4)")
+	fx.update(_void_s(186.0, 1186.0, 218.0))
+	_expect(fx.screen.impact == 1.0, "inverted again (raw +6)")
+	fx.update(_void_s(186.0, 1186.0, 220.0))
+	_expect(fx.screen.impact == 0.0 and is_equal_approx(fx.screen.flash, 0.7), "then white (raw +8): %s" % fx.screen.flash)
+	fx.update(_void_s(187.0, 1186.0, 223.0)) # the freeze is over, a = 1
+	var ring0: float = fx.screen.ring
+	_expect(fx.screen.flash > 0.5 and fx.shake > 0.8, "the thunderclap flashes and kicks (%s, %s)" % [fx.screen.flash, fx.shake])
+	fx.update(_void_s(204.0, 1186.0, 240.0))
+	_expect(fx.strokes >= 165, "the thunderclap blasts the wind out, as in the lab (%d strokes)" % fx.strokes)
+	fx.update(_void_s(206.0, 1186.0, 242.0))
+	_expect(fx.screen.ring > ring0 + 0.1, "the refraction ring races out (%s -> %s)" % [ring0, fx.screen.ring])
+	_expect(not fx.finished(), "the aftermath plays")
+	fx.update(_void_s(186.0 + 121.0, 1186.0, 400.0))
+	_expect(fx.finished(), "it ends AFTER ticks after the clap")
+	fx.free()
+	# Big hits off: no freeze, no impact frames, no flash, no zoom; the lens and the ring still play
+	fx = VOID.new()
+	view.add_child(fx)
+	fx.update(_void_s(74.0, -1.0, 100.0, false))
+	_expect(fx.screen.zoom == 1.0 and fx.screen.dark > 0.6, "Big hits off: no creep-in, the darkening stays")
+	fx.update(_void_s(186.0, 1186.0, 212.0, false))
+	_expect(fx.freeze == 0.0, "Big hits off: no freeze")
+	fx.update(_void_s(186.0, 1186.0, 213.0, false))
+	_expect(fx.screen.impact == 0.0 and fx.screen.flash == 0.0, "Big hits off: no impact frame or flash")
+	fx.update(_void_s(196.0, 1186.0, 223.0, false))
+	_expect(fx.screen.ring > 0.1 and fx.screen.flash == 0.0 and fx.screen.zoom == 1.0, "Big hits off: the ring plays, no flash or kick")
+	fx.free()
+	# the lens is where the field is, not where the caster aimed
+	var a: Node3D = VOID.new()
+	var b: Node3D = VOID.new()
+	view.add_child(a)
+	view.add_child(b)
+	a.update(_void_s(74.0, -1.0, 100.0, true, Vector2(0, 0)))
+	b.update(_void_s(74.0, -1.0, 100.0, true, Vector2(0, 100)))
+	_expect(b.screen.centre.y > a.screen.centre.y + 0.05 and is_equal_approx(a.screen.centre.x, b.screen.centre.x), "the lens follows the field (%s, %s)" % [a.screen.centre, b.screen.centre])
+	# cancelled before its field: gone at once
+	var c: Node3D = VOID.new()
+	view.add_child(c)
+	c.update(cast)
+	c.cancel()
+	_expect(c.finished(), "a Void interrupted before its field ends at once")
+	view.free()
 	done += 1

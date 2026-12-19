@@ -7,12 +7,14 @@ extends Node3D
 
 const STRIDE := 14 # phenomena record, snapshot-v9.md
 const BASE := preload("res://vfx/spells/spell_effect.gd")
-const EFFECTS := {} # spell (its first action) -> effect script; filled per spell
+const EFFECTS := { # spell (its first action) -> effect script
+	"void": preload("res://vfx/spells/void.gd"),
+}
 const LENS := ["centre", "core", "lens", "pinch", "reach", "rim", "heat", "ring", "ring_amp"] # from one effect
 const POST := ["focus", "tint", "lines", "clear", "seed", "vignette"]
 
 var effects: Dictionary = EFFECTS # tests swap in a recorder
-var shake := 0.0
+var shake := 0.0 # the strongest trauma level the effects want this frame
 var freeze := 0.0 # ticks: the longest hitstop asked this frame
 var screen := BASE.NEUTRAL.duplicate()
 var cost := 0 # µs the last update took
@@ -57,7 +59,7 @@ func update(records: PackedFloat32Array, names: Dictionary, player: Dictionary, 
 		var t0 := Time.get_ticks_usec()
 		e.fx.update(s)
 		e.fx.spent = Time.get_ticks_usec() - t0
-		shake += e.fx.shake
+		shake = maxf(shake, e.fx.shake)
 		e.fx.shake = 0.0
 		freeze = maxf(freeze, e.fx.freeze)
 		e.fx.freeze = 0.0

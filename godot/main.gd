@@ -722,7 +722,7 @@ func _update_water(delta: float, events := PackedInt32Array()) -> void:
 	if water_view.spells != null:
 		var spells: Node3D = water_view.spells
 		water_view.show_spells(feedback.fields, field_names, player, _enemy_positions(), tick, raw_ticks, big_hits)
-		feedback.trauma = minf(1.0, feedback.trauma + spells.shake)
+		feedback.trauma = clampf(spells.shake, feedback.trauma, 1.0) # a level, held while the effect wants it
 		spells.shake = 0.0
 		if big_hits:
 			freeze_left = maxf(freeze_left, spells.freeze)

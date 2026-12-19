@@ -3,6 +3,8 @@ extends SceneTree
 ## --fixed-fps 60. A recorder stands in for Void's effect here (the real effects have their own checks):
 ## its field's placeholder is hidden; a freeze it asks for holds the game only with Big hits on, and
 ## never drops the player's held charge; its screen numbers reach the screen pass, which hides at rest.
+## Then each real effect by play: Void draws where its field is, bends the frame, shakes the camera, and
+## holds the game 10 ticks at its clap.
 
 const STUB := preload("res://tests/spell_stub.gd")
 
@@ -20,7 +22,8 @@ func _initialize() -> void:
 			break
 		await process_frame
 	await _check_freeze_and_screen()
-	_expect(done == 1, "every check ran (%d)" % done)
+	await _check_void()
+	_expect(done == 2, "every check ran (%d)" % done)
 	print("SPELL MAIN %s" % ("OK" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -81,6 +84,38 @@ func _check_freeze_and_screen() -> void:
 	main._stop()
 	await _frames(2)
 	_expect(main.freeze_left == 0.0 and spells.count() == 0 and not main.screen_pass.visible, "a world change ends the freeze and clears the screen")
+	done += 1
+
+
+func _check_void() -> void:
+	main._stop()
+	await _frames(3)
+	main.big_hits = true
+	var spells = main.water_view.spells
+	spells.effects = spells.EFFECTS
+	var control := Array(main.pad.slot_names).find("control")
+	main.sim.submit_slot_press(control, Vector2.RIGHT)
+	await _frames(2)
+	main.sim.submit_slot_release(control)
+	var core := 0.0
+	var trauma := 0.0
+	for i in 150:
+		await process_frame
+		core = maxf(core, main.screen_pass.material.get_shader_parameter("core") if main.screen_pass.visible else 0.0)
+		trauma = maxf(trauma, main.feedback.trauma)
+	if not _expect(spells.count() == 1, "casting Void makes its effect (%d)" % spells.count()):
+		return
+	_expect(spells.live[0].fx.get_script().resource_path == "res://vfx/spells/void.gd", "the effect is Air 12's vacuum")
+	_expect(spells.live[0].key != null, "it follows the void field")
+	_expect(core > 0.0 and trauma > 0.1, "the void bends the frame and shakes the camera (%s, %s)" % [core, trauma])
+	var held := 0
+	for i in 120:
+		var t0: int = main.sim.tick()
+		await process_frame
+		if main.sim.tick() == t0:
+			held += 1
+	_expect(held >= 9 and held <= 11, "the clap holds the game 10 ticks (%d frames held)" % held)
+	main.big_hits = false
 	done += 1
 
 

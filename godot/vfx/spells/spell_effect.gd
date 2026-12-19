@@ -23,7 +23,7 @@ const NEUTRAL := {"centre": Vector2(0.5, 0.5), "core": 0.0, "lens": 0.0, "pinch"
 	"focus": Vector2(0.5, 0.5), "p_dark": 0.0, "tint": 0.0, "lines": 0.0, "clear": 0.25, "seed": 0.0, "p_split": 0.0,
 	"vignette": 0.0, "flash": 0.0, "impact": 0.0, "zoom": 1.0}
 
-var shake := 0.0 # trauma this effect added since the driver last took it (0-1)
+var shake := 0.0 # the camera trauma this effect wants now (0-1): main raises trauma to it, as the lab holds its shake
 var freeze := 0.0 # game ticks of hitstop asked for this frame (only when s.big)
 var screen := NEUTRAL.duplicate()
 var spent := 0 # µs its last frame took, measured by the driver

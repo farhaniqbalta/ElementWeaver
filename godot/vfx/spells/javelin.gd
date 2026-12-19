@@ -1,6 +1,6 @@
 extends "res://vfx/spells/spell_effect.gd"
 ## M6.5b · Lightning: Lightning 06 · Thunder Javelin from the lab (lab/spikes/lightning-06-thunder-javelin/javelin_fx.gd
-## at 8101e31; pending, its latest build per the owner's rule), driven by the game; the drawing code is the lab's,
+## at claude/brave-einstein-dm88aq b45d250, owner reviews 1-3; pending, its latest build per the owner's rule), driven by the game; the drawing code is the lab's,
 ## unchanged except where marked "game:". Effect ticks are the lab's: the hold's tick + AIM.
 ##   charge: the lightning action; the javelin grows through the lab's levels (drawn at 60 / 120 / 190 ticks of the
 ##       hold, the game's Lv 2 and Lv 3 at 120 and 190) with its pulses, magic circles, arcs and sky bolts; past 160 it
@@ -8,7 +8,8 @@ extends "res://vfx/spells/spell_effect.gd"
 ##   wind-up: the lightning_N action's windup (10, the lab's WIND); throw: the fly field's life (11 / 10 / 9);
 ##   impact: the field's end (its burst is the game's damage): the level's freeze (Big hits; impact frames, zoom and
 ##       speed lines at Lv 3 only), the sky bolts, ground discharge, a bolt to each enemy inside the strike radius at
-##       that tick, cracks, rings, sparks, dust and the glassy scorch (the game's scorch field is hidden under it).
+##       that tick, the trunk of lightning, the ground shattering up, cracks, rings, sparks, dust and the glassy scorch
+##       (the game's scorch field is hidden under it).
 ## game: the frame is the caster's (+x down the aim) until the release; the javelin aims at the player's aim point.
 ## Left out (non-goals): the lab's crowd (enemy(): electrocuted, thrown) and the caster's poses (body()).
 
@@ -20,8 +21,10 @@ const COMPRESS := 30.0 # ticks of compressing at the end of the charge
 const WIND := 10.0 # ticks of the wind-up
 const AFTER := 210.0
 const STEPS := [60.0, 120.0, 190.0] # hold ticks at which each level is reached
-const LENGTHS := [1.1, 1.7, 2.5] # the javelin's length at each level, m
+const LENGTHS := [1.4, 2.0, 2.8] # the javelin's length at each level, m
+const G := 12.0
 const MID := 0.4 # m, an enemy's middle above its feet
+const ROCK_R := 0.2 # the slabs' and debris' rock mesh, scaled per instance
 const PALM := Vector3(0.05, 1.18, 0.12) # game: the raised palm of the lab's pose (body() is left out)
 const NEVER := 1.0e9
 const MAX_SHAKE_PX := 14.0 # feedback.gd max_shake_px: its offset is trauma² times this
@@ -63,6 +66,14 @@ var _ri := PackedInt32Array()
 var _bolts := ArrayMesh.new()
 var _glows := MultiMesh.new()
 var _circles := MultiMesh.new()
+var _slabs := MultiMesh.new()
+var _debris := MultiMesh.new()
+var _slab_specs: Array[Dictionary] = []
+var _debris_specs: Array[Dictionary] = []
+var _spear := MeshInstance3D.new()
+var _aura := MeshInstance3D.new()
+var _spear_paint := ShaderMaterial.new()
+var _aura_paint := ShaderMaterial.new()
 var _puffs := MultiMesh.new()
 var _scorch := ShaderMaterial.new()
 var _charge_lamp := OmniLight3D.new()
@@ -90,6 +101,33 @@ func _ready() -> void:
 	var disc := QuadMesh.new()
 	disc.size = Vector2(2.0, 2.0)
 	_pool(_circles, disc, sigil, 3, false)
+	var stone := ShaderMaterial.new() # the ground's slabs: Earth 01's rock shader in the arena's slate, lemon veins
+	stone.shader = load(ASSETS + "earth_rock.gdshader")
+	for pair: Array in [["light", Color(0.38, 0.37, 0.53)], ["mid", Color(0.22, 0.21, 0.33)], ["dark", Color(0.1, 0.1, 0.16)],
+			["glow", Color(1.0, 0.95, 0.45, 1.0)], ["glow_until", 1.0], ["spin", 0.0], ["shrink_from", 1.0],
+			["shrink_to", 1.0], ["lumpy", 0.3], ["upright", true], ["stretch", Vector3.ONE]]:
+		stone.set_shader_parameter(pair[0], pair[1])
+	var rock := SphereMesh.new()
+	rock.radius = ROCK_R # the rock shader's veins are scaled for rocks this size
+	rock.height = ROCK_R * 2.0
+	rock.radial_segments = 7
+	rock.rings = 3
+	_pool(_slabs, rock, stone, 40, false)
+	var grit: ShaderMaterial = stone.duplicate()
+	grit.set_shader_parameter("lumpy", 0.45)
+	_pool(_debris, rock, grit, 30, false)
+	var spear := _build_spear()
+	_spear_paint.shader = load(HERE + "javelin.gdshader")
+	_spear.mesh = spear
+	_spear.material_override = _spear_paint
+	_spear.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_spear)
+	_aura_paint.shader = load(HERE + "javelin_aura.gdshader")
+	_aura_paint.render_priority = 2
+	_aura.mesh = _build_spear(0.6, false) # the wings stay crisp, outside the aura
+	_aura.material_override = _aura_paint
+	_aura.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_aura)
 	var dust := ShaderMaterial.new()
 	dust.shader = load(ASSETS + "puff.gdshader")
 	dust.render_priority = -1
@@ -373,65 +411,175 @@ func _puff_at(p: Vector3, size: float, age: float, seed: float) -> void:
 
 # ---------------------------------------------------------------- drawing
 
-## The javelin: a straight white-hot shaft with a spearhead, its halo, the arcs wrapping round it and its light.
+## The javelin (review 2: a real body): a solid spear, its white-hot heart lemon toward the silhouette with pulses running
+## to the point, inside an aura shell crawling with veins, a pommel, a collar and a barbed blade turned to the camera.
+## Arcs wind round its shaft, it sheds sparks, and it materialises as it forms and breaks up when it is spent.
 func _draw_javelin(t: float) -> void:
+	_spear.visible = false
+	_aura.visible = false
 	var jv := javelin(t)
 	if jv.is_empty():
 		return
 	var tail: Vector3 = jv[0]
 	var tip: Vector3 = jv[1]
 	var length := tail.distance_to(tip)
+	if length < 0.02:
+		return
 	var w := javelin_width(t)
 	var lv := maxi(reached(minf(t, HOLD)), 0)
 	var fade := 1.0
 	var heat := 0.35 + 0.65 * smoothstep(HOLD - COMPRESS, HOLD, t)
+	var dissolve := 1.0 - smoothstep(AIM + 4.0, AIM + 34.0, t) # materialising
 	if t >= HIT:
 		var a := t - HIT
 		fade = 1.0 - smoothstep(80.0, 115.0, a)
-		heat = maxf(1.0 - a / 30.0, 0.2)
+		heat = maxf(1.0 - a / 30.0, 0.25)
+		dissolve = smoothstep(78.0, 112.0, a) # breaking up
 	for k in range(level + 1): # a level reached: it flares
 		var at := AIM + float(STEPS[k])
 		if t >= at and t < at + 14.0:
 			heat = 1.0
-	var dir := (tip - tail) / maxf(length, 0.001)
-	var side := dir.cross(Vector3.UP).normalized()
+	var dir := (tip - tail) / length
+	var from := eye.global_position if eye else Vector3(3.0, 10.0, 12.0)
+	var side := dir.cross(from - (tail + tip) * 0.5) # the blade's width across the view
+	if side.length_squared() < 1e-8:
+		side = dir.cross(Vector3.UP)
+	side = side.normalized()
 	var up := side.cross(dir).normalized()
-	var shape := floorf(t / 2.0)
-	var pts := PackedVector3Array()
-	var widths := PackedFloat32Array()
-	var ks := PackedFloat32Array()
-	for i in range(17):
-		var u := i / 16.0
-		var jit := (side * (_h(shape * 3.1 + i) - 0.5) + up * (_h(shape * 5.7 + i) - 0.5)) * 0.018 * length * (0.0 if i == 16 else 1.0)
-		pts.append(tail.lerp(tip, u) + jit)
-		var head := smoothstep(0.66, 0.8, u) * (1.0 - smoothstep(0.82, 1.0, u)) # the spearhead's swell
-		widths.append(w * (lerpf(0.2, 0.45, smoothstep(0.0, 0.12, u)) + 0.85 * head) * (1.0 - 0.92 * smoothstep(0.86, 1.0, u)) + 0.002)
-		ks.append(fade * (0.9 + 0.1 * _h(shape + i * 0.7)))
-	_ribbon(pts, widths, ks, heat)
-	# the arcs wrapping round it: 2 to 4 by level, winding tighter as it is compressed
-	var wraps := 2 + lv + (1 if t >= HOLD - COMPRESS and t < HOLD else 0)
+	var flicker := 0.85 + 0.15 * _flicker(fmod(t, 9.0), 9.0)
+	_spear.visible = dissolve < 0.999
+	_spear.transform = Transform3D(Basis(side * w, up * w, dir * length), tail)
+	_spear_paint.set_shader_parameter("heat", heat)
+	_spear_paint.set_shader_parameter("flow", t)
+	_spear_paint.set_shader_parameter("dissolve", dissolve)
+	var fat := 1.0 + 0.25 * smoothstep(HOLD - COMPRESS, HOLD, t) * (1.0 if t < HOLD else 0.0)
+	_aura.visible = fade > 0.01
+	_aura.transform = Transform3D(Basis(side * w * fat, up * w * fat, dir * length * 1.08), tail - dir * length * 0.04)
+	_aura_paint.set_shader_parameter("strength", (0.75 + 0.35 * heat) * flicker * fade * (1.0 - 0.7 * dissolve))
+	_aura_paint.set_shader_parameter("flow", t)
+	_aura_paint.set_shader_parameter("shape", floorf(t / 2.0))
+	# Lightning 01's halo strokes along it, round the body: a lemon band and a wide faint glow (its core is under the body)
+	var axis := PackedVector3Array()
+	var halo_w := PackedFloat32Array()
+	for i in range(13):
+		var u := i / 12.0
+		axis.append(tail.lerp(tip, u))
+		var head := smoothstep(0.68, 0.76, u) * (1.0 - smoothstep(0.82, 1.0, u))
+		halo_w.append(w * (0.3 + 0.45 * head) * (1.0 - 0.8 * smoothstep(0.9, 1.0, u)) * smoothstep(0.0, 0.05, u) + 0.004)
+	_ribbon(axis, halo_w, 0.75 * fade * flicker * (1.0 - dissolve), heat * 0.5)
+	# arcs winding round the shaft (not the blade, so that its shape stays clean), tighter as it is compressed
+	var wraps := 1 + lv + (1 if t >= HOLD - COMPRESS and t < HOLD else 0)
 	var spin := t * 0.45
+	var shape := floorf(t / 2.0)
 	for j in range(wraps):
 		var helix := PackedVector3Array()
-		var radius := (0.06 + 0.03 * lv) * (1.0 - 0.35 * smoothstep(HOLD - COMPRESS, HOLD, t))
+		var radius := w * (1.6 + 0.4 * lv) * (1.0 - 0.3 * smoothstep(HOLD - COMPRESS, HOLD, t))
 		var turns := 2.0 + j
-		for i in range(25):
-			var u := i / 24.0
+		for i in range(21):
+			var u := i / 20.0
 			var ang := spin * (1.0 + 0.3 * j) + j * TAU / wraps + u * TAU * turns
-			var r := radius * (0.6 + 0.8 * _h(shape * 1.9 + i + j * 7.0)) * sin(PI * clampf(u * 1.15, 0.0, 1.0))
-			helix.append(tail.lerp(tip, u * 0.92) + (side * cos(ang) + up * sin(ang)) * r)
-		_ribbon(helix, w * 0.22, 0.75 * fade * _flicker(fmod(t + j * 3.0, 9.0), 9.0) + 0.2 * fade, 0.3)
-	# its light
-	_glow_at(tail.lerp(tip, 0.78), 0.35 + 0.2 * length, CORE, 0.45 * fade)
-	_glow_at(tail.lerp(tip, 0.5), 0.6 + 0.7 * length, HALO, (0.16 + 0.12 * heat) * fade)
+			var r := radius * (0.7 + 0.6 * _h(shape * 1.9 + i + j * 7.0)) * sin(PI * u)
+			helix.append(tail.lerp(tip, 0.06 + 0.64 * u) + (side * cos(ang) + up * sin(ang)) * r)
+		_ribbon(helix, w * 0.12, (0.6 * _flicker(fmod(t + j * 3.0, 9.0), 9.0) + 0.25) * fade * (1.0 - dissolve), 0.3)
+	# short crackles jumping off the blade's edges
+	for j in range(1 + lv):
+		var born := floorf((t + j * 2.0) / 5.0) * 5.0 - j * 2.0
+		var key := j * 17.0 + born
+		var edge := 1.0 if _h(key) < 0.5 else -1.0
+		var u := 0.83 if _h(key + 1.0) < 0.6 else 0.746 # off the wing tips and their middle points
+		var p := tail.lerp(tip, u) + side * edge * w * (3.3 if u > 0.8 else 2.6)
+		var q := p + (side * edge * 0.25 + dir * (_h(key + 2.0) - 0.3) * 0.2 + up * (_h(key + 3.0) - 0.5) * 0.15)
+		_bolt(t, born, 4.0, p, q, key, 0.012, 0, 0.35)
+	# its light: a soft halo, smaller than before now that the body carries it
+	_glow_at(tail.lerp(tip, 0.45), 0.3 + 0.18 * length, CORE, 0.2 * fade)
+	_glow_at(tail.lerp(tip, 0.5), 0.5 + 0.55 * length, HALO, (0.1 + 0.1 * heat) * fade)
 	# sparks shed off it
 	for j in range(10 + 6 * lv):
 		var cycle := 20.0 + 14.0 * _h(j * 2.3)
 		var u := fmod(t + _h(j * 5.1) * cycle, cycle) / cycle
 		var key := j * 13.0 + floorf((t + _h(j * 5.1) * cycle) / cycle) * 7.7
-		var from := tail.lerp(tip, _h(key))
+		var at := tail.lerp(tip, _h(key))
 		var drift := Vector3(_h(key + 1.0) - 0.5, _h(key + 2.0) - 0.2, _h(key + 3.0) - 0.5) * 0.9 * u
-		_glow_at(from + drift, 0.07, CORE.lerp(HALO, u), (1.0 - u) * fade)
+		_glow_at(at + drift, 0.07, CORE.lerp(HALO, u), (1.0 - u) * fade)
+
+
+## The spear's mesh (review 3), along +Z from the tail (0) to the point (1), across in units of the javelin's width:
+## an eight-sided shaft with a diamond pommel and a collar, then the head: a ridged leaf blade (a diamond cross-section,
+## widest a third of the way up, tapering to a fine point) with a forked lightning wing on each side, zigzagging out and
+## forward from the collar to a sharp tip. Built once: the javelin's node scales it to its length and width. pad fattens
+## it by a fixed amount all round, for the aura shell; wings false leaves the wings out.
+const RATIO := 28.0 # about how many widths make a length, to keep the head's cross-sections square to it
+
+
+func _build_spear(pad := 0.0, wings := true) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var index := PackedInt32Array()
+	# the shaft: rings of [along, radius]
+	var shaft := [[0.0, 0.0], [0.03, 0.75], [0.06, 0.3], [0.09, 0.42], [0.66, 0.38], [0.672, 0.72], [0.70, 0.72],
+			[0.712, 0.0]]
+	var sides := 8
+	for ring in shaft:
+		for k in range(sides + 1):
+			var a := TAU * k / sides + PI / sides
+			var end := float(ring[1]) <= 0.0
+			var r: float = float(ring[1]) + (0.0 if end else pad)
+			verts.append(Vector3(cos(a) * r, sin(a) * r, ring[0]))
+			norms.append(Vector3(cos(a), sin(a), 0.0))
+			uvs.append(Vector2(float(k) / sides, ring[0]))
+	for r in range(shaft.size() - 1):
+		for k in range(sides):
+			var a := r * (sides + 1) + k
+			index.append_array([a, a + sides + 1, a + 1, a + 1, a + sides + 1, a + sides + 2])
+	# the blade: [across, along, half-width, half-thickness]
+	_sweep([[0.0, 0.69, 0.4, 0.38], [0.0, 0.725, 1.4, 0.55], [0.0, 0.765, 1.75, 0.6], [0.0, 0.84, 1.25, 0.45],
+			[0.0, 0.92, 0.62, 0.26], [0.0, 1.0, 0.0, 0.0]], pad, verts, norms, uvs, index)
+	# the two forked wings, zigzagging out and forward like a bolt
+	for side_sign: float in ([-1.0, 1.0] if wings else []):
+		var wing := [[0.35, 0.69, 0.46, 0.36], [1.8, 0.697, 0.42, 0.34], [1.35, 0.724, 0.4, 0.32], [2.6, 0.746, 0.34, 0.28],
+				[2.15, 0.764, 0.28, 0.24], [3.3, 0.83, 0.0, 0.0]]
+		for point in wing:
+			point[0] = float(point[0]) * side_sign
+		_sweep(wing, pad, verts, norms, uvs, index)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = index
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+## A diamond cross-section swept along points [across, along, half-width, half-thickness] in the spear's flat plane (the
+## blade's edges in that plane, its ridge out of it), appended to the arrays. The last point is the tip.
+func _sweep(points: Array, pad: float, verts: PackedVector3Array, norms: PackedVector3Array, uvs: PackedVector2Array,
+		index: PackedInt32Array) -> void:
+	var base := verts.size()
+	var n := points.size()
+	for i in range(n):
+		var p: Array = points[i]
+		var q: Array = points[mini(i + 1, n - 1)]
+		var o: Array = points[maxi(i - 1, 0)]
+		var tangent := Vector2(float(q[0]) - float(o[0]), (float(q[1]) - float(o[1])) * RATIO).normalized()
+		var across := Vector2(tangent.y, -tangent.x) # in widths: (x, z * RATIO)
+		var tip := i == n - 1
+		var wd: float = float(p[2]) + (0.0 if tip else pad)
+		var th: float = float(p[3]) + (0.0 if tip else pad)
+		var c := Vector3(p[0], 0.0, p[1])
+		var e := Vector3(across.x, 0.0, across.y / RATIO)
+		for corner: Array in [[e * wd, Vector3(across.x, 0.0, across.y)], [Vector3(0.0, th, 0.0), Vector3.UP],
+				[-e * wd, -Vector3(across.x, 0.0, across.y)], [Vector3(0.0, -th, 0.0), Vector3.DOWN]]:
+			verts.append(c + (corner[0] as Vector3))
+			norms.append((corner[1] as Vector3).normalized())
+			uvs.append(Vector2(0.25 * float(norms.size() % 4), float(p[1])))
+	for i in range(n - 1):
+		for k in range(4):
+			var a := base + i * 4 + k
+			var b := base + i * 4 + (k + 1) % 4
+			index.append_array([a, a + 4, b, b, a + 4, b + 4])
 
 
 ## Magic circle k (one for each level reached): its centre, radius, and the tick the javelin's point passes through it.
@@ -531,7 +679,7 @@ func _draw_gather(t: float) -> void:
 		var born := t - age
 		if born < AIM + 4.0 or born >= HOLD:
 			continue
-		var to := tail.lerp(tip, lerpf(0.1, 0.9, _h(key + 1.0)))
+		var to := tail.lerp(tip, lerpf(0.08, 0.62, _h(key + 1.0))) # into the shaft, clear of the head
 		var from: Vector3
 		if reached(born) >= 1 and _h(key + 2.0) < 0.3:
 			from = Vector3(J0.x + (_h(key + 3.0) - 0.5) * 3.0, 7.0, (_h(key + 4.0) - 0.5) * 3.0)
@@ -709,6 +857,134 @@ func _draw_impact(t: float) -> void:
 				_bolt(t, born, 6.0, from, to, key, 0.012 * fade + 0.004, 1, 0.3, true)
 
 
+## The thunder's central body (review 3): one massive trunk of lightning from the sky down through the javelin into the
+## ground, striking with the impact and holding (24, 32, 40 ticks by level) before it flickers out. Thick and steady,
+## barely jagged, re-shaped every 3 ticks; strands of lightning braid round it, flaring out at its foot; its foot burns.
+func trunk(t: float) -> float:
+	var a := t - HIT
+	var hold := float([24.0, 32.0, 40.0][level])
+	if a < 0.0 or a > hold + 14.0:
+		return 0.0
+	return (1.0 - smoothstep(hold, hold + 14.0, a)) * (0.82 + 0.18 * _flicker(fmod(a, 9.0), 9.0))
+
+
+func _draw_trunk(t: float) -> void:
+	if t < HIT:
+		return
+	var a := t - HIT
+	var k := trunk(t)
+	if k <= 0.0:
+		return
+	var top := TARGET + Vector3(-0.35, 11.0, 0.25)
+	var foot := TARGET + Vector3(0.0, 0.02, 0.0)
+	var width := float([0.16, 0.23, 0.32][level]) * (1.0 + 0.7 * exp(-a / 4.0)) * (0.55 + 0.45 * k)
+	var shape := floorf(a / 3.0)
+	var trunk := _path(top, foot, 900.0 + shape, 0.045)
+	_ribbon(trunk, width, k, 1.0)
+	var r := RandomNumberGenerator.new()
+	r.seed = int(shape) * 13 + 7
+	for i in range(2 + level): # short branches off it
+		var j := r.randi_range(trunk.size() / 6, trunk.size() * 3 / 4)
+		var p := trunk[j]
+		var out := p + Vector3(r.randf_range(-1.0, 1.0), r.randf_range(-0.9, -0.2), r.randf_range(-1.0, 1.0)) * r.randf_range(0.8, 1.8)
+		_ribbon(_path(p, out, 950.0 + shape * 5.0 + i, 0.25), width * 0.3, k * 0.8, 0.6)
+	# strands braided round it, flaring out at its foot
+	var n := 3 + level
+	for j in range(n):
+		var strand := PackedVector3Array()
+		var m := trunk.size()
+		for i in range(m):
+			var u := float(i) / float(m - 1) # 0 top, 1 foot
+			var ang := a * 0.35 * (1.0 if j % 2 == 0 else -1.0) + j * TAU / n + u * 7.0
+			var rad := (0.18 + 0.12 * level) * sin(PI * minf(u * 1.6, 1.0)) + 0.9 * pow(u, 6.0) * (0.6 + 0.2 * level)
+			rad *= 0.8 + 0.4 * _h(shape * 3.0 + i + j * 11.0)
+			strand.append(trunk[i] + Vector3(cos(ang), 0.0, sin(ang)) * rad)
+		_ribbon(strand, 0.035 + 0.01 * level, k * (0.5 + 0.5 * _flicker(fmod(a + j * 2.0, 7.0), 7.0)), 0.5)
+	# its foot burning, its light up the column
+	_glow_at(foot + Vector3(0.0, 0.15, 0.0), 1.6 + 0.5 * level, CORE, 0.85 * k)
+	_glow_at(foot + Vector3(0.0, 0.1, 0.0), 3.0 + 0.8 * level, HALO, 0.4 * k)
+	_column_at(TARGET + Vector3(0.0, 5.0, 0.0), width * 7.0, 11.0, HALO, 0.35 * k)
+
+
+## The ground shattering up (review 3): rings of slabs of the ground burst up out of it round the strike (one ring for
+## Lv 1, two for Lv 2, three for Lv 3, the ring nearest the javelin first, the shock running outward), heaved up and
+## tipped outward like a buckled crater rim, hot lemon veins in them cooling; they shudder, settle part way over the
+## aftermath and sink away at the end. Rock debris is flung out tumbling and lands round them.
+func _place_shatter() -> void:
+	_slab_specs.clear()
+	_debris_specs.clear()
+	var r := RandomNumberGenerator.new()
+	r.seed = 4406 + level
+	var rings := [[7, 0.8, 0.42, 0.75, 0.95], [10, 1.6, 0.48, 0.5, 0.7], [13, 2.45, 0.52, 0.3, 0.5]]
+	for ring in range(level + 1):
+		var spec_r: Array = rings[ring]
+		var count: int = spec_r[0]
+		for i in range(count):
+			var ang := (i + r.randf_range(-0.25, 0.25)) * TAU / count + ring * 0.37
+			var radial := Vector3(cos(ang), 0.0, sin(ang))
+			_slab_specs.append({"at": TARGET + radial * float(spec_r[1]) * r.randf_range(0.9, 1.12),
+					"radial": radial, "size": float(spec_r[2]) * r.randf_range(0.8, 1.2),
+					"rise": float(spec_r[3]) * r.randf_range(0.75, 1.25) * (0.8 + 0.2 * level),
+					"tilt": float(spec_r[4]) * r.randf_range(0.75, 1.2), "yaw": r.randf_range(-0.35, 0.35),
+					"born": HIT + 1.0 + ring * 2.5 + r.randf() * 1.5, "seed": r.randf(), "ring": ring})
+	for i in range([10, 18, 28][level]):
+		var ang := r.randf() * TAU
+		var radial := Vector3(cos(ang), 0.0, sin(ang))
+		_debris_specs.append({"from": TARGET + radial * r.randf_range(0.2, 0.9) + Vector3(0.0, 0.1, 0.0),
+				"v": radial * r.randf_range(2.0, 5.5) + Vector3.UP * r.randf_range(3.0, 7.5),
+				"size": r.randf_range(0.06, 0.15), "born": HIT + 1.0 + r.randf() * 4.0, "seed": r.randf(),
+				"axis": Vector3(r.randf_range(-1, 1), r.randf_range(-1, 1), r.randf_range(-1, 1)).normalized(),
+				"spin": r.randf_range(0.2, 0.5)})
+
+
+func _draw_shatter(t: float) -> void:
+	var count := 0
+	for b in _slab_specs:
+		var age := t - float(b["born"])
+		if age < 0.0:
+			continue
+		var x := clampf(age / 7.0, 0.0, 1.0)
+		var e := 1.0 + 2.4 * pow(x - 1.0, 3.0) + 1.4 * pow(x - 1.0, 2.0) # bursts up, overshoots, settles
+		var settle := smoothstep(110.0, 190.0, t - HIT)
+		var sink := smoothstep(END - 60.0, END, t)
+		var size: float = b["size"]
+		var height := lerpf(-0.6 * size, float(b["rise"]) * (1.0 - 0.7 * settle), e) - sink * (float(b["rise"]) + size)
+		var tilt := float(b["tilt"]) * e * (1.0 - 0.4 * settle)
+		var shudder := 0.04 * exp(-age / 10.0) * sin(age * 2.7 + float(b["seed"]) * 20.0)
+		var radial: Vector3 = b["radial"]
+		var basis := Basis(Vector3.UP.cross(radial).normalized(), tilt + shudder) * Basis(Vector3.UP, float(b["yaw"]) - atan2(radial.z, radial.x))
+		basis = basis * Basis().scaled(Vector3(1.0, 0.5, 1.4) * size / ROCK_R) # thick plates, long along the ring
+		var at: Vector3 = b["at"]
+		_slabs.set_instance_transform(count, Transform3D(basis, at + Vector3.UP * height))
+		_slabs.set_instance_custom_data(count, Color(0.0, clampf((t - HIT) / 150.0, 0.0, 1.0), float(b["seed"]), 1.0))
+		count += 1
+	_slabs.visible_instance_count = count
+	count = 0
+	for d in _debris_specs:
+		var s := (t - float(d["born"])) / 60.0
+		if s < 0.0:
+			continue
+		var v: Vector3 = d["v"]
+		var from: Vector3 = d["from"]
+		var size: float = d["size"]
+		var land := (v.y + sqrt(v.y * v.y + 2.0 * G * (from.y - size * 0.5))) / G
+		var p: Vector3
+		var turn: float
+		if s < land:
+			p = from + v * s - Vector3.UP * 0.5 * G * s * s
+			turn = s * 60.0 * float(d["spin"])
+		else:
+			var roll := 1.0 - exp(-(s - land) * 6.0)
+			p = from + Vector3(v.x, 0.0, v.z) * (land + 0.12 * roll)
+			p.y = size * 0.4
+			turn = land * 60.0 * float(d["spin"]) + roll * 2.0
+		p.y -= smoothstep(END - 60.0, END, t) * size * 2.0
+		_debris.set_instance_transform(count, Transform3D(Basis(d["axis"], turn).scaled(Vector3.ONE * size / ROCK_R), p))
+		_debris.set_instance_custom_data(count, Color(0.0, clampf((t - HIT) / 90.0, 0.0, 1.0), float(d["seed"]), 1.0))
+		count += 1
+	_debris.visible_instance_count = count
+
+
 ## The enemies: a bolt from the ground discharge jumps to each one inside the impact radius (game: those the strike
 ## hit, where they stood; their electrocuted look is left out).
 func _draw_zaps(t: float) -> void:
@@ -742,6 +1018,7 @@ func _lights(t: float) -> void:
 			_flash_lamp.position = J0
 	if t >= HIT:
 		_flash_lamp.position = TARGET + Vector3(0.0, 1.2, 0.0)
+		f += 3.0 * trunk(t) # the trunk keeps the ground lit while it holds
 	_flash_lamp.light_energy = f
 
 
@@ -758,6 +1035,8 @@ func sample(t: float) -> void:
 	_draw_javelin(t)
 	_draw_flight(t)
 	_draw_impact(t)
+	_draw_trunk(t)
+	_draw_shatter(t)
 	_draw_zaps(t)
 	_bolts.clear_surfaces()
 	if not _ri.is_empty():
@@ -860,6 +1139,7 @@ func _frame(t: float, raw: float) -> Dictionary:
 		var b := a - float(s)
 		if b > 0.0:
 			out.flash = maxf(out.flash, 0.3 * exp(-b / 3.0))
+	out.flash = maxf(out.flash, 0.1 * trunk(t)) # the trunk's light, flickering
 	out.split = 0.025 * exp(-a / 10.0)
 	out.lines = 0.9 * exp(-a / 14.0)
 	out.tint = 0.2 * exp(-a / 40.0)
@@ -920,6 +1200,7 @@ func update(s: Dictionary) -> void:
 		END = HIT + AFTER
 		if _big:
 			freeze = float(spec["freeze"])
+		_place_shatter() # game: round where it struck, from the strike's tick (the lab places it at set_level)
 		var rad: float = spec["radius"]
 		for e: Vector2 in s.enemies:
 			var p := to_local(at(e))
@@ -958,6 +1239,7 @@ func _amp(t: float, raw: float) -> float:
 		amp = big * exp(-a / 12.0) + 0.004
 		for s in spec["sky"]: # an aftershock as each sky bolt lands
 			amp += big * 0.25 * exp(-pow(a - float(s), 2.0) / 6.0)
+		amp += big * 0.18 * trunk(t) # the trunk's rumble while it holds
 		if raw < HIT + float(spec["freeze"]):
 			amp = big * 0.6
 	return amp

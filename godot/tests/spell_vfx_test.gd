@@ -333,7 +333,7 @@ func _check_javelin() -> void:
 	var view := _stage()
 	var fx: Node3D = JAVELIN.new()
 	view.add_child(fx)
-	var want := {59: [0, -1.0], 60: [1, 1.1], 119: [1, -1.0], 120: [2, 1.7], 189: [2, -1.0], 190: [3, 2.5]}
+	var want := {59: [0, -1.0], 60: [1, 1.4], 119: [1, -1.0], 120: [2, 2.0], 189: [2, -1.0], 190: [3, 2.8]}
 	for t in range(0, 200):
 		fx.update(_bolt_s(100.0 + t, 100.0 + t, "lightning", t, 0, {}))
 		if want.has(t):
